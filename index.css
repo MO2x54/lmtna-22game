@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cairo", system-ui, -apple-system, sans-serif;
+  --font-sans: "Tajawal", "Cairo", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #0d1321;
+    color: #f1f5f9;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  /* Optical legibility on dark surfaces */
+  body {
+    letter-spacing: 0.01em;
+    min-height: 100dvh;
+    background-image:
+      radial-gradient(ellipse 75% 45% at 50% -10%, rgba(245, 158, 11, 0.08), transparent 65%),
+      radial-gradient(ellipse 50% 40% at 15% 100%, rgba(56, 189, 248, 0.05), transparent 60%);
+    background-attachment: fixed;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+/* Unified dark-mode range slider for quiz & speed settings */
+.lammetna-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.22);
+  outline: none;
+  cursor: pointer;
+}
+
+.lammetna-slider:focus-visible {
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.7);
+}
+
+.lammetna-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #fbbf24;
+  border: 3px solid #0d1321;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.35), 0 4px 10px rgba(0, 0, 0, 0.45);
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease;
+  cursor: pointer;
+}
+
+.lammetna-slider::-webkit-slider-thumb:hover {
+  background: #fcd34d;
+  transform: scale(1.08);
+}
+
+.lammetna-slider::-moz-range-track {
+  height: 8px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.lammetna-slider::-moz-range-progress {
+  height: 8px;
+  border-radius: 9999px;
+  background: #fbbf24;
+}
+
+.lammetna-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #fbbf24;
+  border: 3px solid #0d1321;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.35), 0 4px 10px rgba(0, 0, 0, 0.45);
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

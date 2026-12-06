@@ -1,0 +1,355 @@
+import { useEffect, useRef, useState } from 'react';
+import { Clock, Layers, Minus, Plus, Zap } from 'lucide-react';
+import { sound } from '../lib/sound';
+
+interface SliderControlRowProps {
+  id: string;
+  label: string;
+  icon: 'rounds' | 'time';
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  unitLabel: string;
+  shortUnit: string;
+  isHost: boolean;
+  onChange: (nextValue: number) => void;
+}
+
+function clampToStep(val: number, min: number, max: number, step: number): number {
+  const clamped = Math.max(min, Math.min(max, val));
+  const steps = Math.round((clamped - min) / step);
+  return Math.max(min, Math.min(max, min + steps * step));
+}
+
+function SliderControlRow({
+  id,
+  label,
+  icon,
+  value,
+  min,
+  max,
+  step,
+  unitLabel,
+  shortUnit,
+  isHost,
+  onChange,
+}: SliderControlRowProps) {
+  const safeValue = clampToStep(value, min, max, step);
+  const [draft, setDraft] = useState<number>(safeValue);
+  const lastEmitAtRef = useRef<number>(0);
+  const pendingTimerRef = useRef<number | null>(null);
+  const latestDraftRef = useRef<number>(safeValue);
+
+  useEffect(() => {
+    setDraft(safeValue);
+    latestDraftRef.current = safeValue;
+  }, [safeValue]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingTimerRef.current !== null) {
+        window.clearTimeout(pendingTimerRef.current);
+      }
+    };
+  }, []);
+
+  const commitImmediate = (next: number) => {
+    const clean = clampToStep(next, min, max, step);
+    setDraft(clean);
+    latestDraftRef.current = clean;
+    if (pendingTimerRef.current !== null) {
+      window.clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = null;
+    }
+    lastEmitAtRef.current = Date.now();
+    if (clean !== safeValue) {
+      onChange(clean);
+    }
+  };
+
+  const handleSliderInput = (next: number) => {
+    const clean = clampToStep(next, min, max, step);
+    setDraft(clean);
+    latestDraftRef.current = clean;
+
+    const now = Date.now();
+    const elapsed = now - lastEmitAtRef.current;
+    if (elapsed >= 120) {
+      lastEmitAtRef.current = now;
+      if (pendingTimerRef.current !== null) {
+        window.clearTimeout(pendingTimerRef.current);
+        pendingTimerRef.current = null;
+      }
+      onChange(clean);
+    } else if (pendingTimerRef.current === null) {
+      pendingTimerRef.current = window.setTimeout(() => {
+        pendingTimerRef.current = null;
+        lastEmitAtRef.current = Date.now();
+        onChange(latestDraftRef.current);
+      }, 120 - elapsed);
+    }
+  };
+
+  const handleStep = (delta: number) => {
+    if (!isHost) return;
+    const next = clampToStep(draft + delta, min, max, step);
+    if (next === draft) return;
+    sound.click();
+    commitImmediate(next);
+  };
+
+  const Icon = icon === 'rounds' ? Layers : Clock;
+
+  return (
+    <div className="rounded-2xl bg-[#0E1525] border border-white/[0.07] p-4 space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <label
+          htmlFor={id}
+          className="flex items-center gap-2 text-sm font-semibold text-slate-200"
+        >
+          <Icon className="w-4 h-4 text-amber-400 shrink-0" />
+          <span>{label}</span>
+        </label>
+        <div className="flex items-baseline gap-1 font-display font-extrabold text-amber-300 tabular-nums shrink-0">
+          <span className="text-lg">{draft}</span>
+          <span className="text-xs font-semibold text-amber-300/80">{unitLabel}</span>
+        </div>
+      </div>
+
+      {isHost ? (
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => handleStep(-step)}
+              disabled={draft <= min}
+              aria-label={`تقليل ${label}`}
+              className="w-10 h-10 rounded-xl bg-[#161F33] hover:bg-white/[0.08] disabled:opacity-35 disabled:hover:bg-[#161F33] border border-white/[0.09] text-slate-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+
+            <div className="flex-1 flex items-center">
+              <input
+                id={id}
+                type="range"
+                min={min}
+                max={max}
+                step={step}
+                value={draft}
+                onChange={(e) => handleSliderInput(Number(e.target.value))}
+                onPointerUp={() => commitImmediate(latestDraftRef.current)}
+                onTouchEnd={() => commitImmediate(latestDraftRef.current)}
+                onKeyUp={() => commitImmediate(latestDraftRef.current)}
+                aria-label={label}
+                aria-valuemin={min}
+                aria-valuemax={max}
+                aria-valuenow={draft}
+                aria-valuetext={`${draft} ${unitLabel}`}
+                className="lammetna-slider"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleStep(step)}
+              disabled={draft >= max}
+              aria-label={`زيادة ${label}`}
+              className="w-10 h-10 rounded-xl bg-[#161F33] hover:bg-white/[0.08] disabled:opacity-35 disabled:hover:bg-[#161F33] border border-white/[0.09] text-slate-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums px-1">
+            <span>
+              {min} {shortUnit}
+            </span>
+            <span>
+              {max} {shortUnit}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <p className="text-xs text-slate-400">
+          تم ضبطها على{' '}
+          <span className="text-slate-200 font-semibold tabular-nums">
+            {safeValue} {unitLabel}
+          </span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+export interface QuizRoundSettingsPanelProps {
+  idPrefix: string;
+  isHost: boolean;
+  /** Number of questions / rounds */
+  rounds: number;
+  minRounds?: number;
+  maxRounds?: number;
+  roundsStep?: number;
+  roundsLabel?: string;
+  roundsUnit?: string;
+  roundsShortUnit?: string;
+  onRoundsChange: (nextRounds: number) => void;
+  /** Time per question / round in seconds */
+  durationSec: number;
+  minDurationSec?: number;
+  maxDurationSec?: number;
+  durationStep?: number;
+  durationLabel?: string;
+  durationUnit?: string;
+  durationShortUnit?: string;
+  onDurationChange: (nextDurationSec: number) => void;
+  /** Optional secondary timer (e.g. bluff writing duration in Ikhdaahom) */
+  secondaryDuration?: {
+    value: number;
+    min: number;
+    max: number;
+    step: number;
+    label: string;
+    onChange: (nextSec: number) => void;
+  };
+  /** Speed bonus toggle switch */
+  speedBonus: boolean;
+  speedBonusLabel?: string;
+  speedBonusDescription?: string;
+  onSpeedBonusChange: (enabled: boolean) => void;
+}
+
+export function QuizRoundSettingsPanel({
+  idPrefix,
+  isHost,
+  rounds,
+  minRounds = 5,
+  maxRounds = 50,
+  roundsStep = 1,
+  roundsLabel = 'عدد الأسئلة',
+  roundsUnit = 'سؤال',
+  roundsShortUnit = 'سؤال',
+  onRoundsChange,
+  durationSec,
+  minDurationSec = 10,
+  maxDurationSec = 60,
+  durationStep = 5,
+  durationLabel = 'وقت كل سؤال',
+  durationUnit = 'ثانية',
+  durationShortUnit = 'ث',
+  onDurationChange,
+  secondaryDuration,
+  speedBonus,
+  speedBonusLabel = 'نقاط إضافية للأسرع',
+  speedBonusDescription = 'من يجيب أسرع يحصل على نقاط أكثر',
+  onSpeedBonusChange,
+}: QuizRoundSettingsPanelProps) {
+  const handleToggleSpeedBonus = () => {
+    if (!isHost) return;
+    sound.click();
+    onSpeedBonusChange(!speedBonus);
+  };
+
+  return (
+    <div className="space-y-3 pt-4 border-t border-white/[0.07]">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <SliderControlRow
+          id={`${idPrefix}-rounds-slider`}
+          label={roundsLabel}
+          icon="rounds"
+          value={rounds}
+          min={minRounds}
+          max={maxRounds}
+          step={roundsStep}
+          unitLabel={roundsUnit}
+          shortUnit={roundsShortUnit}
+          isHost={isHost}
+          onChange={onRoundsChange}
+        />
+
+        <SliderControlRow
+          id={`${idPrefix}-duration-slider`}
+          label={durationLabel}
+          icon="time"
+          value={durationSec}
+          min={minDurationSec}
+          max={maxDurationSec}
+          step={durationStep}
+          unitLabel={durationUnit}
+          shortUnit={durationShortUnit}
+          isHost={isHost}
+          onChange={onDurationChange}
+        />
+      </div>
+
+      {secondaryDuration && (
+        <SliderControlRow
+          id={`${idPrefix}-secondary-duration-slider`}
+          label={secondaryDuration.label}
+          icon="time"
+          value={secondaryDuration.value}
+          min={secondaryDuration.min}
+          max={secondaryDuration.max}
+          step={secondaryDuration.step}
+          unitLabel="ثانية"
+          shortUnit="ث"
+          isHost={isHost}
+          onChange={secondaryDuration.onChange}
+        />
+      )}
+
+      {/* Speed Bonus Toggle Switch */}
+      <div className="rounded-2xl bg-[#0E1525] border border-white/[0.07] p-4 flex items-center justify-between gap-4">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center shrink-0 mt-0.5">
+            <Zap
+              className={`w-4 h-4 transition-colors ${
+                speedBonus ? 'text-amber-400' : 'text-slate-500'
+              }`}
+            />
+          </div>
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-sm font-bold text-white">{speedBonusLabel}</p>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              {speedBonusDescription}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          <span
+            className={`text-xs font-bold whitespace-nowrap ${
+              speedBonus ? 'text-amber-300' : 'text-slate-400'
+            }`}
+          >
+            {speedBonus ? 'مفعّل' : 'معطّل'}
+          </span>
+
+          {isHost && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={speedBonus}
+              aria-label={speedBonusLabel}
+              onClick={handleToggleSpeedBonus}
+              dir="ltr"
+              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
+                speedBonus
+                  ? 'bg-amber-400 border-amber-300'
+                  : 'bg-slate-700/80 border-white/[0.12]'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-[#0D1321] shadow-sm transition-transform duration-150 ${
+                  speedBonus ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

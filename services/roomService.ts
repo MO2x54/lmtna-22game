@@ -1,0 +1,9309 @@
+import {
+  get,
+  onDisconnect,
+  onValue,
+  ref,
+  remove,
+  runTransaction,
+  set,
+  update,
+  type Database,
+} from 'firebase/database';
+import { AVATARS, DEMO_ARABIC_NAMES } from '../data/avatars';
+import { DEFAULT_BARA_SETTINGS } from '../data/baraWords';
+import { DEFAULT_DRAW_SETTINGS, DRAW_WORDS } from '../data/drawWords';
+import { DEFAULT_GAME_ID } from '../data/games';
+import { DEFAULT_MEEN_SETTINGS } from '../data/meenQuestions';
+import {
+  DEFAULT_TELEPHONE_SETTINGS,
+  pickRandomTelephonePrompt,
+} from '../data/telephonePrompts';
+import { DEFAULT_WYR_SETTINGS } from '../data/wyrQuestions';
+import { DEFAULT_LETTER_SETTINGS } from '../data/letterCategories';
+import { DEFAULT_SNAKES_SETTINGS } from '../data/snakesLaddersBoard';
+import { DEFAULT_BANK_SETTINGS } from '../data/bankBoard';
+import { DEFAULT_IKHDAAHOM_SETTINGS } from '../data/ikhdaahomQuestions';
+import { DEFAULT_MEEN_ELAQRAB_SETTINGS } from '../data/meenElaqrabQuestions';
+import {
+  normalizeSharedConcreteCategoryId,
+  normalizeSharedQuizCategoryId,
+} from '../data/quizCategories';
+import {
+  DEFAULT_WHO_AM_I_SETTINGS,
+  normalizeWhoAmICategoryId,
+  normalizeWhoAmIConcreteCategoryId,
+  WHO_AM_I_CHARACTERS,
+} from '../data/whoAmICharacters';
+import {
+  DEFAULT_MAZAD_SETTINGS,
+  MAZAD_PROMPTS,
+} from '../data/mazadPrompts';
+import {
+  DEFAULT_BUZZER_SETTINGS,
+  DEFAULT_TRIVIA_SETTINGS,
+  TRIVIA_QUESTIONS,
+} from '../data/triviaQuestions';
+import {
+  createNextBaraRoundPatch,
+  haveAllPlayersVoted,
+  resolveOutsiderGuessTransition,
+  resolveVotingTransition,
+} from '../lib/baraEngine';
+import {
+  applyCodenamesClue,
+  applyCodenamesEndTurn,
+  applyCodenamesGuess,
+  buildBalancedAssignments,
+  createCodenamesPlayingPatch,
+  createCodenamesTeamSetupState,
+  getTeamSpymasterId,
+  pickDemoClueForTeam,
+  pickDemoGuessCardIndex,
+  sanitizeAssignments,
+  teamHasRealOperative,
+  updatePlayerAssignment,
+} from '../lib/codenamesEngine';
+import {
+  applyChooseDrawWord,
+  applyDrawGuess,
+  applyEndDrawTurn,
+  applyNextDrawTurn,
+  buildDemoSketchStrokes,
+  createDrawGamePatch,
+} from '../lib/drawEngine';
+import { getFirebaseDatabase } from '../lib/firebaseConfig';
+import {
+  advanceMeenRoundState,
+  createMeenGamePatch,
+  haveAllActiveMeenPlayersVoted,
+  resolveMeenRoundReveal,
+} from '../lib/meenEngine';
+import {
+  applySingleBotTick,
+  createBotPlayerRecord,
+  isAutomatedPlayer,
+} from '../lib/botEngine';
+import {
+  applyTelephoneAwardVote,
+  applyTelephoneDrawingSubmission,
+  applyTelephoneTextSubmission,
+  buildDemoTelephoneDrawingStrokes,
+  createTelephoneGamePatch,
+  finalizeCurrentTelephoneStep,
+  getTelephoneStepType,
+  haveAllActivePlayersSubmitted,
+  resolveTelephoneAwards,
+} from '../lib/telephoneEngine';
+import {
+  advanceWyrRoundState,
+  appendCustomWyrQuestionToRoom,
+  createWyrGamePatch,
+  haveAllActiveWyrPlayersVoted,
+  resolveWyrRoundReveal,
+} from '../lib/wyrEngine';
+import {
+  advanceLetterToNextRound,
+  applyLetterSubmission,
+  computeNextRejectedAnswersForHostToggle,
+  createLetterGamePatch,
+  doesAnswerMatchLetter,
+  finalizeLetterReviewToResults,
+  finalizeLetterWritingPhase,
+  haveAllActiveLetterPlayersSubmitted,
+} from '../lib/letterEngine';
+import {
+  applySnakesLaddersRoll,
+  createSnakesGamePatch,
+} from '../lib/snakesLaddersEngine';
+import {
+  applyBankBankruptcy,
+  applyBankBuildProperty,
+  applyBankBuyProperty,
+  applyBankCancelTrade,
+  applyBankEndTurn,
+  applyBankPayBail,
+  applyBankProposeTrade,
+  applyBankRespondTrade,
+  applyBankRoll,
+  applyBankSellBuilding,
+  applyBankToggleMortgage,
+  createBankGamePatch,
+} from '../lib/bankEngine';
+import {
+  applyLudoMovePiece,
+  applyLudoRoll,
+  createLudoGamePatch,
+} from '../lib/ludoEngine';
+import {
+  applyDominoDraw,
+  applyDominoPass,
+  applyDominoPlay,
+  createDominoGamePatch,
+  DEFAULT_DOMINO_SETTINGS,
+} from '../lib/dominoEngine';
+import {
+  applyShayebDraw,
+  createShayebGamePatch,
+} from '../lib/shayebEngine';
+import {
+  applySpadesBid,
+  applySpadesPlayCard,
+  createSpadesGamePatch,
+  DEFAULT_SPADES_SETTINGS,
+} from '../lib/spadesEngine';
+import {
+  advanceIkhdaahomRound,
+  applyIkhdaahomBluffSubmission,
+  applyIkhdaahomVote,
+  createIkhdaahomGamePatch,
+  haveAllActiveIkhdaahomBluffsSubmitted,
+  haveAllActiveIkhdaahomVotesCast,
+  resolveIkhdaahomRound,
+  transitionIkhdaahomToVoting,
+} from '../lib/ikhdaahomEngine';
+import {
+  applyMafiaDayVote,
+  applyMafiaNightAction,
+  createMafiaGamePatch,
+  DEFAULT_MAFIA_SETTINGS,
+  haveAllActiveNightRolesActed,
+  haveAllAliveDayPlayersVoted,
+  resolveMafiaDayTransition,
+  resolveMafiaNightTransition,
+  transitionMafiaToNextNight,
+} from '../lib/mafiaEngine';
+import {
+  advanceMeenElaqrabRound,
+  applyMeenElaqrabGuess,
+  createMeenElaqrabGamePatch,
+  haveAllActiveMeenElaqrabPlayersGuessed,
+  MEEN_ELAQRAB_MAX_PLAYERS,
+  resolveMeenElaqrabRound,
+} from '../lib/meenElaqrabEngine';
+import {
+  advanceWhoAmITurn,
+  applyWhoAmIAnswerQuestion,
+  applyWhoAmIAskQuestion,
+  applyWhoAmIGuess,
+  applyWhoAmIRevealHint,
+  canActorControlWhoAmITurn,
+  createWhoAmIGamePatch,
+  finalizeWhoAmITurn,
+} from '../lib/whoAmIEngine';
+import {
+  applyMazadAnswerSubmission,
+  applyMazadBid,
+  applyMazadPass,
+  applyMazadToggleAnswerRejection,
+  applyNextMazadRound,
+  createMazadGamePatch,
+  resolveMazadRound,
+  transitionFromMazadProving,
+  transitionMazadToProving,
+} from '../lib/mazadEngine';
+import {
+  applyNextTriviaRound,
+  applyTriviaAnswer,
+  createTriviaGamePatch,
+  resolveTriviaRound,
+} from '../lib/triviaEngine';
+import {
+  applyBuzzerAnswer,
+  applyBuzzerPress,
+  applyBuzzerTimeout,
+  applyNextBuzzerRound,
+  createBuzzerGamePatch,
+} from '../lib/buzzerEngine';
+import { sanitizeActiveGamesAfterPlayerRemoval } from '../lib/kickRecovery';
+import type {
+  BankGameState,
+  BankLogEntry,
+  BankPropertyState,
+  BankSettings,
+  BankTradeOffer,
+  BaraGameState,
+  BaraSettings,
+  BotDifficulty,
+  BuzzerAttemptEntry,
+  BuzzerGameState,
+  BuzzerSettings,
+  CodenamesGameState,
+  CodenamesRole,
+  CodenamesTeam,
+  DominoGameState,
+  DominoPlacedTile,
+  DominoSettings,
+  DominoSide,
+  DominoTile,
+  DrawGameState,
+  DrawSettings,
+  DrawStroke,
+  GameId,
+  IkhdaahomGameState,
+  IkhdaahomOption,
+  IkhdaahomQuestion,
+  IkhdaahomSettings,
+  LetterCategory,
+  LetterGameState,
+  LetterSettings,
+  LudoColor,
+  LudoGameState,
+  MafiaGameState,
+  MafiaSettings,
+  MazadBidEntry,
+  MazadGameState,
+  MazadPrompt,
+  MazadSettings,
+  MazadSubmittedAnswer,
+  MeenElaqrabEntry,
+  MeenElaqrabGameState,
+  MeenElaqrabQuestion,
+  MeenElaqrabSettings,
+  MeenGameState,
+  MeenSettings,
+  Player,
+  RoomService,
+  RoomState,
+  ShayebCard,
+  ShayebGameState,
+  SnakesLaddersGameState,
+  SnakesLaddersSettings,
+  SpadesCard,
+  SpadesGameState,
+  SpadesPlay,
+  SpadesSettings,
+  SpadesTeamRoundBreakdown,
+  TelephoneChain,
+  TelephoneEntry,
+  TelephoneGameState,
+  TelephoneSettings,
+  TriviaGameState,
+  TriviaQuestion,
+  TriviaRoundEntry,
+  TriviaSettings,
+  WhoAmIAnswerValue,
+  WhoAmICharacter,
+  WhoAmIGameState,
+  WhoAmIGuessEntry,
+  WhoAmIQuestionEntry,
+  WhoAmISettings,
+  WyrChoice,
+  WyrGameState,
+  WyrQuestion,
+  WyrSettings,
+} from '../types/game';
+
+/** Unambiguous 4-character alphabet (omits O/0 and I/1 to avoid voice confusion) */
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateRoomCode(): string {
+  let code = '';
+  for (let i = 0; i < 4; i++) {
+    const idx = Math.floor(Math.random() * ROOM_CODE_ALPHABET.length);
+    code += ROOM_CODE_ALPHABET[idx];
+  }
+  return code;
+}
+
+export function normalizeRoomCode(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 4);
+}
+
+function getNextHostId(players: Record<string, Player>, excludeId: string): string | null {
+  const remainingHumans = Object.values(players)
+    .filter((p) => p.id !== excludeId && !isAutomatedPlayer(p))
+    .sort((a, b) => a.joinedAt - b.joinedAt);
+  return remainingHumans[0]?.id ?? null;
+}
+
+function normalizeBaraGame(game: BaraGameState | null | undefined): BaraGameState | null {
+  if (!game) return null;
+  return {
+    ...game,
+    guessOptions: game.guessOptions ?? [],
+    readyPlayerIds: game.readyPlayerIds ?? {},
+    votes: game.votes ?? {},
+    outsiderGuess: game.outsiderGuess ?? null,
+    result: game.result
+      ? {
+          ...game.result,
+          topVotedIds: game.result.topVotedIds ?? [],
+          voteCounts: game.result.voteCounts ?? {},
+          pointsAwarded: game.result.pointsAwarded ?? {},
+        }
+      : null,
+  };
+}
+
+function normalizeMeenGame(game: MeenGameState | null | undefined): MeenGameState | null {
+  if (!game) return null;
+  return {
+    ...game,
+    questionDeck: game.questionDeck ?? [],
+    votes: game.votes ?? {},
+    matchScores: game.matchScores ?? {},
+    totalVotesReceived: game.totalVotesReceived ?? {},
+    votingEndsAt: game.votingEndsAt ?? null,
+    roundResult: game.roundResult
+      ? {
+          ...game.roundResult,
+          voteCounts: game.roundResult.voteCounts ?? {},
+          winnerIds: game.roundResult.winnerIds ?? [],
+          pointsAwarded: game.roundResult.pointsAwarded ?? {},
+        }
+      : null,
+  };
+}
+
+function normalizeCodenamesGame(
+  game: CodenamesGameState | null | undefined,
+  players: Record<string, Player>,
+): CodenamesGameState | null {
+  if (!game) return null;
+  return {
+    ...game,
+    assignments: sanitizeAssignments(players, game.assignments ?? {}),
+    board: Array.isArray(game.board) ? game.board : [],
+    clueHistory: Array.isArray(game.clueHistory) ? game.clueHistory : [],
+    currentClue: game.currentClue ?? null,
+    winnerTeam: game.winnerTeam ?? null,
+    winReason: game.winReason ?? null,
+    assassinWord: game.assassinWord ?? null,
+    lastEventMessage: game.lastEventMessage ?? null,
+  };
+}
+
+/**
+ * Firebase Realtime Database throws if any nested property is `undefined`.
+ * Recursively strips `undefined` fields before every write.
+ */
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const clean: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (val !== undefined) {
+        clean[key] = stripUndefined(val);
+      }
+    }
+    return clean as T;
+  }
+  return value;
+}
+
+function translateFirebaseError(err: unknown, fallback: string): Error {
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  const upper = message.toUpperCase();
+  if (upper.includes('PERMISSION_DENIED')) {
+    return new Error(
+      'تعذر الحفظ في Firebase: تأكد من تفعيل قواعد القراءة والكتابة (Rules) في Realtime Database.',
+    );
+  }
+  if (upper.includes('NETWORK') || upper.includes('DISCONNECTED')) {
+    return new Error('تعذر الاتصال بالإنترنت. تحقق من الشبكة وحاول مرة أخرى.');
+  }
+  return err instanceof Error ? err : new Error(fallback);
+}
+
+function sanitizeDrawStroke(stroke: DrawStroke): DrawStroke {
+  const pts = Array.isArray(stroke.points) ? stroke.points : [];
+  // Keep stroke payload lean (cap to 160 points per stroke)
+  let trimmedPts = pts;
+  if (pts.length > 160) {
+    const step = (pts.length - 1) / 159;
+    trimmedPts = Array.from({ length: 160 }, (_, i) => pts[Math.round(i * step)]);
+  }
+  const cleanPoints = trimmedPts.map((pt) => ({
+    x: Math.round(Math.max(0, Math.min(1, pt.x)) * 1000) / 1000,
+    y: Math.round(Math.max(0, Math.min(1, pt.y)) * 1000) / 1000,
+  }));
+
+  const result: DrawStroke = {
+    id: stroke.id,
+    color: stroke.color,
+    size: stroke.size,
+    points: cleanPoints,
+  };
+  if (stroke.isEraser) {
+    result.isEraser = true;
+  }
+  return result;
+}
+
+function normalizeStrokesCollection(raw: unknown): DrawStroke[] {
+  if (!raw) return [];
+  let list: DrawStroke[] = [];
+  if (Array.isArray(raw)) {
+    list = raw.filter(Boolean) as DrawStroke[];
+  } else if (typeof raw === 'object') {
+    list = Object.entries(raw as Record<string, DrawStroke>)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([, val]) => val)
+      .filter(Boolean);
+  }
+  return list.map((s) => ({
+    ...s,
+    points: Array.isArray(s.points) ? s.points : [],
+  }));
+}
+
+function normalizeDrawGame(
+  game: DrawGameState | null | undefined,
+): DrawGameState | null {
+  if (!game) return null;
+  return {
+    ...game,
+    turnOrder: Array.isArray(game.turnOrder) ? game.turnOrder : [],
+    wordOptions: Array.isArray(game.wordOptions) ? game.wordOptions : [],
+    currentWord: game.currentWord ?? null,
+    turnEndsAt: game.turnEndsAt ?? null,
+    strokes: normalizeStrokesCollection(game.strokes),
+    messages: Array.isArray(game.messages) ? game.messages : [],
+    guessedPlayerIds: game.guessedPlayerIds ?? {},
+    turnPointsAwarded: game.turnPointsAwarded ?? {},
+    matchScores: game.matchScores ?? {},
+    correctGuessesCount: game.correctGuessesCount ?? {},
+  };
+}
+
+function normalizeTelephoneEntries(raw: unknown): TelephoneEntry[] {
+  if (!raw) return [];
+  let list: TelephoneEntry[] = [];
+  if (Array.isArray(raw)) {
+    list = raw.filter(Boolean) as TelephoneEntry[];
+  } else if (typeof raw === 'object') {
+    list = Object.entries(raw as Record<string, TelephoneEntry>)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([, v]) => v)
+      .filter(Boolean);
+  }
+  return list.map((entry) => ({
+    ...entry,
+    ...(entry.type === 'draw'
+      ? { strokes: normalizeStrokesCollection(entry.strokes) }
+      : {}),
+  }));
+}
+
+function normalizeTelephoneGame(
+  game: TelephoneGameState | null | undefined,
+): TelephoneGameState | null {
+  if (!game) return null;
+  const rawChains = game.chains ?? {};
+  const normalizedChains: Record<string, TelephoneChain> = {};
+  for (const [ownerId, chain] of Object.entries(rawChains)) {
+    if (!chain) continue;
+    normalizedChains[ownerId] = {
+      ...chain,
+      entries: normalizeTelephoneEntries(chain.entries),
+    };
+  }
+
+  return {
+    ...game,
+    seatOrder: Array.isArray(game.seatOrder) ? game.seatOrder : [],
+    stepEndsAt: game.stepEndsAt ?? null,
+    stepSubmissions: game.stepSubmissions ?? {},
+    chains: normalizedChains,
+    activeChainIndex: typeof game.activeChainIndex === 'number' ? game.activeChainIndex : 0,
+    funnyChainVotes: game.funnyChainVotes ?? {},
+    bestDrawingVotes: game.bestDrawingVotes ?? {},
+    awardsResult: game.awardsResult
+      ? {
+          ...game.awardsResult,
+          funnyVoteCounts: game.awardsResult.funnyVoteCounts ?? {},
+          bestDrawingVoteCounts: game.awardsResult.bestDrawingVoteCounts ?? {},
+          funnyWinnerChainIds: Array.isArray(game.awardsResult.funnyWinnerChainIds)
+            ? game.awardsResult.funnyWinnerChainIds
+            : [],
+          bestDrawingWinnerKeys: Array.isArray(game.awardsResult.bestDrawingWinnerKeys)
+            ? game.awardsResult.bestDrawingWinnerKeys
+            : [],
+          pointsAwarded: game.awardsResult.pointsAwarded ?? {},
+        }
+      : null,
+    matchScores: game.matchScores ?? {},
+  };
+}
+
+function normalizeWyrQuestionsList(raw: unknown): WyrQuestion[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.filter(Boolean) as WyrQuestion[];
+  if (typeof raw === 'object') {
+    return Object.entries(raw as Record<string, WyrQuestion>)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([, v]) => v)
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function clampInt(
+  val: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(val)));
+}
+
+function normalizeWyrGame(game: WyrGameState | null | undefined): WyrGameState | null {
+  if (!game) return null;
+  const deck = normalizeWyrQuestionsList(game.questionDeck);
+  return {
+    ...game,
+    votingDurationSec: clampInt(
+      game.votingDurationSec,
+      10,
+      60,
+      DEFAULT_WYR_SETTINGS.votingDurationSec,
+    ),
+    speedBonus: typeof game.speedBonus === 'boolean' ? game.speedBonus : true,
+    questionDeck: deck,
+    currentQuestion: game.currentQuestion ?? deck[0],
+    votingStartedAt:
+      typeof game.votingStartedAt === 'number' ? game.votingStartedAt : null,
+    votingEndsAt: game.votingEndsAt ?? null,
+    votes: game.votes ?? {},
+    voteSubmittedAt: game.voteSubmittedAt ?? {},
+    matchScores: game.matchScores ?? {},
+    majorityMatches: game.majorityMatches ?? {},
+    roundResult: game.roundResult
+      ? {
+          ...game.roundResult,
+          votersA: Array.isArray(game.roundResult.votersA)
+            ? game.roundResult.votersA
+            : [],
+          votersB: Array.isArray(game.roundResult.votersB)
+            ? game.roundResult.votersB
+            : [],
+          pointsAwarded: game.roundResult.pointsAwarded ?? {},
+        }
+      : null,
+  };
+}
+
+function normalizeStringArray(raw: unknown): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.filter((v): v is string => typeof v === 'string');
+  if (typeof raw === 'object') {
+    return Object.entries(raw as Record<string, unknown>)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([, v]) => v)
+      .filter((v): v is string => typeof v === 'string');
+  }
+  return [];
+}
+
+function normalizeIkhdaahomQuestion(raw: IkhdaahomQuestion): IkhdaahomQuestion {
+  return {
+    ...raw,
+    categoryId: raw.categoryId ?? normalizeSharedConcreteCategoryId(raw.category),
+    sampleLies: normalizeStringArray(raw.sampleLies),
+  };
+}
+
+function normalizeIkhdaahomGame(
+  game: IkhdaahomGameState | null | undefined,
+): IkhdaahomGameState | null {
+  if (!game) return null;
+  const rawDeck = Array.isArray(game.questionDeck)
+    ? game.questionDeck
+    : game.questionDeck && typeof game.questionDeck === 'object'
+      ? Object.entries(game.questionDeck as Record<string, IkhdaahomQuestion>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  const questionDeck = rawDeck.filter(Boolean).map(normalizeIkhdaahomQuestion);
+  const currentQuestion = game.currentQuestion
+    ? normalizeIkhdaahomQuestion(game.currentQuestion)
+    : questionDeck[0];
+
+  const rawOptions = Array.isArray(game.options)
+    ? game.options
+    : game.options && typeof game.options === 'object'
+      ? Object.entries(game.options as Record<string, IkhdaahomOption>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  const options: IkhdaahomOption[] = rawOptions
+    .filter(Boolean)
+    .map((opt) => ({
+      ...opt,
+      isTruth: Boolean(opt.isTruth),
+      authorIds: normalizeStringArray(opt.authorIds),
+    }));
+
+  const rawSummary = game.roundSummary;
+  const rawFooled = rawSummary?.fooledByPlayer ?? {};
+  const fooledByPlayer: Record<string, string[]> = {};
+  for (const [authorId, victims] of Object.entries(rawFooled)) {
+    fooledByPlayer[authorId] = normalizeStringArray(victims);
+  }
+
+  return {
+    ...game,
+    bluffDurationSec: clampInt(
+      game.bluffDurationSec,
+      15,
+      60,
+      DEFAULT_IKHDAAHOM_SETTINGS.bluffDurationSec,
+    ),
+    voteDurationSec: clampInt(
+      game.voteDurationSec,
+      10,
+      60,
+      DEFAULT_IKHDAAHOM_SETTINGS.voteDurationSec,
+    ),
+    speedBonus: typeof game.speedBonus === 'boolean' ? game.speedBonus : true,
+    category: normalizeSharedQuizCategoryId(game.category),
+    questionDeck,
+    currentQuestion,
+    phaseEndsAt: game.phaseEndsAt ?? null,
+    votingStartedAt:
+      typeof game.votingStartedAt === 'number' ? game.votingStartedAt : null,
+    bluffs: game.bluffs ?? {},
+    options,
+    votes: game.votes ?? {},
+    voteSubmittedAt: game.voteSubmittedAt ?? {},
+    roundSummary: rawSummary
+      ? {
+          ...rawSummary,
+          pointsEarned: rawSummary.pointsEarned ?? {},
+          truthFinders: normalizeStringArray(rawSummary.truthFinders),
+          fooledByPlayer,
+        }
+      : null,
+    matchScores: game.matchScores ?? {},
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeMafiaGame(
+  game: MafiaGameState | null | undefined,
+): MafiaGameState | null {
+  if (!game) return null;
+  const turnOrder = normalizeStringArray(game.turnOrder);
+  const rawInspections = game.detectiveInspections ?? {};
+  const detectiveInspections: Record<string, Record<string, 'mafia' | 'innocent'>> = {};
+  for (const [detId, log] of Object.entries(rawInspections)) {
+    if (log && typeof log === 'object') {
+      detectiveInspections[detId] = { ...log };
+    }
+  }
+  const rawDaySummary = game.lastDaySummary ?? null;
+  return {
+    ...game,
+    cycleNumber: typeof game.cycleNumber === 'number' ? game.cycleNumber : 1,
+    phase:
+      game.phase === 'day' || game.phase === 'day-results' || game.phase === 'finished'
+        ? game.phase
+        : 'night',
+    nightDurationSec:
+      game.nightDurationSec === 30 || game.nightDurationSec === 60
+        ? game.nightDurationSec
+        : 45,
+    dayDurationSec:
+      game.dayDurationSec === 60 || game.dayDurationSec === 120
+        ? game.dayDurationSec
+        : 90,
+    doctorCanSelfHeal:
+      typeof game.doctorCanSelfHeal === 'boolean' ? game.doctorCanSelfHeal : true,
+    turnOrder,
+    roles: game.roles ?? {},
+    aliveIds: game.aliveIds ?? {},
+    eliminatedBy: game.eliminatedBy ?? {},
+    phaseEndsAt: game.phaseEndsAt ?? null,
+    mafiaVotes: game.mafiaVotes ?? {},
+    doctorTargetId: game.doctorTargetId ?? null,
+    detectiveTargetId: game.detectiveTargetId ?? null,
+    detectiveInspections,
+    dayVotes: game.dayVotes ?? {},
+    lastNightSummary: game.lastNightSummary ?? null,
+    lastDaySummary: rawDaySummary
+      ? {
+          ...rawDaySummary,
+          voteCounts: rawDaySummary.voteCounts ?? {},
+        }
+      : null,
+    winnerTeam: game.winnerTeam ?? null,
+    pointsAwarded: game.pointsAwarded ?? {},
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeMeenElaqrabQuestion(raw: MeenElaqrabQuestion): MeenElaqrabQuestion {
+  return {
+    ...raw,
+    categoryId: raw.categoryId ?? normalizeSharedConcreteCategoryId(raw.category),
+  };
+}
+
+function normalizeMeenElaqrabGame(
+  game: MeenElaqrabGameState | null | undefined,
+): MeenElaqrabGameState | null {
+  if (!game) return null;
+  const rawDeck = Array.isArray(game.questionDeck)
+    ? game.questionDeck
+    : game.questionDeck && typeof game.questionDeck === 'object'
+      ? Object.entries(game.questionDeck as Record<string, MeenElaqrabQuestion>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  const questionDeck = rawDeck.filter(Boolean).map(normalizeMeenElaqrabQuestion);
+  const currentQuestion = game.currentQuestion
+    ? normalizeMeenElaqrabQuestion(game.currentQuestion)
+    : questionDeck[0];
+
+  const guesses: Record<string, number> = {};
+  if (game.guesses && typeof game.guesses === 'object') {
+    for (const [pid, val] of Object.entries(game.guesses)) {
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        guesses[pid] = val;
+      }
+    }
+  }
+
+  const rawSummary = game.roundSummary ?? null;
+  let roundSummary = null;
+  if (rawSummary) {
+    const rawEntries = Array.isArray(rawSummary.entries)
+      ? rawSummary.entries
+      : rawSummary.entries && typeof rawSummary.entries === 'object'
+        ? Object.entries(rawSummary.entries as Record<string, MeenElaqrabEntry>)
+            .sort(([a], [b]) => Number(a) - Number(b))
+            .map(([, v]) => v)
+        : [];
+    roundSummary = {
+      ...rawSummary,
+      entries: rawEntries.filter(Boolean),
+      winnerIds: normalizeStringArray(rawSummary.winnerIds),
+      exactHitIds: normalizeStringArray(rawSummary.exactHitIds),
+      bestDiff: typeof rawSummary.bestDiff === 'number' ? rawSummary.bestDiff : null,
+    };
+  }
+
+  return {
+    ...game,
+    roundNumber: typeof game.roundNumber === 'number' ? game.roundNumber : 1,
+    totalRounds: clampInt(game.totalRounds, 1, 50, questionDeck.length || 10),
+    guessDurationSec: clampInt(
+      game.guessDurationSec,
+      10,
+      60,
+      DEFAULT_MEEN_ELAQRAB_SETTINGS.guessDurationSec,
+    ),
+    speedBonus: typeof game.speedBonus === 'boolean' ? game.speedBonus : true,
+    category: normalizeSharedQuizCategoryId(game.category),
+    phase:
+      game.phase === 'round-results' || game.phase === 'final-results'
+        ? game.phase
+        : 'guessing',
+    questionDeck,
+    currentQuestion,
+    roundStartedAt:
+      typeof game.roundStartedAt === 'number' ? game.roundStartedAt : null,
+    phaseEndsAt: game.phaseEndsAt ?? null,
+    guesses,
+    guessSubmittedAt: game.guessSubmittedAt ?? {},
+    roundSummary,
+    matchScores: game.matchScores ?? {},
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeWhoAmIGame(
+  game: WhoAmIGameState | null | undefined,
+): WhoAmIGameState | null {
+  if (!game) return null;
+
+  const turnOrder = normalizeStringArray(game.turnOrder);
+  const usedCharacterIds = normalizeStringArray(game.usedCharacterIds);
+
+  const rawGuesses = Array.isArray(game.guesses)
+    ? game.guesses
+    : game.guesses && typeof game.guesses === 'object'
+      ? Object.entries(game.guesses as Record<string, WhoAmIGuessEntry>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  const guesses = rawGuesses.filter(Boolean);
+
+  const rawQuestions = Array.isArray(game.questions)
+    ? game.questions
+    : game.questions && typeof game.questions === 'object'
+      ? Object.entries(game.questions as Record<string, WhoAmIQuestionEntry>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  const questions: WhoAmIQuestionEntry[] = rawQuestions
+    .filter(Boolean)
+    .map((q) => ({
+      ...q,
+      replies: q.replies ?? {},
+    }));
+
+  const rawChar = game.currentCharacter;
+  const fallbackChar = WHO_AM_I_CHARACTERS[0];
+  const currentCharacter: WhoAmICharacter = rawChar
+    ? {
+        ...rawChar,
+        category: normalizeWhoAmIConcreteCategoryId(rawChar.category),
+        aliases: normalizeStringArray(rawChar.aliases),
+        hints: (() => {
+          const h = normalizeStringArray(rawChar.hints);
+          return [
+            h[0] ?? fallbackChar.hints[0],
+            h[1] ?? fallbackChar.hints[1],
+            h[2] ?? fallbackChar.hints[2],
+            h[3] ?? fallbackChar.hints[3],
+            h[4] ?? fallbackChar.hints[4],
+          ] as [string, string, string, string, string];
+        })(),
+      }
+    : fallbackChar;
+
+  return {
+    ...game,
+    phase:
+      game.phase === 'turn-summary' || game.phase === 'final-results'
+        ? game.phase
+        : 'playing-turn',
+    roundsPerPlayer: clampInt(
+      game.roundsPerPlayer,
+      1,
+      5,
+      DEFAULT_WHO_AM_I_SETTINGS.roundsPerPlayer,
+    ),
+    turnDurationSec: clampInt(
+      game.turnDurationSec,
+      15,
+      120,
+      DEFAULT_WHO_AM_I_SETTINGS.turnDurationSec,
+    ),
+    speedBonus: typeof game.speedBonus === 'boolean' ? game.speedBonus : true,
+    category: normalizeWhoAmICategoryId(game.category),
+    turnOrder,
+    turnIndex: typeof game.turnIndex === 'number' ? game.turnIndex : 0,
+    activePlayerId: game.activePlayerId ?? turnOrder[0] ?? '',
+    currentCharacter,
+    revealedHintsCount:
+      typeof game.revealedHintsCount === 'number' ? game.revealedHintsCount : 0,
+    guesses,
+    questions,
+    turnStartedAt:
+      typeof game.turnStartedAt === 'number' ? game.turnStartedAt : null,
+    turnEndsAt: typeof game.turnEndsAt === 'number' ? game.turnEndsAt : null,
+    turnSummary: game.turnSummary
+      ? {
+          ...game.turnSummary,
+          category: normalizeWhoAmIConcreteCategoryId(game.turnSummary.category),
+        }
+      : null,
+    matchScores: game.matchScores ?? {},
+    solvedCountByPlayer: game.solvedCountByPlayer ?? {},
+    usedCharacterIds,
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeMazadPrompt(
+  raw: MazadPrompt | null | undefined,
+): MazadPrompt {
+  const fallback = MAZAD_PROMPTS[0];
+  if (!raw) return fallback;
+  return {
+    ...raw,
+    id: raw.id ?? fallback.id,
+    categoryId: normalizeSharedConcreteCategoryId(raw.categoryId),
+    category: raw.category ?? fallback.category,
+    title: raw.title ?? fallback.title,
+    hint: raw.hint ?? fallback.hint,
+    minBid: typeof raw.minBid === 'number' ? raw.minBid : 3,
+    maxBid: typeof raw.maxBid === 'number' ? raw.maxBid : 18,
+    validSamples: normalizeStringArray(raw.validSamples),
+  };
+}
+
+function normalizeMazadAnswersList(
+  raw: MazadSubmittedAnswer[] | Record<string, MazadSubmittedAnswer> | null | undefined,
+): MazadSubmittedAnswer[] {
+  if (!raw) return [];
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'object'
+      ? Object.entries(raw)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  return list.filter(Boolean).map((a) => ({
+    ...a,
+    autoVerified: Boolean(a.autoVerified),
+    rejected: Boolean(a.rejected),
+  }));
+}
+
+function normalizeMazadGame(
+  game: MazadGameState | null | undefined,
+): MazadGameState | null {
+  if (!game) return null;
+
+  const rawDeck = Array.isArray(game.promptDeck)
+    ? game.promptDeck
+    : game.promptDeck && typeof game.promptDeck === 'object'
+      ? Object.entries(game.promptDeck as Record<string, MazadPrompt>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  const promptDeck = rawDeck.filter(Boolean).map(normalizeMazadPrompt);
+  const currentPrompt = normalizeMazadPrompt(game.currentPrompt ?? promptDeck[0]);
+
+  const rawHistory = Array.isArray(game.bidHistory)
+    ? game.bidHistory
+    : game.bidHistory && typeof game.bidHistory === 'object'
+      ? Object.entries(game.bidHistory as Record<string, MazadBidEntry>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  const bidHistory = rawHistory.filter(Boolean);
+
+  const answers = normalizeMazadAnswersList(game.answers);
+
+  return {
+    ...game,
+    roundNumber: typeof game.roundNumber === 'number' ? game.roundNumber : 1,
+    totalRounds: clampInt(game.totalRounds, 1, 30, DEFAULT_MAZAD_SETTINGS.totalRounds),
+    proofDurationSec: clampInt(
+      game.proofDurationSec,
+      10,
+      60,
+      DEFAULT_MAZAD_SETTINGS.proofDurationSec ?? 30,
+    ),
+    speedBonus: typeof game.speedBonus === 'boolean' ? game.speedBonus : true,
+    category: normalizeSharedQuizCategoryId(game.category),
+    phase:
+      game.phase === 'proving' ||
+      game.phase === 'review' ||
+      game.phase === 'round-results' ||
+      game.phase === 'final-results'
+        ? game.phase
+        : 'bidding',
+    promptDeck: promptDeck.length > 0 ? promptDeck : [currentPrompt],
+    currentPrompt,
+    highestBid: typeof game.highestBid === 'number' ? game.highestBid : 0,
+    highestBidderId: game.highestBidderId ?? null,
+    passedPlayerIds: game.passedPlayerIds ?? {},
+    bidHistory,
+    biddingEndsAt:
+      typeof game.biddingEndsAt === 'number' ? game.biddingEndsAt : null,
+    proofStartedAt:
+      typeof game.proofStartedAt === 'number' ? game.proofStartedAt : null,
+    proofEndsAt: typeof game.proofEndsAt === 'number' ? game.proofEndsAt : null,
+    reviewEndsAt:
+      typeof game.reviewEndsAt === 'number' ? game.reviewEndsAt : null,
+    answers,
+    roundSummary: game.roundSummary
+      ? {
+          ...game.roundSummary,
+          pointsDelta: game.roundSummary.pointsDelta ?? {},
+          answers: normalizeMazadAnswersList(game.roundSummary.answers),
+        }
+      : null,
+    matchScores: game.matchScores ?? {},
+    successfulBidsByPlayer: game.successfulBidsByPlayer ?? {},
+    wonAuctionsByPlayer: game.wonAuctionsByPlayer ?? {},
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeTriviaQuestion(
+  raw: TriviaQuestion | null | undefined,
+): TriviaQuestion {
+  const fallback = TRIVIA_QUESTIONS[0];
+  if (!raw) return fallback;
+  const rawOpts = normalizeStringArray(raw.options as unknown);
+  const options: [string, string, string, string] = [
+    rawOpts[0] ?? fallback.options[0],
+    rawOpts[1] ?? fallback.options[1],
+    rawOpts[2] ?? fallback.options[2],
+    rawOpts[3] ?? fallback.options[3],
+  ];
+  return {
+    ...raw,
+    categoryId: normalizeSharedConcreteCategoryId(raw.categoryId),
+    options,
+    correctIndex:
+      typeof raw.correctIndex === 'number' &&
+      raw.correctIndex >= 0 &&
+      raw.correctIndex <= 3
+        ? raw.correctIndex
+        : 0,
+    explanation: typeof raw.explanation === 'string' ? raw.explanation : '',
+    difficulty:
+      raw.difficulty === 'easy' || raw.difficulty === 'hard'
+        ? raw.difficulty
+        : 'medium',
+  };
+}
+
+function normalizeTriviaGame(
+  game: TriviaGameState | null | undefined,
+): TriviaGameState | null {
+  if (!game) return null;
+
+  const rawDeck = Array.isArray(game.questionDeck)
+    ? game.questionDeck
+    : game.questionDeck && typeof game.questionDeck === 'object'
+      ? Object.entries(game.questionDeck as Record<string, TriviaQuestion>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  const questionDeck = rawDeck.filter(Boolean).map(normalizeTriviaQuestion);
+  const currentQuestion = normalizeTriviaQuestion(
+    game.currentQuestion ?? questionDeck[0],
+  );
+
+  const rawSummaryEntries = game.roundSummary?.entries;
+  const normalizedEntries: TriviaRoundEntry[] = Array.isArray(rawSummaryEntries)
+    ? rawSummaryEntries.filter(Boolean)
+    : rawSummaryEntries && typeof rawSummaryEntries === 'object'
+      ? Object.entries(rawSummaryEntries as Record<string, TriviaRoundEntry>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+          .filter(Boolean)
+      : [];
+
+  return {
+    ...game,
+    roundNumber: typeof game.roundNumber === 'number' ? game.roundNumber : 1,
+    totalRounds: clampInt(game.totalRounds, 1, 50, DEFAULT_TRIVIA_SETTINGS.totalRounds),
+    questionDurationSec: clampInt(
+      game.questionDurationSec,
+      10,
+      60,
+      DEFAULT_TRIVIA_SETTINGS.questionDurationSec,
+    ),
+    speedBonus: typeof game.speedBonus === 'boolean' ? game.speedBonus : true,
+    category: normalizeSharedQuizCategoryId(game.category),
+    phase:
+      game.phase === 'round-results' || game.phase === 'final-results'
+        ? game.phase
+        : 'question',
+    questionDeck: questionDeck.length > 0 ? questionDeck : [currentQuestion],
+    currentQuestion,
+    questionStartedAt:
+      typeof game.questionStartedAt === 'number' ? game.questionStartedAt : null,
+    questionEndsAt:
+      typeof game.questionEndsAt === 'number' ? game.questionEndsAt : null,
+    answers: game.answers ?? {},
+    roundSummary: game.roundSummary
+      ? {
+          ...game.roundSummary,
+          entries: normalizedEntries,
+        }
+      : null,
+    matchScores: game.matchScores ?? {},
+    correctCounts: game.correctCounts ?? {},
+    streaks: game.streaks ?? {},
+    bestStreaks: game.bestStreaks ?? {},
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeBuzzerAttemptsList(
+  raw: BuzzerAttemptEntry[] | Record<string, BuzzerAttemptEntry> | null | undefined,
+): BuzzerAttemptEntry[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object'
+      ? Object.entries(raw)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  return list.filter(Boolean);
+}
+
+function normalizeBuzzerGame(
+  game: BuzzerGameState | null | undefined,
+): BuzzerGameState | null {
+  if (!game) return null;
+
+  const rawDeck = Array.isArray(game.questionDeck)
+    ? game.questionDeck
+    : game.questionDeck && typeof game.questionDeck === 'object'
+      ? Object.entries(game.questionDeck as Record<string, TriviaQuestion>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  const questionDeck = rawDeck.filter(Boolean).map(normalizeTriviaQuestion);
+  const currentQuestion = normalizeTriviaQuestion(
+    game.currentQuestion ?? questionDeck[0],
+  );
+  const attempts = normalizeBuzzerAttemptsList(game.attempts);
+
+  return {
+    ...game,
+    roundNumber: typeof game.roundNumber === 'number' ? game.roundNumber : 1,
+    totalRounds: clampInt(game.totalRounds, 1, 50, DEFAULT_BUZZER_SETTINGS.totalRounds),
+    answerDurationSec: clampInt(
+      game.answerDurationSec,
+      8,
+      60,
+      DEFAULT_BUZZER_SETTINGS.answerDurationSec,
+    ),
+    speedBonus: typeof game.speedBonus === 'boolean' ? game.speedBonus : true,
+    category: normalizeSharedQuizCategoryId(game.category),
+    phase:
+      game.phase === 'answering' ||
+      game.phase === 'round-results' ||
+      game.phase === 'final-results'
+        ? game.phase
+        : 'open-buzz',
+    questionDeck: questionDeck.length > 0 ? questionDeck : [currentQuestion],
+    currentQuestion,
+    activeBuzzerId: game.activeBuzzerId ?? null,
+    lockedOutPlayerIds: game.lockedOutPlayerIds ?? {},
+    isStealOpportunity: Boolean(game.isStealOpportunity),
+    buzzOpenedAt:
+      typeof game.buzzOpenedAt === 'number' ? game.buzzOpenedAt : null,
+    buzzEndsAt: typeof game.buzzEndsAt === 'number' ? game.buzzEndsAt : null,
+    answerStartedAt:
+      typeof game.answerStartedAt === 'number' ? game.answerStartedAt : null,
+    answerEndsAt:
+      typeof game.answerEndsAt === 'number' ? game.answerEndsAt : null,
+    attempts,
+    roundSummary: game.roundSummary
+      ? {
+          ...game.roundSummary,
+          attempts: normalizeBuzzerAttemptsList(game.roundSummary.attempts),
+          pointsDelta: game.roundSummary.pointsDelta ?? {},
+        }
+      : null,
+    matchScores: game.matchScores ?? {},
+    correctBuzzes: game.correctBuzzes ?? {},
+    stealsCount: game.stealsCount ?? {},
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeLetterCategories(raw: unknown): LetterCategory[] {
+  if (!raw) return DEFAULT_LETTER_SETTINGS.categories;
+  let list: LetterCategory[] = [];
+  if (Array.isArray(raw)) {
+    list = raw.filter(Boolean) as LetterCategory[];
+  } else if (typeof raw === 'object') {
+    list = Object.entries(raw as Record<string, LetterCategory>)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([, v]) => v)
+      .filter(Boolean);
+  }
+  return list.length > 0 ? list : DEFAULT_LETTER_SETTINGS.categories;
+}
+
+function normalizeLetterGame(
+  game: LetterGameState | null | undefined,
+): LetterGameState | null {
+  if (!game) return null;
+  const rawSubmissions = game.submissions ?? {};
+  const submissions: Record<string, Record<string, string>> = {};
+  for (const [pid, map] of Object.entries(rawSubmissions)) {
+    if (map && typeof map === 'object') {
+      submissions[pid] = { ...map };
+    }
+  }
+  const rawObjections = game.objections ?? {};
+  const objections: Record<string, Record<string, boolean>> = {};
+  for (const [key, map] of Object.entries(rawObjections)) {
+    if (map && typeof map === 'object') {
+      objections[key] = { ...map };
+    }
+  }
+  return {
+    ...game,
+    durationSec: clampInt(
+      game.durationSec,
+      15,
+      120,
+      DEFAULT_LETTER_SETTINGS.durationSec,
+    ),
+    speedBonus: typeof game.speedBonus === 'boolean' ? game.speedBonus : true,
+    categories: normalizeLetterCategories(game.categories),
+    usedLetters: Array.isArray(game.usedLetters)
+      ? game.usedLetters.filter(Boolean)
+      : game.usedLetters && typeof game.usedLetters === 'object'
+        ? Object.values(game.usedLetters as Record<string, string>).filter(Boolean)
+        : [],
+    writingStartedAt:
+      typeof game.writingStartedAt === 'number' ? game.writingStartedAt : null,
+    writingEndsAt: game.writingEndsAt ?? null,
+    submissions,
+    submittedPlayerIds: game.submittedPlayerIds ?? {},
+    submittedAt: game.submittedAt ?? {},
+    reviewCategoryIndex:
+      typeof game.reviewCategoryIndex === 'number' ? game.reviewCategoryIndex : 0,
+    rejectedAnswers: game.rejectedAnswers ?? {},
+    objections,
+    roundPoints: game.roundPoints ?? {},
+    matchScores: game.matchScores ?? {},
+  };
+}
+
+function normalizeSnakesGame(
+  game: SnakesLaddersGameState | null | undefined,
+): SnakesLaddersGameState | null {
+  if (!game) return null;
+  const turnOrder = Array.isArray(game.turnOrder)
+    ? game.turnOrder.filter(Boolean)
+    : game.turnOrder && typeof game.turnOrder === 'object'
+      ? Object.values(game.turnOrder as Record<string, string>).filter(Boolean)
+      : [];
+  return {
+    ...game,
+    speed: game.speed === 'fast' ? 'fast' : 'normal',
+    exactFinish: Boolean(game.exactFinish),
+    turnOrder,
+    currentTurnIndex:
+      typeof game.currentTurnIndex === 'number' ? game.currentTurnIndex : 0,
+    positions: game.positions ?? {},
+    rollCounts: game.rollCounts ?? {},
+    laddersClimbed: game.laddersClimbed ?? {},
+    snakesBitten: game.snakesBitten ?? {},
+    consecutiveSixes:
+      typeof game.consecutiveSixes === 'number' ? game.consecutiveSixes : 0,
+    lastMove: game.lastMove ?? null,
+    winnerId: game.winnerId ?? null,
+    turnCount: typeof game.turnCount === 'number' ? game.turnCount : 0,
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeBankEventsLog(raw: unknown): BankLogEntry[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.filter(Boolean) as BankLogEntry[];
+  if (typeof raw === 'object') {
+    return Object.entries(raw as Record<string, BankLogEntry>)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([, v]) => v)
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function normalizeNumberArray(raw: unknown): number[] {
+  if (!raw) return [];
+  const arr = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'object'
+      ? Object.values(raw as Record<string, unknown>)
+      : [];
+  return arr
+    .map((v) => Number(v))
+    .filter((n) => Number.isFinite(n));
+}
+
+function normalizeBankTrade(raw: unknown): BankTradeOffer | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const t = raw as Partial<BankTradeOffer>;
+  if (!t.fromPlayerId || !t.toPlayerId) return null;
+  return {
+    id: typeof t.id === 'string' ? t.id : `bt_${Date.now()}`,
+    fromPlayerId: t.fromPlayerId,
+    toPlayerId: t.toPlayerId,
+    offerCash: typeof t.offerCash === 'number' ? t.offerCash : 0,
+    requestCash: typeof t.requestCash === 'number' ? t.requestCash : 0,
+    offerPropertyIndices: normalizeNumberArray(t.offerPropertyIndices),
+    requestPropertyIndices: normalizeNumberArray(t.requestPropertyIndices),
+    createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),
+  };
+}
+
+function normalizeBankGame(
+  game: BankGameState | null | undefined,
+): BankGameState | null {
+  if (!game) return null;
+  const turnOrder = Array.isArray(game.turnOrder)
+    ? game.turnOrder.filter(Boolean)
+    : game.turnOrder && typeof game.turnOrder === 'object'
+      ? Object.values(game.turnOrder as Record<string, string>).filter(Boolean)
+      : [];
+
+  const rawProps = game.properties ?? {};
+  const properties: Record<string, BankPropertyState> = {};
+  for (const [k, v] of Object.entries(rawProps)) {
+    if (v && typeof v === 'object' && v.ownerId) {
+      properties[k] = {
+        ownerId: v.ownerId,
+        level: typeof v.level === 'number' ? v.level : 0,
+        mortgaged: Boolean(v.mortgaged),
+      };
+    }
+  }
+
+  return {
+    ...game,
+    startingCash: game.startingCash === 2000 ? 2000 : 1500,
+    maxTurns: game.maxTurns === 40 || game.maxTurns === 60 ? game.maxTurns : 0,
+    turnOrder,
+    currentTurnIndex:
+      typeof game.currentTurnIndex === 'number' ? game.currentTurnIndex : 0,
+    turnStage: game.turnStage === 'action' ? 'action' : 'roll',
+    positions: game.positions ?? {},
+    cash: game.cash ?? {},
+    jailTurns: game.jailTurns ?? {},
+    bankruptIds: game.bankruptIds ?? {},
+    properties,
+    parkingPot: typeof game.parkingPot === 'number' ? game.parkingPot : 0,
+    consecutiveDoubles:
+      typeof game.consecutiveDoubles === 'number' ? game.consecutiveDoubles : 0,
+    hasPendingExtraRoll: Boolean(game.hasPendingExtraRoll),
+    debtCreditorId: game.debtCreditorId ?? null,
+    pendingTrade: normalizeBankTrade(game.pendingTrade),
+    lastMove: game.lastMove
+      ? {
+          ...game.lastMove,
+          dice: Array.isArray(game.lastMove.dice) && game.lastMove.dice.length === 2
+            ? [game.lastMove.dice[0], game.lastMove.dice[1]]
+            : [1, 1],
+          cardDrawn: game.lastMove.cardDrawn ?? null,
+        }
+      : null,
+    eventsLog: normalizeBankEventsLog(game.eventsLog),
+    winnerId: game.winnerId ?? null,
+    turnCount: typeof game.turnCount === 'number' ? game.turnCount : 0,
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeLudoPiecesTuple(raw: unknown): [number, number, number, number] {
+  const arr = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object'
+      ? [
+          (raw as Record<string, unknown>)['0'],
+          (raw as Record<string, unknown>)['1'],
+          (raw as Record<string, unknown>)['2'],
+          (raw as Record<string, unknown>)['3'],
+        ]
+      : [];
+  const toVal = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : -1);
+  return [toVal(arr[0]), toVal(arr[1]), toVal(arr[2]), toVal(arr[3])];
+}
+
+function normalizeLudoGame(
+  game: LudoGameState | null | undefined,
+): LudoGameState | null {
+  if (!game) return null;
+  const turnOrder = Array.isArray(game.turnOrder)
+    ? game.turnOrder.filter(Boolean)
+    : game.turnOrder && typeof game.turnOrder === 'object'
+      ? Object.values(game.turnOrder as Record<string, string>).filter(Boolean)
+      : [];
+
+  const rawPieces = game.pieces ?? {};
+  const pieces: Record<string, [number, number, number, number]> = {};
+  for (const id of new Set([...turnOrder, ...Object.keys(rawPieces)])) {
+    pieces[id] = normalizeLudoPiecesTuple(rawPieces[id]);
+  }
+
+  const rawColors = game.playerColors ?? {};
+  const playerColors: Record<string, LudoColor> = {};
+  for (const [k, v] of Object.entries(rawColors)) {
+    if (v === 'red' || v === 'green' || v === 'yellow' || v === 'blue') {
+      playerColors[k] = v;
+    }
+  }
+
+  const rawLastMove = game.lastMove;
+  const capturedRaw = rawLastMove?.capturedTargets;
+  const normalizedCaptured = Array.isArray(capturedRaw)
+    ? capturedRaw.filter(Boolean)
+    : capturedRaw && typeof capturedRaw === 'object'
+      ? Object.values(capturedRaw as Record<string, { playerId: string; color: LudoColor; pieceIndex: number }>).filter(Boolean)
+      : undefined;
+
+  return {
+    ...game,
+    phase: game.phase === 'finished' ? 'finished' : 'playing',
+    turnOrder,
+    playerColors,
+    currentTurnIndex: typeof game.currentTurnIndex === 'number' ? game.currentTurnIndex : 0,
+    turnStage: game.turnStage === 'choose-piece' ? 'choose-piece' : 'roll',
+    lastDiceValue: typeof game.lastDiceValue === 'number' ? game.lastDiceValue : null,
+    pieces,
+    capturesCount: game.capturesCount ?? {},
+    rollCounts: game.rollCounts ?? {},
+    consecutiveSixes: typeof game.consecutiveSixes === 'number' ? game.consecutiveSixes : 0,
+    lastMove: rawLastMove
+      ? {
+          ...rawLastMove,
+          capturedTargets: normalizedCaptured,
+        }
+      : null,
+    winnerId: game.winnerId ?? null,
+    turnCount: typeof game.turnCount === 'number' ? game.turnCount : 0,
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeDominoTilesList(raw: unknown): DominoTile[] {
+  if (!raw) return [];
+  const arr = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'object'
+      ? Object.entries(raw as Record<string, DominoTile>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  return arr.filter(
+    (t): t is DominoTile =>
+      Boolean(t) &&
+      typeof t.id === 'string' &&
+      typeof t.a === 'number' &&
+      typeof t.b === 'number',
+  );
+}
+
+function normalizeDominoPlacedList(raw: unknown): DominoPlacedTile[] {
+  if (!raw) return [];
+  const arr = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'object'
+      ? Object.entries(raw as Record<string, DominoPlacedTile>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  return arr.filter(
+    (t): t is DominoPlacedTile =>
+      Boolean(t) &&
+      typeof t.id === 'string' &&
+      typeof t.left === 'number' &&
+      typeof t.right === 'number',
+  );
+}
+
+function normalizeDominoGame(
+  game: DominoGameState | null | undefined,
+): DominoGameState | null {
+  if (!game) return null;
+  const turnOrder = Array.isArray(game.turnOrder)
+    ? game.turnOrder.filter(Boolean)
+    : game.turnOrder && typeof game.turnOrder === 'object'
+      ? Object.values(game.turnOrder as Record<string, string>).filter(Boolean)
+      : [];
+
+  const rawHands = game.hands ?? {};
+  const hands: Record<string, DominoTile[]> = {};
+  for (const pid of new Set([...turnOrder, ...Object.keys(rawHands)])) {
+    hands[pid] = normalizeDominoTilesList(rawHands[pid]);
+  }
+
+  const rawTeamScores = game.teamScores as unknown;
+  let teamScores: [number, number] = [0, 0];
+  if (Array.isArray(rawTeamScores)) {
+    teamScores = [
+      typeof rawTeamScores[0] === 'number' ? rawTeamScores[0] : 0,
+      typeof rawTeamScores[1] === 'number' ? rawTeamScores[1] : 0,
+    ];
+  } else if (rawTeamScores && typeof rawTeamScores === 'object') {
+    const obj = rawTeamScores as Record<string, unknown>;
+    teamScores = [
+      typeof obj['0'] === 'number' ? (obj['0'] as number) : 0,
+      typeof obj['1'] === 'number' ? (obj['1'] as number) : 0,
+    ];
+  }
+
+  let roundSummary = game.roundSummary ?? null;
+  if (roundSummary) {
+    const rawWinners = roundSummary.winnerIds as unknown;
+    const winnerIds = Array.isArray(rawWinners)
+      ? rawWinners.filter(Boolean)
+      : rawWinners && typeof rawWinners === 'object'
+        ? Object.values(rawWinners as Record<string, string>).filter(Boolean)
+        : [];
+    const rawRemHands = roundSummary.remainingHandsByPlayer ?? {};
+    const remainingHandsByPlayer: Record<string, DominoTile[]> = {};
+    for (const pid of new Set([...turnOrder, ...Object.keys(rawRemHands)])) {
+      remainingHandsByPlayer[pid] = normalizeDominoTilesList(rawRemHands[pid]);
+    }
+    roundSummary = {
+      ...roundSummary,
+      winnerIds,
+      winnerTeamIndex:
+        roundSummary.winnerTeamIndex === 0 || roundSummary.winnerTeamIndex === 1
+          ? roundSummary.winnerTeamIndex
+          : null,
+      remainingPipsByPlayer: roundSummary.remainingPipsByPlayer ?? {},
+      remainingHandsByPlayer,
+    };
+  }
+
+  return {
+    ...game,
+    roundNumber: typeof game.roundNumber === 'number' ? game.roundNumber : 1,
+    targetScore: game.targetScore === 150 ? 150 : 100,
+    mode: game.mode === 'teams' ? 'teams' : 'solo',
+    phase:
+      game.phase === 'round-results' || game.phase === 'finished'
+        ? game.phase
+        : 'playing',
+    turnOrder,
+    currentTurnIndex:
+      typeof game.currentTurnIndex === 'number' ? game.currentTurnIndex : 0,
+    openingPlayerId: game.openingPlayerId ?? turnOrder[0] ?? '',
+    hands,
+    boneyard: normalizeDominoTilesList(game.boneyard),
+    chain: normalizeDominoPlacedList(game.chain),
+    leftEnd: typeof game.leftEnd === 'number' ? game.leftEnd : null,
+    rightEnd: typeof game.rightEnd === 'number' ? game.rightEnd : null,
+    consecutivePasses:
+      typeof game.consecutivePasses === 'number' ? game.consecutivePasses : 0,
+    scores: game.scores ?? {},
+    teamScores,
+    roundSummary,
+    lastMove: game.lastMove ?? null,
+    winnerId: game.winnerId ?? null,
+    winnerTeamIndex:
+      game.winnerTeamIndex === 0 || game.winnerTeamIndex === 1
+        ? game.winnerTeamIndex
+        : null,
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeShayebCardsList(raw: unknown): ShayebCard[] {
+  if (!raw) return [];
+  const arr = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'object'
+      ? Object.entries(raw as Record<string, ShayebCard>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  return arr.filter(
+    (c): c is ShayebCard =>
+      Boolean(c) &&
+      typeof c.id === 'string' &&
+      typeof c.rank === 'string' &&
+      typeof c.suit === 'string',
+  );
+}
+
+function normalizeShayebGame(
+  game: ShayebGameState | null | undefined,
+): ShayebGameState | null {
+  if (!game) return null;
+  const turnOrder = Array.isArray(game.turnOrder)
+    ? game.turnOrder.filter(Boolean)
+    : game.turnOrder && typeof game.turnOrder === 'object'
+      ? Object.values(game.turnOrder as Record<string, string>).filter(Boolean)
+      : [];
+
+  const rawHands = game.hands ?? {};
+  const hands: Record<string, ShayebCard[]> = {};
+  for (const pid of new Set([...turnOrder, ...Object.keys(rawHands)])) {
+    hands[pid] = normalizeShayebCardsList(rawHands[pid]);
+  }
+
+  const rawWinners = game.winnersOrder as unknown;
+  const winnersOrder = Array.isArray(rawWinners)
+    ? rawWinners.filter(Boolean)
+    : rawWinners && typeof rawWinners === 'object'
+      ? Object.values(rawWinners as Record<string, string>).filter(Boolean)
+      : [];
+
+  const rawLastPair = game.lastDiscardedPair as unknown;
+  const pairArr = normalizeShayebCardsList(rawLastPair);
+  const lastDiscardedPair: [ShayebCard, ShayebCard] | null =
+    pairArr.length >= 2 ? [pairArr[0], pairArr[1]] : null;
+
+  let lastMove = game.lastMove ?? null;
+  if (lastMove) {
+    const movePair = normalizeShayebCardsList(lastMove.matchedPair);
+    lastMove = {
+      ...lastMove,
+      matchedPair: movePair.length >= 2 ? [movePair[0], movePair[1]] : null,
+      drawerFinished: Boolean(lastMove.drawerFinished),
+      donorFinished: Boolean(lastMove.donorFinished),
+    };
+  }
+
+  return {
+    ...game,
+    phase: game.phase === 'finished' ? 'finished' : 'playing',
+    turnOrder,
+    currentTurnId: game.currentTurnId ?? turnOrder[0] ?? '',
+    hands,
+    discardedCount:
+      typeof game.discardedCount === 'number' ? game.discardedCount : 0,
+    lastDiscardedPair,
+    winnersOrder,
+    loserId: game.loserId ?? null,
+    lastMove,
+    turnCount: typeof game.turnCount === 'number' ? game.turnCount : 0,
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeSpadesCardsList(raw: unknown): SpadesCard[] {
+  if (!raw) return [];
+  const arr = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'object'
+      ? Object.entries(raw as Record<string, SpadesCard>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  return arr.filter(
+    (c): c is SpadesCard =>
+      Boolean(c) &&
+      typeof c.id === 'string' &&
+      typeof c.suit === 'string' &&
+      typeof c.rank === 'string' &&
+      typeof c.value === 'number',
+  );
+}
+
+function normalizeSpadesPlaysList(raw: unknown): SpadesPlay[] {
+  if (!raw) return [];
+  const arr = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'object'
+      ? Object.entries(raw as Record<string, SpadesPlay>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  return arr.filter(
+    (p): p is SpadesPlay =>
+      Boolean(p) &&
+      typeof p.playerId === 'string' &&
+      Boolean(p.card) &&
+      typeof p.card.id === 'string' &&
+      typeof p.card.value === 'number',
+  );
+}
+
+function normalizeSpadesNumberTuple(raw: unknown): [number, number] {
+  if (Array.isArray(raw)) {
+    return [
+      typeof raw[0] === 'number' ? raw[0] : 0,
+      typeof raw[1] === 'number' ? raw[1] : 0,
+    ];
+  }
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    return [
+      typeof obj['0'] === 'number' ? (obj['0'] as number) : 0,
+      typeof obj['1'] === 'number' ? (obj['1'] as number) : 0,
+    ];
+  }
+  return [0, 0];
+}
+
+function normalizeSpadesGame(
+  game: SpadesGameState | null | undefined,
+): SpadesGameState | null {
+  if (!game) return null;
+  const turnOrder = Array.isArray(game.turnOrder)
+    ? game.turnOrder.filter(Boolean)
+    : game.turnOrder && typeof game.turnOrder === 'object'
+      ? Object.values(game.turnOrder as Record<string, string>).filter(Boolean)
+      : [];
+
+  const rawHands = game.hands ?? {};
+  const hands: Record<string, SpadesCard[]> = {};
+  for (const pid of new Set([...turnOrder, ...Object.keys(rawHands)])) {
+    hands[pid] = normalizeSpadesCardsList(rawHands[pid]);
+  }
+
+  let lastCompletedTrick = game.lastCompletedTrick ?? null;
+  if (lastCompletedTrick) {
+    lastCompletedTrick = {
+      ...lastCompletedTrick,
+      plays: normalizeSpadesPlaysList(lastCompletedTrick.plays),
+    };
+  }
+
+  let roundSummary = game.roundSummary ?? null;
+  if (roundSummary) {
+    const rawTeams = roundSummary.teams as unknown;
+    const teamsArr: SpadesTeamRoundBreakdown[] = Array.isArray(rawTeams)
+      ? rawTeams
+      : rawTeams && typeof rawTeams === 'object'
+        ? [
+            (rawTeams as Record<string, SpadesTeamRoundBreakdown>)['0'],
+            (rawTeams as Record<string, SpadesTeamRoundBreakdown>)['1'],
+          ]
+        : [];
+    const safeTeam = (idx: 0 | 1): SpadesTeamRoundBreakdown => {
+      const t = teamsArr[idx];
+      const rawPids = t?.playerIds as unknown;
+      const pArr = Array.isArray(rawPids)
+        ? rawPids.filter(Boolean)
+        : rawPids && typeof rawPids === 'object'
+          ? Object.values(rawPids as Record<string, string>).filter(Boolean)
+          : [];
+      return {
+        teamIndex: idx,
+        playerIds: [
+          pArr[0] ?? turnOrder[idx] ?? '',
+          pArr[1] ?? turnOrder[idx + 2] ?? '',
+        ],
+        teamBid: typeof t?.teamBid === 'number' ? t.teamBid : 0,
+        teamTricks: typeof t?.teamTricks === 'number' ? t.teamTricks : 0,
+        contractPoints: typeof t?.contractPoints === 'number' ? t.contractPoints : 0,
+        nilPoints: typeof t?.nilPoints === 'number' ? t.nilPoints : 0,
+        bagsGained: typeof t?.bagsGained === 'number' ? t.bagsGained : 0,
+        bagPenalty: typeof t?.bagPenalty === 'number' ? t.bagPenalty : 0,
+        totalDelta: typeof t?.totalDelta === 'number' ? t.totalDelta : 0,
+        newScore: typeof t?.newScore === 'number' ? t.newScore : 0,
+        newBags: typeof t?.newBags === 'number' ? t.newBags : 0,
+      };
+    };
+
+    roundSummary = {
+      roundNumber:
+        typeof roundSummary.roundNumber === 'number' ? roundSummary.roundNumber : 1,
+      teams: [safeTeam(0), safeTeam(1)],
+      bidsByPlayer: roundSummary.bidsByPlayer ?? {},
+      tricksByPlayer: roundSummary.tricksByPlayer ?? {},
+    };
+  }
+
+  return {
+    ...game,
+    roundNumber: typeof game.roundNumber === 'number' ? game.roundNumber : 1,
+    targetScore:
+      game.targetScore === 100 || game.targetScore === 500 ? game.targetScore : 250,
+    phase:
+      game.phase === 'playing' ||
+      game.phase === 'round-results' ||
+      game.phase === 'finished'
+        ? game.phase
+        : 'bidding',
+    turnOrder,
+    dealerIndex: typeof game.dealerIndex === 'number' ? game.dealerIndex : 0,
+    currentTurnIndex:
+      typeof game.currentTurnIndex === 'number' ? game.currentTurnIndex : 0,
+    hands,
+    bids: game.bids ?? {},
+    tricksWon: game.tricksWon ?? {},
+    spadesBroken: Boolean(game.spadesBroken),
+    currentTrick: normalizeSpadesPlaysList(game.currentTrick),
+    completedTricksCount:
+      typeof game.completedTricksCount === 'number' ? game.completedTricksCount : 0,
+    lastCompletedTrick,
+    teamScores: normalizeSpadesNumberTuple(game.teamScores),
+    teamBags: normalizeSpadesNumberTuple(game.teamBags),
+    roundSummary,
+    winnerTeamIndex:
+      game.winnerTeamIndex === 0 || game.winnerTeamIndex === 1
+        ? game.winnerTeamIndex
+        : null,
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function ensureFourPlayersForSpades(room: RoomState): {
+  players: Record<string, Player>;
+  scores: Record<string, number>;
+  roomForSpades: RoomState;
+} {
+  const players = { ...(room.players ?? {}) };
+  const scores = { ...(room.scores ?? {}) };
+  while (Object.keys(players).length < 4) {
+    const bot = createBotPlayerRecord(players, 'medium');
+    players[bot.id] = bot;
+    scores[bot.id] = scores[bot.id] ?? 0;
+  }
+  return {
+    players,
+    scores,
+    roomForSpades: {
+      ...room,
+      players,
+      scores,
+    },
+  };
+}
+
+function normalizeRoom(data: RoomState): RoomState {
+  const players = data.players ?? {};
+  const rawLetterSettings = data.letterSettings;
+  const normalizedLetterSettings: LetterSettings = rawLetterSettings
+    ? {
+        totalRounds: clampInt(
+          rawLetterSettings.totalRounds,
+          3,
+          25,
+          DEFAULT_LETTER_SETTINGS.totalRounds,
+        ),
+        durationSec: clampInt(
+          rawLetterSettings.durationSec,
+          15,
+          120,
+          DEFAULT_LETTER_SETTINGS.durationSec,
+        ),
+        categories: normalizeLetterCategories(rawLetterSettings.categories),
+        speedBonus:
+          typeof rawLetterSettings.speedBonus === 'boolean'
+            ? rawLetterSettings.speedBonus
+            : true,
+      }
+    : DEFAULT_LETTER_SETTINGS;
+
+  return {
+    ...data,
+    players,
+    baraSettings: data.baraSettings ?? DEFAULT_BARA_SETTINGS,
+    baraGame: normalizeBaraGame(data.baraGame),
+    meenSettings: data.meenSettings ?? DEFAULT_MEEN_SETTINGS,
+    meenGame: normalizeMeenGame(data.meenGame),
+    codenamesGame: normalizeCodenamesGame(data.codenamesGame, players),
+    drawSettings: data.drawSettings ?? DEFAULT_DRAW_SETTINGS,
+    drawGame: normalizeDrawGame(data.drawGame),
+    telephoneSettings: data.telephoneSettings ?? DEFAULT_TELEPHONE_SETTINGS,
+    telephoneGame: normalizeTelephoneGame(data.telephoneGame),
+    wyrSettings: {
+      ...DEFAULT_WYR_SETTINGS,
+      ...(data.wyrSettings ?? {}),
+      totalRounds: clampInt(
+        data.wyrSettings?.totalRounds,
+        5,
+        45,
+        DEFAULT_WYR_SETTINGS.totalRounds,
+      ),
+      votingDurationSec: clampInt(
+        data.wyrSettings?.votingDurationSec,
+        10,
+        60,
+        DEFAULT_WYR_SETTINGS.votingDurationSec,
+      ),
+      speedBonus:
+        typeof data.wyrSettings?.speedBonus === 'boolean'
+          ? data.wyrSettings.speedBonus
+          : true,
+    },
+    wyrGame: normalizeWyrGame(data.wyrGame),
+    customWyrQuestions: normalizeWyrQuestionsList(data.customWyrQuestions),
+    letterSettings: normalizedLetterSettings,
+    letterGame: normalizeLetterGame(data.letterGame),
+    snakesSettings: {
+      ...DEFAULT_SNAKES_SETTINGS,
+      ...(data.snakesSettings ?? {}),
+    },
+    snakesGame: normalizeSnakesGame(data.snakesGame),
+    bankSettings: {
+      ...DEFAULT_BANK_SETTINGS,
+      ...(data.bankSettings ?? {}),
+    },
+    bankGame: normalizeBankGame(data.bankGame),
+    ludoGame: normalizeLudoGame(data.ludoGame),
+    dominoSettings: {
+      ...DEFAULT_DOMINO_SETTINGS,
+      ...(data.dominoSettings ?? {}),
+    },
+    dominoGame: normalizeDominoGame(data.dominoGame),
+    shayebGame: normalizeShayebGame(data.shayebGame),
+    spadesSettings: {
+      ...DEFAULT_SPADES_SETTINGS,
+      ...(data.spadesSettings ?? {}),
+    },
+    spadesGame: normalizeSpadesGame(data.spadesGame),
+    ikhdaahomSettings: {
+      ...DEFAULT_IKHDAAHOM_SETTINGS,
+      ...(data.ikhdaahomSettings ?? {}),
+      totalRounds: clampInt(
+        data.ikhdaahomSettings?.totalRounds,
+        5,
+        50,
+        DEFAULT_IKHDAAHOM_SETTINGS.totalRounds,
+      ),
+      bluffDurationSec: clampInt(
+        data.ikhdaahomSettings?.bluffDurationSec,
+        15,
+        60,
+        DEFAULT_IKHDAAHOM_SETTINGS.bluffDurationSec,
+      ),
+      voteDurationSec: clampInt(
+        data.ikhdaahomSettings?.voteDurationSec,
+        10,
+        60,
+        DEFAULT_IKHDAAHOM_SETTINGS.voteDurationSec,
+      ),
+      speedBonus:
+        typeof data.ikhdaahomSettings?.speedBonus === 'boolean'
+          ? data.ikhdaahomSettings.speedBonus
+          : true,
+      category: normalizeSharedQuizCategoryId(
+        data.ikhdaahomSettings?.category ?? DEFAULT_IKHDAAHOM_SETTINGS.category,
+      ),
+    },
+    ikhdaahomGame: normalizeIkhdaahomGame(data.ikhdaahomGame),
+    mafiaSettings: {
+      ...DEFAULT_MAFIA_SETTINGS,
+      ...(data.mafiaSettings ?? {}),
+    },
+    mafiaGame: normalizeMafiaGame(data.mafiaGame),
+    meenElaqrabSettings: {
+      ...DEFAULT_MEEN_ELAQRAB_SETTINGS,
+      ...(data.meenElaqrabSettings ?? {}),
+      totalRounds: clampInt(
+        data.meenElaqrabSettings?.totalRounds,
+        5,
+        50,
+        DEFAULT_MEEN_ELAQRAB_SETTINGS.totalRounds,
+      ),
+      guessDurationSec: clampInt(
+        data.meenElaqrabSettings?.guessDurationSec,
+        10,
+        60,
+        DEFAULT_MEEN_ELAQRAB_SETTINGS.guessDurationSec,
+      ),
+      speedBonus:
+        typeof data.meenElaqrabSettings?.speedBonus === 'boolean'
+          ? data.meenElaqrabSettings.speedBonus
+          : true,
+      category: normalizeSharedQuizCategoryId(
+        data.meenElaqrabSettings?.category ?? DEFAULT_MEEN_ELAQRAB_SETTINGS.category,
+      ),
+    },
+    meenElaqrabGame: normalizeMeenElaqrabGame(data.meenElaqrabGame),
+    whoAmISettings: {
+      ...DEFAULT_WHO_AM_I_SETTINGS,
+      ...(data.whoAmISettings ?? {}),
+      roundsPerPlayer: clampInt(
+        data.whoAmISettings?.roundsPerPlayer,
+        1,
+        5,
+        DEFAULT_WHO_AM_I_SETTINGS.roundsPerPlayer,
+      ),
+      turnDurationSec: clampInt(
+        data.whoAmISettings?.turnDurationSec,
+        15,
+        120,
+        DEFAULT_WHO_AM_I_SETTINGS.turnDurationSec,
+      ),
+      speedBonus:
+        typeof data.whoAmISettings?.speedBonus === 'boolean'
+          ? data.whoAmISettings.speedBonus
+          : true,
+      category: normalizeWhoAmICategoryId(
+        data.whoAmISettings?.category ?? DEFAULT_WHO_AM_I_SETTINGS.category,
+      ),
+    },
+    whoAmIGame: normalizeWhoAmIGame(data.whoAmIGame),
+    mazadSettings: {
+      ...DEFAULT_MAZAD_SETTINGS,
+      ...(data.mazadSettings ?? {}),
+      totalRounds: clampInt(
+        data.mazadSettings?.totalRounds,
+        3,
+        30,
+        DEFAULT_MAZAD_SETTINGS.totalRounds,
+      ),
+      proofDurationSec: clampInt(
+        data.mazadSettings?.proofDurationSec,
+        10,
+        60,
+        DEFAULT_MAZAD_SETTINGS.proofDurationSec ?? 30,
+      ),
+      speedBonus:
+        typeof data.mazadSettings?.speedBonus === 'boolean'
+          ? data.mazadSettings.speedBonus
+          : true,
+      category: normalizeSharedQuizCategoryId(
+        data.mazadSettings?.category ?? DEFAULT_MAZAD_SETTINGS.category,
+      ),
+    },
+    mazadGame: normalizeMazadGame(data.mazadGame),
+    triviaSettings: {
+      ...DEFAULT_TRIVIA_SETTINGS,
+      ...(data.triviaSettings ?? {}),
+      totalRounds: clampInt(
+        data.triviaSettings?.totalRounds,
+        5,
+        50,
+        DEFAULT_TRIVIA_SETTINGS.totalRounds,
+      ),
+      questionDurationSec: clampInt(
+        data.triviaSettings?.questionDurationSec,
+        10,
+        60,
+        DEFAULT_TRIVIA_SETTINGS.questionDurationSec,
+      ),
+      speedBonus:
+        typeof data.triviaSettings?.speedBonus === 'boolean'
+          ? data.triviaSettings.speedBonus
+          : true,
+      category: normalizeSharedQuizCategoryId(
+        data.triviaSettings?.category ?? DEFAULT_TRIVIA_SETTINGS.category,
+      ),
+    },
+    triviaGame: normalizeTriviaGame(data.triviaGame),
+    buzzerSettings: {
+      ...DEFAULT_BUZZER_SETTINGS,
+      ...(data.buzzerSettings ?? {}),
+      totalRounds: clampInt(
+        data.buzzerSettings?.totalRounds,
+        5,
+        50,
+        DEFAULT_BUZZER_SETTINGS.totalRounds,
+      ),
+      answerDurationSec: clampInt(
+        data.buzzerSettings?.answerDurationSec,
+        8,
+        60,
+        DEFAULT_BUZZER_SETTINGS.answerDurationSec,
+      ),
+      speedBonus:
+        typeof data.buzzerSettings?.speedBonus === 'boolean'
+          ? data.buzzerSettings.speedBonus
+          : true,
+      category: normalizeSharedQuizCategoryId(
+        data.buzzerSettings?.category ?? DEFAULT_BUZZER_SETTINGS.category,
+      ),
+    },
+    buzzerGame: normalizeBuzzerGame(data.buzzerGame),
+    scores: data.scores ?? {},
+    usedBaraWords: data.usedBaraWords ?? [],
+    usedMeenQuestionIds: data.usedMeenQuestionIds ?? [],
+    usedCodenamesWords: data.usedCodenamesWords ?? [],
+    usedDrawWords: data.usedDrawWords ?? [],
+    usedTelephonePrompts: data.usedTelephonePrompts ?? [],
+    usedWyrQuestionIds: data.usedWyrQuestionIds ?? [],
+    usedIkhdaahomQuestionIds: normalizeStringArray(data.usedIkhdaahomQuestionIds),
+    usedMeenElaqrabQuestionIds: normalizeStringArray(data.usedMeenElaqrabQuestionIds),
+    usedWhoAmICharacterIds: normalizeStringArray(data.usedWhoAmICharacterIds),
+    usedMazadPromptIds: normalizeStringArray(data.usedMazadPromptIds),
+    usedTriviaQuestionIds: normalizeStringArray(data.usedTriviaQuestionIds),
+    usedBuzzerQuestionIds: normalizeStringArray(data.usedBuzzerQuestionIds),
+  };
+}
+
+function canActorControlDrawer(
+  _room: RoomState,
+  game: DrawGameState,
+  actorId: string,
+): boolean {
+  return actorId === game.drawerId;
+}
+
+function canActorGiveClue(_room: RoomState, game: CodenamesGameState, actorId: string): boolean {
+  const spymasterId = getTeamSpymasterId(game.assignments, game.currentTeam);
+  return actorId === spymasterId;
+}
+
+function canActorGuessCard(room: RoomState, game: CodenamesGameState, actorId: string): boolean {
+  const assignment = game.assignments[actorId];
+  if (assignment?.team === game.currentTeam && assignment.role === 'operative') {
+    return true;
+  }
+  const hasRealOp = teamHasRealOperative(room.players, game.assignments, game.currentTeam);
+  if (!hasRealOp && assignment?.team === game.currentTeam) {
+    return true;
+  }
+  return false;
+}
+
+function canActorEndTurn(_room: RoomState, game: CodenamesGameState, actorId: string): boolean {
+  const assignment = game.assignments[actorId];
+  return assignment?.team === game.currentTeam;
+}
+
+/**
+ * 1) Real Firebase Realtime Database Service
+ * Active automatically whenever VITE_FIREBASE_* environment variables are configured.
+ */
+class FirebaseRoomService implements RoomService {
+  readonly mode = 'firebase' as const;
+  private db: Database;
+  private presenceCleanups = new Map<string, () => void>();
+  private lastSyncedStrokes = new Map<string, { count: number; lastId: string | null }>();
+
+  constructor(db: Database) {
+    this.db = db;
+  }
+
+  private roomRef(code: string) {
+    return ref(this.db, `rooms/${code}`);
+  }
+
+  private playerRef(code: string, playerId: string) {
+    return ref(this.db, `rooms/${code}/players/${playerId}`);
+  }
+
+  private async safeUpdate(code: string, payload: Record<string, unknown>): Promise<void> {
+    await update(this.roomRef(code), stripUndefined(payload));
+  }
+
+  /**
+   * Keeps `onDisconnect` registered across transient mobile network drops
+   * by re-attaching whenever `.info/connected` transitions to `true`.
+   */
+  private registerPresence(code: string, playerId: string) {
+    const key = `${code}:${playerId}`;
+    this.cleanupPresence(code, playerId);
+
+    const pRef = this.playerRef(code, playerId);
+    const connectedRef = ref(this.db, '.info/connected');
+
+    const unsub = onValue(connectedRef, (snap) => {
+      if (snap.val() === true) {
+        void onDisconnect(pRef).remove();
+      }
+    });
+
+    this.presenceCleanups.set(key, () => {
+      unsub();
+    });
+  }
+
+  private cleanupPresence(code: string, playerId: string) {
+    const key = `${code}:${playerId}`;
+    const prev = this.presenceCleanups.get(key);
+    if (prev) {
+      prev();
+      this.presenceCleanups.delete(key);
+    }
+  }
+
+  async createRoom(player: Player): Promise<RoomState> {
+    try {
+      let code = generateRoomCode();
+
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const snap = await get(this.roomRef(code));
+        if (!snap.exists()) break;
+        const val = snap.val() as RoomState;
+        const activeCount = Object.keys(val?.players ?? {}).length;
+        if (activeCount === 0) break;
+        code = generateRoomCode();
+      }
+
+      const now = Date.now();
+      const room: RoomState = {
+        code,
+        hostId: player.id,
+        selectedGameId: DEFAULT_GAME_ID,
+        status: 'lobby',
+        createdAt: now,
+        updatedAt: now,
+        players: {
+          [player.id]: { ...player, joinedAt: now },
+        },
+        baraSettings: { ...DEFAULT_BARA_SETTINGS },
+        baraGame: null,
+        meenSettings: { ...DEFAULT_MEEN_SETTINGS },
+        meenGame: null,
+        codenamesGame: null,
+        drawSettings: { ...DEFAULT_DRAW_SETTINGS },
+        drawGame: null,
+        telephoneSettings: { ...DEFAULT_TELEPHONE_SETTINGS },
+        telephoneGame: null,
+        wyrSettings: { ...DEFAULT_WYR_SETTINGS },
+        wyrGame: null,
+        customWyrQuestions: [],
+        letterSettings: {
+          ...DEFAULT_LETTER_SETTINGS,
+          categories: [...DEFAULT_LETTER_SETTINGS.categories],
+        },
+        letterGame: null,
+        snakesSettings: { ...DEFAULT_SNAKES_SETTINGS },
+        snakesGame: null,
+        bankSettings: { ...DEFAULT_BANK_SETTINGS },
+        bankGame: null,
+        ludoGame: null,
+        dominoSettings: { ...DEFAULT_DOMINO_SETTINGS },
+        dominoGame: null,
+        shayebGame: null,
+        spadesSettings: { ...DEFAULT_SPADES_SETTINGS },
+        spadesGame: null,
+        ikhdaahomSettings: { ...DEFAULT_IKHDAAHOM_SETTINGS },
+        ikhdaahomGame: null,
+        mafiaSettings: { ...DEFAULT_MAFIA_SETTINGS },
+        mafiaGame: null,
+        meenElaqrabSettings: { ...DEFAULT_MEEN_ELAQRAB_SETTINGS },
+        meenElaqrabGame: null,
+        whoAmISettings: { ...DEFAULT_WHO_AM_I_SETTINGS },
+        whoAmIGame: null,
+        mazadSettings: { ...DEFAULT_MAZAD_SETTINGS },
+        mazadGame: null,
+        triviaSettings: { ...DEFAULT_TRIVIA_SETTINGS },
+        triviaGame: null,
+        buzzerSettings: { ...DEFAULT_BUZZER_SETTINGS },
+        buzzerGame: null,
+        scores: { [player.id]: 0 },
+        usedBaraWords: [],
+        usedMeenQuestionIds: [],
+        usedCodenamesWords: [],
+        usedDrawWords: [],
+        usedTelephonePrompts: [],
+        usedWyrQuestionIds: [],
+        usedIkhdaahomQuestionIds: [],
+        usedMeenElaqrabQuestionIds: [],
+        usedWhoAmICharacterIds: [],
+        usedMazadPromptIds: [],
+        usedTriviaQuestionIds: [],
+        usedBuzzerQuestionIds: [],
+      };
+
+      await set(this.roomRef(code), stripUndefined(room));
+      this.registerPresence(code, player.id);
+      return room;
+    } catch (err) {
+      throw translateFirebaseError(err, 'تعذر إنشاء الغرفة على الخادم، حاول مرة أخرى.');
+    }
+  }
+
+  async joinRoom(rawCode: string, player: Player): Promise<RoomState> {
+    const code = normalizeRoomCode(rawCode);
+    if (code.length !== 4) {
+      throw new Error('كود الغرفة لازم يكون مكون من ٤ حروف أو أرقام.');
+    }
+
+    try {
+      const snap = await get(this.roomRef(code));
+      if (!snap.exists()) {
+        throw new Error('ما لقيناش غرفة بالكود ده. تأكد من الكود وحاول تاني.');
+      }
+
+      const existing = normalizeRoom(snap.val() as RoomState);
+      const activePlayerCount = Object.keys(existing.players).length;
+      if (activePlayerCount === 0) {
+        await remove(this.roomRef(code));
+        throw new Error('انتهت صلاحية هذه الغرفة أو غادرها جميع اللاعبين.');
+      }
+
+      if (!existing.players[player.id] && activePlayerCount >= MEEN_ELAQRAB_MAX_PLAYERS) {
+        throw new Error('الغرفة ممتلئة حالياً (الحد الأقصى ١٦ لاعباً).');
+      }
+
+      const now = Date.now();
+      const playerData: Player = {
+        ...player,
+        joinedAt: existing.players[player.id]?.joinedAt ?? now,
+      };
+
+      await set(this.playerRef(code, player.id), stripUndefined(playerData));
+      await this.safeUpdate(code, {
+        updatedAt: now,
+        [`scores/${player.id}`]: existing.scores?.[player.id] ?? 0,
+      });
+      this.registerPresence(code, player.id);
+
+      return {
+        ...existing,
+        updatedAt: now,
+        players: {
+          ...existing.players,
+          [player.id]: playerData,
+        },
+      };
+    } catch (err) {
+      throw translateFirebaseError(err, 'تعذر الانضمام للغرفة، تأكد من الكود وحاول تاني.');
+    }
+  }
+
+  async leaveRoom(code: string, playerId: string): Promise<void> {
+    this.cleanupPresence(code, playerId);
+    this.lastSyncedStrokes.delete(code);
+
+    const pRef = this.playerRef(code, playerId);
+    try {
+      await onDisconnect(pRef).cancel();
+    } catch {
+      // Ignore cancel errors if offline
+    }
+
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+
+    const room = normalizeRoom(snap.val() as RoomState);
+    const players = room.players;
+
+    await remove(pRef);
+
+    const nextHost = getNextHostId(players, playerId);
+    if (!nextHost) {
+      await remove(this.roomRef(code));
+      return;
+    }
+
+    const remainingPlayers = { ...players };
+    delete remainingPlayers[playerId];
+    const nextHostId = room.hostId === playerId ? nextHost : room.hostId;
+    const recoveryPatch = sanitizeActiveGamesAfterPlayerRemoval(
+      { ...room, hostId: nextHostId, players: remainingPlayers },
+      playerId,
+    );
+
+    await this.safeUpdate(code, {
+      ...(room.hostId === playerId ? { hostId: nextHost } : {}),
+      ...recoveryPatch,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async selectGame(code: string, hostId: string, gameId: GameId): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      selectedGameId: gameId,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateBaraSettings(
+    code: string,
+    hostId: string,
+    settings: BaraSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      baraSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateMeenSettings(
+    code: string,
+    hostId: string,
+    settings: MeenSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      meenSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateDrawSettings(
+    code: string,
+    hostId: string,
+    settings: DrawSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      drawSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateTelephoneSettings(
+    code: string,
+    hostId: string,
+    settings: TelephoneSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      telephoneSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateWyrSettings(
+    code: string,
+    hostId: string,
+    settings: WyrSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      wyrSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateLetterSettings(
+    code: string,
+    hostId: string,
+    settings: LetterSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      letterSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateSnakesSettings(
+    code: string,
+    hostId: string,
+    settings: SnakesLaddersSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      snakesSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateBankSettings(
+    code: string,
+    hostId: string,
+    settings: BankSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      bankSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateDominoSettings(
+    code: string,
+    hostId: string,
+    settings: DominoSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      dominoSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateSpadesSettings(
+    code: string,
+    hostId: string,
+    settings: SpadesSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      spadesSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateIkhdaahomSettings(
+    code: string,
+    hostId: string,
+    settings: IkhdaahomSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      ikhdaahomSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateMafiaSettings(
+    code: string,
+    hostId: string,
+    settings: MafiaSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      mafiaSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateMeenElaqrabSettings(
+    code: string,
+    hostId: string,
+    settings: MeenElaqrabSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      meenElaqrabSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateWhoAmISettings(
+    code: string,
+    hostId: string,
+    settings: WhoAmISettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      whoAmISettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateMazadSettings(
+    code: string,
+    hostId: string,
+    settings: MazadSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      mazadSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateTriviaSettings(
+    code: string,
+    hostId: string,
+    settings: TriviaSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      triviaSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateBuzzerSettings(
+    code: string,
+    hostId: string,
+    settings: BuzzerSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      buzzerSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async startGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const resetAllGames = {
+      baraGame: null,
+      meenGame: null,
+      codenamesGame: null,
+      drawGame: null,
+      telephoneGame: null,
+      wyrGame: null,
+      letterGame: null,
+      snakesGame: null,
+      bankGame: null,
+      ludoGame: null,
+      dominoGame: null,
+      shayebGame: null,
+      spadesGame: null,
+      ikhdaahomGame: null,
+      mafiaGame: null,
+      meenElaqrabGame: null,
+      whoAmIGame: null,
+      mazadGame: null,
+      triviaGame: null,
+      buzzerGame: null,
+    };
+
+    if (room.selectedGameId === 'bara-elsalfa') {
+      const roundPatch = createNextBaraRoundPatch({
+        ...room,
+        baraGame: null,
+      });
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        baraGame: roundPatch.baraGame,
+        usedBaraWords: roundPatch.usedBaraWords,
+        scores: roundPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'meen-feena') {
+      const meenPatch = createMeenGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        meenGame: meenPatch.meenGame,
+        usedMeenQuestionIds: meenPatch.usedMeenQuestionIds,
+        scores: meenPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'codenames') {
+      const setupState = createCodenamesTeamSetupState(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        codenamesGame: setupState,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'draw-guess') {
+      const drawPatch = createDrawGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        drawGame: drawPatch.drawGame,
+        scores: drawPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'telephone') {
+      const telPatch = createTelephoneGamePatch(room, 1);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        telephoneGame: telPatch.telephoneGame,
+        scores: telPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'would-you-rather') {
+      const wyrPatch = createWyrGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        wyrGame: wyrPatch.wyrGame,
+        usedWyrQuestionIds: wyrPatch.usedWyrQuestionIds,
+        scores: wyrPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'letter-challenge') {
+      const letterPatch = createLetterGamePatch(room, 1);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        letterGame: letterPatch.letterGame,
+        scores: letterPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'snakes-ladders') {
+      const snakesPatch = createSnakesGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        snakesGame: snakesPatch.snakesGame,
+        scores: snakesPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'bank-alhaz') {
+      const bankPatch = createBankGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        bankSettings: bankPatch.bankSettings,
+        bankGame: bankPatch.bankGame,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'ludo') {
+      const ludoPatch = createLudoGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        ludoGame: ludoPatch.ludoGame,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'domino') {
+      const dominoPatch = createDominoGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        dominoSettings: dominoPatch.dominoSettings,
+        dominoGame: dominoPatch.dominoGame,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'shayeb') {
+      const shayebPatch = createShayebGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        shayebGame: shayebPatch.shayebGame,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'spades') {
+      const filled = ensureFourPlayersForSpades(room);
+      const spadesPatch = createSpadesGamePatch(filled.roomForSpades);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        players: filled.players,
+        scores: filled.scores,
+        spadesSettings: spadesPatch.spadesSettings,
+        spadesGame: spadesPatch.spadesGame,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'ikhdaahom') {
+      const ikhPatch = createIkhdaahomGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        ikhdaahomSettings: ikhPatch.ikhdaahomSettings,
+        ikhdaahomGame: ikhPatch.ikhdaahomGame,
+        usedIkhdaahomQuestionIds: ikhPatch.usedIkhdaahomQuestionIds,
+        scores: ikhPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'mafia') {
+      const mafiaPatch = createMafiaGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        mafiaSettings: mafiaPatch.mafiaSettings,
+        mafiaGame: mafiaPatch.mafiaGame,
+        scores: mafiaPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'meen-elaqrab') {
+      const meenElaqrabPatch = createMeenElaqrabGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        meenElaqrabSettings: meenElaqrabPatch.meenElaqrabSettings,
+        meenElaqrabGame: meenElaqrabPatch.meenElaqrabGame,
+        usedMeenElaqrabQuestionIds: meenElaqrabPatch.usedMeenElaqrabQuestionIds,
+        scores: meenElaqrabPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'who-am-i') {
+      const whoAmIPatch = createWhoAmIGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        whoAmISettings: whoAmIPatch.whoAmISettings,
+        whoAmIGame: whoAmIPatch.whoAmIGame,
+        usedWhoAmICharacterIds: whoAmIPatch.usedWhoAmICharacterIds,
+        scores: whoAmIPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'mazad') {
+      const mazadPatch = createMazadGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        mazadSettings: mazadPatch.mazadSettings,
+        mazadGame: mazadPatch.mazadGame,
+        usedMazadPromptIds: mazadPatch.usedMazadPromptIds,
+        scores: mazadPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'trivia') {
+      const triviaPatch = createTriviaGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        triviaSettings: triviaPatch.triviaSettings,
+        triviaGame: triviaPatch.triviaGame,
+        usedTriviaQuestionIds: triviaPatch.usedTriviaQuestionIds,
+        scores: triviaPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'buzzer') {
+      const buzzerPatch = createBuzzerGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        buzzerSettings: buzzerPatch.buzzerSettings,
+        buzzerGame: buzzerPatch.buzzerGame,
+        usedBuzzerQuestionIds: buzzerPatch.usedBuzzerQuestionIds,
+        scores: buzzerPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    await this.safeUpdate(code, {
+      ...resetAllGames,
+      status: 'playing',
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Bara El Salfa ----------
+
+  async startNextBaraRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const roundPatch = createNextBaraRoundPatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      baraGame: roundPatch.baraGame,
+      usedBaraWords: roundPatch.usedBaraWords,
+      scores: roundPatch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async markBaraReady(code: string, playerId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (!room.baraGame || room.baraGame.phase !== 'role-reveal') return;
+    if (!room.players[playerId]) return;
+
+    await this.safeUpdate(code, {
+      [`baraGame/readyPlayerIds/${playerId}`]: true,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async beginBaraDiscussion(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId || !room.baraGame || room.baraGame.phase !== 'role-reveal') return;
+    const allReady = Object.keys(room.players).every((id) =>
+      Boolean(room.baraGame?.readyPlayerIds?.[id]),
+    );
+    if (!allReady) return;
+
+    const endsAt = Date.now() + room.baraGame.discussionMinutes * 60_000;
+    await this.safeUpdate(code, {
+      'baraGame/phase': 'discussion',
+      'baraGame/discussionEndsAt': endsAt,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async beginBaraVoting(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId || !room.baraGame) return;
+    if (room.baraGame.phase !== 'discussion') return;
+    if (
+      typeof room.baraGame.discussionEndsAt === 'number' &&
+      Date.now() < room.baraGame.discussionEndsAt
+    ) {
+      return;
+    }
+
+    await this.safeUpdate(code, {
+      'baraGame/phase': 'voting',
+      'baraGame/discussionEndsAt': null,
+      'baraGame/votes': {},
+      updatedAt: Date.now(),
+    });
+  }
+
+  async castBaraVote(
+    code: string,
+    voterId: string,
+    targetPlayerId: string,
+  ): Promise<void> {
+    if (voterId === targetPlayerId) return;
+
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.baraGame;
+      if (!game || game.phase !== 'voting') return currentRaw;
+      if (!room.players[voterId] || !room.players[targetPlayerId]) return currentRaw;
+
+      const updatedVotes = { ...game.votes, [voterId]: targetPlayerId };
+
+      if (haveAllPlayersVoted(room.players, updatedVotes)) {
+        const resolved = resolveVotingTransition(room, game, updatedVotes);
+        return stripUndefined({
+          ...room,
+          baraGame: resolved.baraGame,
+          scores: resolved.scores,
+          updatedAt: Date.now(),
+        });
+      }
+
+      return stripUndefined({
+        ...room,
+        baraGame: {
+          ...game,
+          votes: updatedVotes,
+        },
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async finalizeBaraVoting(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.baraGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'voting') return;
+    if (!haveAllPlayersVoted(room.players, game.votes)) return;
+
+    const resolved = resolveVotingTransition(room, game, game.votes);
+    await this.safeUpdate(code, {
+      baraGame: resolved.baraGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async submitBaraOutsiderGuess(
+    code: string,
+    actorId: string,
+    word: string,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.baraGame;
+    if (!game || game.phase !== 'outsider-guess') return;
+    if (actorId !== game.outsiderId) return;
+
+    const resolved = resolveOutsiderGuessTransition(room, game, word);
+    await this.safeUpdate(code, {
+      baraGame: resolved.baraGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Meen Feena ----------
+
+  async castMeenVote(
+    code: string,
+    voterId: string,
+    targetPlayerId: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.meenGame;
+      if (!game || game.phase !== 'voting') return currentRaw;
+      if (!room.players[voterId] || !room.players[targetPlayerId]) return currentRaw;
+
+      const updatedVotes = { ...game.votes, [voterId]: targetPlayerId };
+      const updatedGame = { ...game, votes: updatedVotes };
+      if (haveAllActiveMeenPlayersVoted(room.players, updatedVotes)) {
+        const resolved = resolveMeenRoundReveal(room, updatedGame);
+        return stripUndefined({
+          ...room,
+          meenGame: resolved.meenGame,
+          scores: resolved.scores,
+          updatedAt: Date.now(),
+        });
+      }
+
+      return stripUndefined({
+        ...room,
+        meenGame: updatedGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async revealMeenRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.meenGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'voting') return;
+    const allVoted = haveAllActiveMeenPlayersVoted(room.players, game.votes);
+    const timedOut = typeof game.votingEndsAt === 'number' && Date.now() >= game.votingEndsAt;
+    if (!allVoted && !timedOut) return;
+
+    const resolved = resolveMeenRoundReveal(room, game);
+    await this.safeUpdate(code, {
+      meenGame: resolved.meenGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async nextMeenRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.meenGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = advanceMeenRoundState(game);
+    await this.safeUpdate(code, {
+      meenGame: nextGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartMeenGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const meenPatch = createMeenGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      meenGame: meenPatch.meenGame,
+      usedMeenQuestionIds: meenPatch.usedMeenQuestionIds,
+      scores: meenPatch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Codenames ----------
+
+  async assignCodenamesPlayer(
+    code: string,
+    actorId: string,
+    targetPlayerId: string,
+    team: CodenamesTeam,
+    role: CodenamesRole,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.codenamesGame;
+    if (!game || game.phase !== 'team-setup') return;
+    if (actorId !== targetPlayerId) return;
+
+    const nextAssignments = updatePlayerAssignment(
+      room.players,
+      game.assignments,
+      targetPlayerId,
+      team,
+      role,
+    );
+
+    await this.safeUpdate(code, {
+      'codenamesGame/assignments': nextAssignments,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async shuffleCodenamesTeams(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.codenamesGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'team-setup') return;
+
+    const nextAssignments = buildBalancedAssignments(room.players, true);
+    await this.safeUpdate(code, {
+      'codenamesGame/assignments': nextAssignments,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async launchCodenamesBoard(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createCodenamesPlayingPatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      codenamesGame: patch.codenamesGame,
+      usedCodenamesWords: patch.usedCodenamesWords,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async submitCodenamesClue(
+    code: string,
+    actorId: string,
+    word: string,
+    count: number,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.codenamesGame;
+    if (!game || !canActorGiveClue(room, game, actorId)) return;
+
+    const nextGame = applyCodenamesClue(game, room.players, actorId, word, count);
+    await this.safeUpdate(code, {
+      codenamesGame: nextGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async guessCodenamesCard(
+    code: string,
+    actorId: string,
+    cardIndex: number,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.codenamesGame;
+    if (!game || !canActorGuessCard(room, game, actorId)) return;
+
+    const nextGame = applyCodenamesGuess(game, room.players, actorId, cardIndex);
+    await this.safeUpdate(code, {
+      codenamesGame: nextGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async endCodenamesTurn(code: string, actorId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.codenamesGame;
+    if (!game || !canActorEndTurn(room, game, actorId)) return;
+
+    const nextGame = applyCodenamesEndTurn(game);
+    await this.safeUpdate(code, {
+      codenamesGame: nextGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async openCodenamesTeamSetup(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+    if (room.codenamesGame && room.codenamesGame.phase === 'playing') return;
+
+    const setupState = createCodenamesTeamSetupState(room);
+    await this.safeUpdate(code, {
+      codenamesGame: setupState,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Draw & Guess ----------
+
+  async chooseDrawWord(code: string, actorId: string, word: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.drawGame;
+    if (!game || game.phase !== 'choosing-word') return;
+    if (!canActorControlDrawer(room, game, actorId)) return;
+
+    this.lastSyncedStrokes.set(code, { count: 0, lastId: null });
+    const patch = applyChooseDrawWord(room, game, word);
+    await this.safeUpdate(code, {
+      drawGame: patch.drawGame,
+      usedDrawWords: patch.usedDrawWords,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async syncDrawStrokes(
+    code: string,
+    actorId: string,
+    strokes: DrawStroke[],
+  ): Promise<void> {
+    const capped = strokes.slice(-220).map(sanitizeDrawStroke);
+    const prev = this.lastSyncedStrokes.get(code) ?? { count: 0, lastId: null };
+    const nextCount = capped.length;
+    const nextLast = nextCount > 0 ? capped[nextCount - 1] : null;
+
+    // Fast path: incremental single-stroke patch during active drawing
+    // Avoids reading & rewriting the entire strokes array over mobile networks
+    const isUpdatingSameLastStroke =
+      nextCount > 0 && nextCount === prev.count && nextLast?.id === prev.lastId;
+    const isAppendingSingleStroke =
+      nextCount > 0 && nextCount === prev.count + 1;
+
+    if (isUpdatingSameLastStroke || isAppendingSingleStroke) {
+      const lastIdx = nextCount - 1;
+      this.lastSyncedStrokes.set(code, {
+        count: nextCount,
+        lastId: nextLast?.id ?? null,
+      });
+      await this.safeUpdate(code, {
+        [`drawGame/strokes/${lastIdx}`]: nextLast,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    // Full sync path: verify permissions on Undo / Clear / Reset
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.drawGame;
+    if (!game || game.phase !== 'drawing') return;
+    if (!canActorControlDrawer(room, game, actorId)) return;
+
+    this.lastSyncedStrokes.set(code, {
+      count: nextCount,
+      lastId: nextLast?.id ?? null,
+    });
+    await this.safeUpdate(code, {
+      'drawGame/strokes': nextCount === 0 ? null : capped,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async submitDrawGuess(
+    code: string,
+    playerId: string,
+    text: string,
+  ): Promise<'correct' | 'close' | 'guess' | 'ignored'> {
+    let finalOutcome: 'correct' | 'close' | 'guess' | 'ignored' = 'ignored';
+
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.drawGame;
+      if (!game || game.phase !== 'drawing') {
+        finalOutcome = 'ignored';
+        return currentRaw;
+      }
+
+      const resolved = applyDrawGuess(room, game, playerId, text);
+      finalOutcome = resolved.outcome;
+      if (resolved.outcome === 'ignored') {
+        return currentRaw;
+      }
+
+      return stripUndefined({
+        ...room,
+        drawGame: resolved.drawGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+
+    return finalOutcome;
+  }
+
+  async endDrawTurn(code: string, actorId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.drawGame;
+    if (!game || game.phase !== 'drawing') return;
+    const activeGuessers = Object.keys(room.players).filter((id) => id !== game.drawerId);
+    const allGuessersGuessed =
+      activeGuessers.length > 0 &&
+      activeGuessers.every((id) => Boolean(game.guessedPlayerIds?.[id]));
+    const drawerMissing = !room.players[game.drawerId];
+    const timedOut = typeof game.turnEndsAt === 'number' && Date.now() >= game.turnEndsAt;
+    if (
+      actorId !== game.drawerId &&
+      !(actorId === room.hostId && (drawerMissing || timedOut || allGuessersGuessed))
+    ) {
+      return;
+    }
+
+    this.lastSyncedStrokes.delete(code);
+    await this.safeUpdate(code, {
+      drawGame: applyEndDrawTurn(game),
+      updatedAt: Date.now(),
+    });
+  }
+
+  async nextDrawTurn(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.drawGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'turn-summary') return;
+
+    this.lastSyncedStrokes.delete(code);
+    await this.safeUpdate(code, {
+      drawGame: applyNextDrawTurn(room, game),
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartDrawGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    this.lastSyncedStrokes.delete(code);
+    const patch = createDrawGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      drawGame: patch.drawGame,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Telephone (تليفون قديم) ----------
+
+  async submitTelephoneText(
+    code: string,
+    playerId: string,
+    text: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.telephoneGame;
+      if (!game || game.phase !== 'playing-step') return currentRaw;
+
+      const patch = applyTelephoneTextSubmission(room, game, playerId, text);
+      return stripUndefined({
+        ...room,
+        telephoneGame: patch.telephoneGame,
+        usedTelephonePrompts: patch.usedTelephonePrompts,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async submitTelephoneDrawing(
+    code: string,
+    playerId: string,
+    strokes: DrawStroke[],
+  ): Promise<void> {
+    const cleanStrokes = strokes.slice(-180).map(sanitizeDrawStroke);
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.telephoneGame;
+      if (!game || game.phase !== 'playing-step') return currentRaw;
+
+      const patch = applyTelephoneDrawingSubmission(room, game, playerId, cleanStrokes);
+      return stripUndefined({
+        ...room,
+        telephoneGame: patch.telephoneGame,
+        usedTelephonePrompts: patch.usedTelephonePrompts,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async advanceTelephoneStep(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.telephoneGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'playing-step') {
+        return currentRaw;
+      }
+      const allSubmitted = haveAllActivePlayersSubmitted(room.players, game);
+      const timedOut = typeof game.stepEndsAt === 'number' && Date.now() >= game.stepEndsAt;
+      if (!allSubmitted && !timedOut) {
+        return currentRaw;
+      }
+
+      const patch = finalizeCurrentTelephoneStep(room, game);
+      return stripUndefined({
+        ...room,
+        telephoneGame: patch.telephoneGame,
+        usedTelephonePrompts: patch.usedTelephonePrompts,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async setTelephoneGalleryChain(
+    code: string,
+    hostId: string,
+    chainIndex: number,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.telephoneGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'gallery') return;
+
+    const clamped = Math.max(0, Math.min(game.seatOrder.length - 1, chainIndex));
+    await this.safeUpdate(code, {
+      'telephoneGame/activeChainIndex': clamped,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async voteTelephoneAward(
+    code: string,
+    voterId: string,
+    awardType: 'funny' | 'drawing',
+    targetKey: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.telephoneGame;
+      if (!game || game.phase !== 'gallery' || !room.players[voterId]) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        telephoneGame: applyTelephoneAwardVote(game, voterId, awardType, targetKey),
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async revealTelephoneAwards(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.telephoneGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'gallery') return currentRaw;
+
+      const resolved = resolveTelephoneAwards(room, game);
+      return stripUndefined({
+        ...room,
+        telephoneGame: resolved.telephoneGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async startNextTelephoneRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const prevGame = room.telephoneGame;
+    const isFreshMatch = !prevGame || prevGame.roundNumber >= prevGame.totalRounds;
+    const nextRound = isFreshMatch ? 1 : prevGame.roundNumber + 1;
+    const prevScores = isFreshMatch ? undefined : prevGame.matchScores;
+
+    const patch = createTelephoneGamePatch(room, nextRound, prevScores);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      telephoneGame: patch.telephoneGame,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Would You Rather (لو خُيّرت) ----------
+
+  async addCustomWyrQuestion(
+    code: string,
+    playerId: string,
+    optionA: string,
+    optionB: string,
+  ): Promise<void> {
+    let validationError: Error | null = null;
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      if (!room.players[playerId]) return currentRaw;
+      try {
+        const patch = appendCustomWyrQuestionToRoom(room, playerId, optionA, optionB);
+        return stripUndefined({
+          ...room,
+          customWyrQuestions: patch.customWyrQuestions,
+          wyrGame: patch.wyrGame,
+          updatedAt: Date.now(),
+        });
+      } catch (err) {
+        validationError = err instanceof Error ? err : new Error('تعذر إضافة السؤال.');
+        return currentRaw;
+      }
+    });
+    if (validationError) throw validationError;
+  }
+
+  async castWyrVote(
+    code: string,
+    voterId: string,
+    choice: WyrChoice,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.wyrGame;
+      if (!game || game.phase !== 'voting' || !room.players[voterId]) return currentRaw;
+
+      const updatedVotes = { ...game.votes, [voterId]: choice };
+      const updatedVoteSubmittedAt = {
+        ...(game.voteSubmittedAt ?? {}),
+        [voterId]: game.voteSubmittedAt?.[voterId] ?? Date.now(),
+      };
+      const updatedGame: WyrGameState = {
+        ...game,
+        votes: updatedVotes,
+        voteSubmittedAt: updatedVoteSubmittedAt,
+      };
+
+      if (haveAllActiveWyrPlayersVoted(room.players, updatedVotes)) {
+        const resolved = resolveWyrRoundReveal(room, updatedGame);
+        return stripUndefined({
+          ...room,
+          wyrGame: resolved.wyrGame,
+          scores: resolved.scores,
+          updatedAt: Date.now(),
+        });
+      }
+
+      return stripUndefined({
+        ...room,
+        wyrGame: updatedGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async revealWyrRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.wyrGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'voting') return currentRaw;
+      const allVoted = haveAllActiveWyrPlayersVoted(room.players, game.votes);
+      const timedOut = typeof game.votingEndsAt === 'number' && Date.now() >= game.votingEndsAt;
+      if (!allVoted && !timedOut) return currentRaw;
+
+      const resolved = resolveWyrRoundReveal(room, game);
+      return stripUndefined({
+        ...room,
+        wyrGame: resolved.wyrGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextWyrRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.wyrGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = advanceWyrRoundState(game);
+    await this.safeUpdate(code, {
+      wyrGame: nextGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartWyrGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createWyrGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      wyrGame: patch.wyrGame,
+      usedWyrQuestionIds: patch.usedWyrQuestionIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Letter Challenge (تحدي الحروف) ----------
+
+  async submitLetterAnswers(
+    code: string,
+    playerId: string,
+    answers: Record<string, string>,
+    lockFinal: boolean,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.letterGame;
+      if (!game || game.phase !== 'writing' || !room.players[playerId]) {
+        return currentRaw;
+      }
+
+      const nextGame = applyLetterSubmission(room, game, playerId, answers, lockFinal);
+      return stripUndefined({
+        ...room,
+        letterGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async endLetterWriting(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.letterGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'writing') {
+        return currentRaw;
+      }
+      const allSubmitted = haveAllActiveLetterPlayersSubmitted(
+        room.players,
+        game.submittedPlayerIds,
+      );
+      const timedOut = typeof game.writingEndsAt === 'number' && Date.now() >= game.writingEndsAt;
+      if (!allSubmitted && !timedOut) {
+        return currentRaw;
+      }
+
+      return stripUndefined({
+        ...room,
+        letterGame: finalizeLetterWritingPhase(game),
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async setLetterReviewCategory(
+    _code: string,
+    _hostId: string,
+    _categoryIndex: number,
+  ): Promise<void> {
+    return;
+  }
+
+  async toggleLetterAnswerRejection(
+    code: string,
+    hostId: string,
+    categoryId: string,
+    targetPlayerId: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.letterGame;
+      if (
+        room.hostId !== hostId ||
+        !game ||
+        game.phase !== 'review' ||
+        !room.players[targetPlayerId] ||
+        !game.categories.some((c) => c.id === categoryId)
+      ) {
+        return currentRaw;
+      }
+
+      const rawAnswer = (game.submissions[targetPlayerId]?.[categoryId] ?? '').trim();
+      if (!rawAnswer || !doesAnswerMatchLetter(rawAnswer, game.currentLetter)) {
+        return currentRaw;
+      }
+
+      const nextRejected = computeNextRejectedAnswersForHostToggle(
+        Object.keys(room.players),
+        targetPlayerId,
+        categoryId,
+        game.rejectedAnswers ?? {},
+        game.objections ?? {},
+        room.players,
+      );
+
+      return stripUndefined({
+        ...room,
+        letterGame: {
+          ...game,
+          rejectedAnswers: nextRejected,
+        },
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async toggleLetterAnswerObjection(
+    code: string,
+    playerId: string,
+    categoryId: string,
+    targetPlayerId: string,
+  ): Promise<void> {
+    if (playerId === targetPlayerId) return;
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.letterGame;
+      if (!game || game.phase !== 'review' || !room.players[playerId]) {
+        return currentRaw;
+      }
+
+      const key = `${categoryId}:${targetPlayerId}`;
+      const existingMap = { ...(game.objections[key] ?? {}) };
+      if (existingMap[playerId]) {
+        delete existingMap[playerId];
+      } else {
+        existingMap[playerId] = true;
+      }
+
+      const nextObjections = { ...game.objections };
+      if (Object.keys(existingMap).length === 0) {
+        delete nextObjections[key];
+      } else {
+        nextObjections[key] = existingMap;
+      }
+
+      return stripUndefined({
+        ...room,
+        letterGame: {
+          ...game,
+          objections: nextObjections,
+        },
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async finishLetterReview(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.letterGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'review') {
+        return currentRaw;
+      }
+
+      const resolved = finalizeLetterReviewToResults(room, game);
+      return stripUndefined({
+        ...room,
+        letterGame: resolved.letterGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextLetterRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.letterGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
+        return currentRaw;
+      }
+
+      const next = advanceLetterToNextRound(room, game);
+      return stripUndefined({
+        ...room,
+        letterGame: next.letterGame,
+        scores: next.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async restartLetterGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createLetterGamePatch(room, 1);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      letterGame: patch.letterGame,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Snakes & Ladders (السلم والثعبان) ----------
+
+  async rollSnakesDice(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.snakesGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const resolved = applySnakesLaddersRoll(room, game, actorId);
+      if (resolved.snakesGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        snakesGame: resolved.snakesGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async restartSnakesGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+    if (room.snakesGame && room.snakesGame.phase !== 'finished') return;
+
+    const patch = createSnakesGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      snakesGame: patch.snakesGame,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Bank Al-Haz (بنك الحظ) ----------
+
+  async rollBankDice(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.bankGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const resolved = applyBankRoll(room, game, actorId);
+      if (resolved.bankGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        bankGame: resolved.bankGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async payBankJailBail(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.bankGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const nextGame = applyBankPayBail(room, game, actorId);
+      if (nextGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        bankGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async buyBankProperty(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.bankGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const nextGame = applyBankBuyProperty(room, game, actorId);
+      if (nextGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        bankGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async buildBankProperty(
+    code: string,
+    actorId: string,
+    tileIndex: number,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.bankGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const nextGame = applyBankBuildProperty(room, game, actorId, tileIndex);
+      if (nextGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        bankGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async sellBankBuilding(
+    code: string,
+    actorId: string,
+    tileIndex: number,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.bankGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const nextGame = applyBankSellBuilding(room, game, actorId, tileIndex);
+      if (nextGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        bankGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async toggleBankMortgage(
+    code: string,
+    actorId: string,
+    tileIndex: number,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.bankGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const nextGame = applyBankToggleMortgage(room, game, actorId, tileIndex);
+      if (nextGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        bankGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async proposeBankTrade(
+    code: string,
+    actorId: string,
+    offer: {
+      toPlayerId: string;
+      offerCash: number;
+      requestCash: number;
+      offerPropertyIndices: number[];
+      requestPropertyIndices: number[];
+    },
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.bankGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const nextGame = applyBankProposeTrade(room, game, actorId, offer);
+      if (nextGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        bankGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async respondBankTrade(
+    code: string,
+    actorId: string,
+    accept: boolean,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.bankGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const nextGame = applyBankRespondTrade(room, game, actorId, accept);
+      if (nextGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        bankGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async cancelBankTrade(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.bankGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const nextGame = applyBankCancelTrade(room, game, actorId);
+      if (nextGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        bankGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async endBankTurn(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.bankGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const resolved = applyBankEndTurn(room, game, actorId);
+      if (resolved.bankGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        bankGame: resolved.bankGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async declareBankBankruptcy(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.bankGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const resolved = applyBankBankruptcy(room, game, actorId);
+      if (resolved.bankGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        bankGame: resolved.bankGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async restartBankGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+    if (room.bankGame && room.bankGame.phase !== 'finished') return;
+
+    const patch = createBankGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      bankSettings: patch.bankSettings,
+      bankGame: patch.bankGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Ludo (لودو) ----------
+
+  async rollLudoDice(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.ludoGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const resolved = applyLudoRoll(room, game, actorId);
+      if (resolved.ludoGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        ludoGame: resolved.ludoGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async moveLudoPiece(code: string, actorId: string, pieceIndex: number): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.ludoGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const resolved = applyLudoMovePiece(room, game, actorId, pieceIndex);
+      if (resolved.ludoGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        ludoGame: resolved.ludoGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async restartLudoGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+    if (room.ludoGame && room.ludoGame.phase !== 'finished') return;
+
+    const patch = createLudoGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      ludoGame: patch.ludoGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Domino (دومينو) ----------
+
+  async playDominoTile(
+    code: string,
+    actorId: string,
+    tileId: string,
+    side: DominoSide,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.dominoGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const resolved = applyDominoPlay(room, game, actorId, tileId, side);
+      if (resolved.dominoGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        dominoGame: resolved.dominoGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async drawDominoTile(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.dominoGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const nextGame = applyDominoDraw(room, game, actorId);
+      if (nextGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        dominoGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async passDominoTurn(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.dominoGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const resolved = applyDominoPass(room, game, actorId);
+      if (resolved.dominoGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        dominoGame: resolved.dominoGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async startNextDominoRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId || !room.dominoGame) return;
+
+    const prev = room.dominoGame;
+    const patch = createDominoGamePatch(room, {
+      roundNumber: prev.roundNumber + 1,
+      scores: prev.scores,
+      teamScores: prev.teamScores,
+      previousWinnerId: prev.roundSummary?.winnerIds[0] ?? null,
+      previousTurnOrder: prev.turnOrder,
+    });
+    await this.safeUpdate(code, {
+      status: 'playing',
+      dominoSettings: patch.dominoSettings,
+      dominoGame: patch.dominoGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartDominoGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+    if (room.dominoGame && room.dominoGame.phase !== 'finished') return;
+
+    const patch = createDominoGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      dominoSettings: patch.dominoSettings,
+      dominoGame: patch.dominoGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Shayeb (الشايب) ----------
+
+  async drawShayebCard(
+    code: string,
+    actorId: string,
+    cardIndex: number,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.shayebGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const resolved = applyShayebDraw(room, game, actorId, cardIndex);
+      if (resolved.shayebGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        shayebGame: resolved.shayebGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async restartShayebGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+    if (room.shayebGame && room.shayebGame.phase !== 'finished') return;
+
+    const patch = createShayebGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      shayebGame: patch.shayebGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Spades (سبيدس) ----------
+
+  async submitSpadesBid(
+    code: string,
+    actorId: string,
+    bid: number,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.spadesGame;
+      if (!game || game.phase !== 'bidding') return currentRaw;
+
+      const nextGame = applySpadesBid(game, actorId, bid);
+      if (nextGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        spadesGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async playSpadesCard(
+    code: string,
+    actorId: string,
+    cardId: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.spadesGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+
+      const resolved = applySpadesPlayCard(room, game, actorId, cardId);
+      if (resolved.spadesGame === game) return currentRaw;
+
+      return stripUndefined({
+        ...room,
+        spadesGame: resolved.spadesGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async startNextSpadesRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId || !room.spadesGame) return;
+
+    const prev = room.spadesGame;
+    const filled = ensureFourPlayersForSpades(room);
+    const patch = createSpadesGamePatch(filled.roomForSpades, {
+      roundNumber: prev.roundNumber + 1,
+      dealerIndex: (prev.dealerIndex + 1) % 4,
+      teamScores: prev.teamScores,
+      teamBags: prev.teamBags,
+      previousTurnOrder: prev.turnOrder,
+    });
+    await this.safeUpdate(code, {
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      spadesSettings: patch.spadesSettings,
+      spadesGame: patch.spadesGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartSpadesGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+    if (room.spadesGame && room.spadesGame.phase !== 'finished') return;
+
+    const filled = ensureFourPlayersForSpades(room);
+    const patch = createSpadesGamePatch(filled.roomForSpades);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      spadesSettings: patch.spadesSettings,
+      spadesGame: patch.spadesGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Ikhdaahom (اخدعهم) ----------
+
+  async submitIkhdaahomBluff(
+    code: string,
+    playerId: string,
+    bluffText: string,
+  ): Promise<void> {
+    let validationError: Error | null = null;
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.ikhdaahomGame;
+      if (!game || game.phase !== 'writing-bluff' || !room.players[playerId]) {
+        return currentRaw;
+      }
+
+      try {
+        const nextGame = applyIkhdaahomBluffSubmission(room, game, playerId, bluffText);
+        return stripUndefined({
+          ...room,
+          ikhdaahomGame: nextGame,
+          updatedAt: Date.now(),
+        });
+      } catch (err) {
+        validationError =
+          err instanceof Error ? err : new Error('تعذر إرسال الكذبة، حاول مرة أخرى.');
+        return currentRaw;
+      }
+    });
+    if (validationError) throw validationError;
+  }
+
+  async advanceIkhdaahomToVoting(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.ikhdaahomGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'writing-bluff') {
+        return currentRaw;
+      }
+      const allBluffs = haveAllActiveIkhdaahomBluffsSubmitted(room.players, game);
+      const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
+      if (!allBluffs && !timedOut) {
+        return currentRaw;
+      }
+
+      return stripUndefined({
+        ...room,
+        ikhdaahomGame: transitionIkhdaahomToVoting(game),
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async castIkhdaahomVote(
+    code: string,
+    voterId: string,
+    optionId: string,
+  ): Promise<void> {
+    let validationError: Error | null = null;
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.ikhdaahomGame;
+      if (!game || game.phase !== 'voting' || !room.players[voterId]) {
+        return currentRaw;
+      }
+
+      try {
+        const resolved = applyIkhdaahomVote(room, game, voterId, optionId);
+        return stripUndefined({
+          ...room,
+          ikhdaahomGame: resolved.ikhdaahomGame,
+          scores: resolved.scores,
+          updatedAt: Date.now(),
+        });
+      } catch (err) {
+        validationError =
+          err instanceof Error ? err : new Error('تعذر تسجيل تصويتك.');
+        return currentRaw;
+      }
+    });
+    if (validationError) throw validationError;
+  }
+
+  async revealIkhdaahomRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.ikhdaahomGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'voting') {
+        return currentRaw;
+      }
+      const allVoted = haveAllActiveIkhdaahomVotesCast(room.players, game);
+      const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
+      if (!allVoted && !timedOut) {
+        return currentRaw;
+      }
+
+      const resolved = resolveIkhdaahomRound(room, game);
+      return stripUndefined({
+        ...room,
+        ikhdaahomGame: resolved.ikhdaahomGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextIkhdaahomRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.ikhdaahomGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    await this.safeUpdate(code, {
+      ikhdaahomGame: advanceIkhdaahomRound(game),
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartIkhdaahomGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createIkhdaahomGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      ikhdaahomSettings: patch.ikhdaahomSettings,
+      ikhdaahomGame: patch.ikhdaahomGame,
+      usedIkhdaahomQuestionIds: patch.usedIkhdaahomQuestionIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Mafia (مافيا) ----------
+
+  async submitMafiaNightAction(
+    code: string,
+    actorId: string,
+    targetPlayerId: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.mafiaGame;
+      if (!game || game.phase !== 'night') return currentRaw;
+
+      const resolved = applyMafiaNightAction(room, game, actorId, targetPlayerId);
+      if (resolved.mafiaGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        mafiaGame: resolved.mafiaGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async resolveMafiaNight(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.mafiaGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'night') {
+        return currentRaw;
+      }
+      const allActed = haveAllActiveNightRolesActed(room.players, game);
+      const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
+      if (!allActed && !timedOut) {
+        return currentRaw;
+      }
+
+      const resolved = resolveMafiaNightTransition(room, game);
+      return stripUndefined({
+        ...room,
+        mafiaGame: resolved.mafiaGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async castMafiaDayVote(
+    code: string,
+    voterId: string,
+    targetOrSkip: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.mafiaGame;
+      if (!game || game.phase !== 'day') return currentRaw;
+
+      const resolved = applyMafiaDayVote(room, game, voterId, targetOrSkip);
+      if (resolved.mafiaGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        mafiaGame: resolved.mafiaGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async resolveMafiaDay(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.mafiaGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'day') {
+        return currentRaw;
+      }
+      const allVoted = haveAllAliveDayPlayersVoted(room.players, game);
+      const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
+      if (!allVoted && !timedOut) {
+        return currentRaw;
+      }
+
+      const resolved = resolveMafiaDayTransition(room, game);
+      return stripUndefined({
+        ...room,
+        mafiaGame: resolved.mafiaGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async advanceMafiaToNextNight(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.mafiaGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'day-results') return;
+
+    await this.safeUpdate(code, {
+      mafiaGame: transitionMafiaToNextNight(game),
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartMafiaGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createMafiaGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      mafiaSettings: patch.mafiaSettings,
+      mafiaGame: patch.mafiaGame,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Meen El-Aqrab (مين الأقرب) ----------
+
+  async submitMeenElaqrabGuess(
+    code: string,
+    playerId: string,
+    guess: number,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.meenElaqrabGame;
+      if (!game || game.phase !== 'guessing' || !room.players[playerId]) {
+        return currentRaw;
+      }
+      const resolved = applyMeenElaqrabGuess(room, game, playerId, guess);
+      if (resolved.meenElaqrabGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        meenElaqrabGame: resolved.meenElaqrabGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async revealMeenElaqrabRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.meenElaqrabGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'guessing') {
+        return currentRaw;
+      }
+      const allGuessed = haveAllActiveMeenElaqrabPlayersGuessed(room.players, game.guesses);
+      const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
+      if (!allGuessed && !timedOut) {
+        return currentRaw;
+      }
+      const resolved = resolveMeenElaqrabRound(room, game);
+      if (resolved.meenElaqrabGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        meenElaqrabGame: resolved.meenElaqrabGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextMeenElaqrabRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.meenElaqrabGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    await this.safeUpdate(code, {
+      meenElaqrabGame: advanceMeenElaqrabRound(game),
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartMeenElaqrabGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createMeenElaqrabGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      meenElaqrabSettings: patch.meenElaqrabSettings,
+      meenElaqrabGame: patch.meenElaqrabGame,
+      usedMeenElaqrabQuestionIds: patch.usedMeenElaqrabQuestionIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Who Am I (من أنا؟) ----------
+
+  async revealWhoAmIHint(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.whoAmIGame;
+      if (!game || game.phase !== 'playing-turn') return currentRaw;
+      const nextGame = applyWhoAmIRevealHint(room, game, actorId);
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        whoAmIGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async submitWhoAmIGuess(
+    code: string,
+    actorId: string,
+    guessText: string,
+  ): Promise<'correct' | 'wrong' | 'ignored'> {
+    let outcome: 'correct' | 'wrong' | 'ignored' = 'ignored';
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.whoAmIGame;
+      if (!game || game.phase !== 'playing-turn') return currentRaw;
+      const resolved = applyWhoAmIGuess(room, game, actorId, guessText);
+      outcome = resolved.outcome;
+      if (resolved.whoAmIGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        whoAmIGame: resolved.whoAmIGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+    return outcome;
+  }
+
+  async askWhoAmIQuestion(
+    code: string,
+    actorId: string,
+    questionText: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.whoAmIGame;
+      if (!game || game.phase !== 'playing-turn') return currentRaw;
+      const nextGame = applyWhoAmIAskQuestion(room, game, actorId, questionText);
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        whoAmIGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async answerWhoAmIQuestion(
+    code: string,
+    responderId: string,
+    questionId: string,
+    answer: WhoAmIAnswerValue,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.whoAmIGame;
+      if (!game || game.phase !== 'playing-turn') return currentRaw;
+      const nextGame = applyWhoAmIAnswerQuestion(
+        room,
+        game,
+        responderId,
+        questionId,
+        answer,
+      );
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        whoAmIGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async endWhoAmITurn(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.whoAmIGame;
+      if (!game || game.phase !== 'playing-turn') return currentRaw;
+
+      const isHostActor = room.hostId === actorId;
+      const activeGone = !room.players?.[game.activePlayerId];
+      const timedOut =
+        typeof game.turnEndsAt === 'number' && Date.now() >= game.turnEndsAt;
+      if (
+        !canActorControlWhoAmITurn(room, game, actorId) &&
+        !(isHostActor && (activeGone || timedOut))
+      ) {
+        return currentRaw;
+      }
+
+      const reason = activeGone ? 'skipped' : timedOut ? 'timeout' : 'skipped';
+      const finalized = finalizeWhoAmITurn(room, game, reason);
+      return stripUndefined({
+        ...room,
+        whoAmIGame: finalized.whoAmIGame,
+        scores: finalized.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextWhoAmITurn(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.whoAmIGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'turn-summary') return;
+
+    const next = advanceWhoAmITurn(room, game);
+    await this.safeUpdate(code, {
+      whoAmIGame: next.whoAmIGame,
+      usedWhoAmICharacterIds: next.usedWhoAmICharacterIds,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartWhoAmIGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createWhoAmIGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      whoAmISettings: patch.whoAmISettings,
+      whoAmIGame: patch.whoAmIGame,
+      usedWhoAmICharacterIds: patch.usedWhoAmICharacterIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Mazad (مزاد) ----------
+
+  async placeMazadBid(code: string, actorId: string, amount: number): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.mazadGame;
+      if (!game || game.phase !== 'bidding') return currentRaw;
+      const nextGame = applyMazadBid(room, game, actorId, amount);
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        mazadGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async passMazadBid(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.mazadGame;
+      if (!game || game.phase !== 'bidding') return currentRaw;
+      const nextGame = applyMazadPass(room, game, actorId);
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        mazadGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async lockMazadBidding(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.mazadGame;
+      if (!game || game.phase !== 'bidding') return currentRaw;
+      const timedOut =
+        typeof game.biddingEndsAt === 'number' && Date.now() >= game.biddingEndsAt;
+      if (room.hostId !== actorId && !timedOut) return currentRaw;
+      const nextGame = transitionMazadToProving(room, game);
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        mazadGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async submitMazadAnswer(
+    code: string,
+    actorId: string,
+    answerText: string,
+  ): Promise<'accepted' | 'duplicate' | 'invalid' | 'ignored'> {
+    let outcome: 'accepted' | 'duplicate' | 'invalid' | 'ignored' = 'ignored';
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.mazadGame;
+      if (!game || game.phase !== 'proving') return currentRaw;
+      const resolved = applyMazadAnswerSubmission(room, game, actorId, answerText);
+      outcome = resolved.outcome;
+      if (resolved.mazadGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        mazadGame: resolved.mazadGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+    return outcome;
+  }
+
+  async finishMazadProving(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.mazadGame;
+      if (!game || game.phase !== 'proving') return currentRaw;
+      const timedOut =
+        typeof game.proofEndsAt === 'number' && Date.now() >= game.proofEndsAt;
+      const isBidder = game.highestBidderId === actorId;
+      const isHostActor = room.hostId === actorId;
+      if (!isBidder && !isHostActor && !timedOut) return currentRaw;
+      const reason = timedOut ? 'timeout' : 'completed';
+      const resolved = transitionFromMazadProving(room, game, reason);
+      return stripUndefined({
+        ...room,
+        mazadGame: resolved.mazadGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async toggleMazadAnswerRejection(
+    code: string,
+    actorId: string,
+    answerId: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.mazadGame;
+      if (!game || game.phase !== 'review') return currentRaw;
+      const nextGame = applyMazadToggleAnswerRejection(room, game, actorId, answerId);
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        mazadGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async finalizeMazadReview(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.mazadGame;
+      if (!game || game.phase !== 'review') return currentRaw;
+      const timedOut =
+        typeof game.reviewEndsAt === 'number' && Date.now() >= game.reviewEndsAt;
+      const isHostActor = room.hostId === actorId;
+      const isOtherHuman =
+        actorId !== game.highestBidderId && Boolean(room.players?.[actorId]);
+      if (!isHostActor && !isOtherHuman && !timedOut) return currentRaw;
+      const resolved = resolveMazadRound(room, game, 'reviewed');
+      return stripUndefined({
+        ...room,
+        mazadGame: resolved.mazadGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextMazadRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.mazadGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = applyNextMazadRound(room, game);
+    await this.safeUpdate(code, {
+      mazadGame: nextGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartMazadGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createMazadGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      mazadSettings: patch.mazadSettings,
+      mazadGame: patch.mazadGame,
+      usedMazadPromptIds: patch.usedMazadPromptIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Trivia (معلومات عامة) ----------
+
+  async submitTriviaAnswer(
+    code: string,
+    playerId: string,
+    optionIndex: number,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.triviaGame;
+      if (!game || game.phase !== 'question') return currentRaw;
+      const resolved = applyTriviaAnswer(room, game, playerId, optionIndex);
+      if (resolved.triviaGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        triviaGame: resolved.triviaGame,
+        scores: resolved.scores ?? room.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async revealTriviaRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.triviaGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'question') {
+        return currentRaw;
+      }
+      const resolved = resolveTriviaRound(room, game);
+      return stripUndefined({
+        ...room,
+        triviaGame: resolved.triviaGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextTriviaRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.triviaGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = applyNextTriviaRound(game);
+    await this.safeUpdate(code, {
+      triviaGame: nextGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartTriviaGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createTriviaGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      triviaSettings: patch.triviaSettings,
+      triviaGame: patch.triviaGame,
+      usedTriviaQuestionIds: patch.usedTriviaQuestionIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Buzzer (الجرس) ----------
+
+  async pressBuzzer(code: string, playerId: string): Promise<boolean> {
+    let claimed = false;
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      claimed = false;
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.buzzerGame;
+      if (!game || game.phase !== 'open-buzz') return currentRaw;
+      const res = applyBuzzerPress(room, game, playerId);
+      if (!res.claimed) return currentRaw;
+      claimed = true;
+      return stripUndefined({
+        ...room,
+        buzzerGame: res.buzzerGame,
+        updatedAt: Date.now(),
+      });
+    });
+    return claimed;
+  }
+
+  async submitBuzzerAnswer(
+    code: string,
+    playerId: string,
+    optionIndex: number,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.buzzerGame;
+      if (!game || game.phase !== 'answering') return currentRaw;
+      const resolved = applyBuzzerAnswer(room, game, playerId, optionIndex);
+      if (resolved.buzzerGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        buzzerGame: resolved.buzzerGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async resolveBuzzerTimeout(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.buzzerGame;
+      if (!game || (game.phase !== 'open-buzz' && game.phase !== 'answering')) {
+        return currentRaw;
+      }
+      const isHost = room.hostId === actorId;
+      const isActiveBuzzer = game.activeBuzzerId === actorId;
+      if (!isHost && !isActiveBuzzer) return currentRaw;
+
+      const resolved = applyBuzzerTimeout(room, game, false);
+      if (resolved.buzzerGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        buzzerGame: resolved.buzzerGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextBuzzerRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.buzzerGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = applyNextBuzzerRound(game);
+    await this.safeUpdate(code, {
+      buzzerGame: nextGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartBuzzerGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createBuzzerGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      buzzerSettings: patch.buzzerSettings,
+      buzzerGame: patch.buzzerGame,
+      usedBuzzerQuestionIds: patch.usedBuzzerQuestionIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Lobby & Moderation ----------
+
+  async returnToLobby(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    this.lastSyncedStrokes.delete(code);
+    await this.safeUpdate(code, {
+      status: 'lobby',
+      baraGame: null,
+      meenGame: null,
+      codenamesGame: null,
+      drawGame: null,
+      telephoneGame: null,
+      wyrGame: null,
+      letterGame: null,
+      snakesGame: null,
+      bankGame: null,
+      ludoGame: null,
+      dominoGame: null,
+      shayebGame: null,
+      spadesGame: null,
+      ikhdaahomGame: null,
+      mafiaGame: null,
+      meenElaqrabGame: null,
+      whoAmIGame: null,
+      mazadGame: null,
+      triviaGame: null,
+      buzzerGame: null,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async kickPlayer(code: string, hostId: string, targetPlayerId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId || targetPlayerId === hostId) return;
+
+    await remove(this.playerRef(code, targetPlayerId));
+    const remainingPlayers = { ...room.players };
+    delete remainingPlayers[targetPlayerId];
+    const recoveryPatch = sanitizeActiveGamesAfterPlayerRemoval(
+      { ...room, players: remainingPlayers },
+      targetPlayerId,
+    );
+    await this.safeUpdate(code, {
+      ...recoveryPatch,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async addBotPlayer(
+    code: string,
+    hostId: string,
+    difficulty: BotDifficulty,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    if (Object.keys(room.players).length >= MEEN_ELAQRAB_MAX_PLAYERS) {
+      throw new Error('الغرفة ممتلئة حالياً (الحد الأقصى ١٦ لاعباً).');
+    }
+
+    const bot = createBotPlayerRecord(room.players, difficulty);
+    await set(this.playerRef(code, bot.id), stripUndefined(bot));
+    await this.safeUpdate(code, {
+      [`scores/${bot.id}`]: 0,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async runBotTick(code: string, hostId: string): Promise<boolean> {
+    let didChange = false;
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      if (room.hostId !== hostId || room.status !== 'playing') {
+        return currentRaw;
+      }
+
+      const result = applySingleBotTick(room);
+      if (!result.changed) {
+        return currentRaw;
+      }
+      didChange = true;
+      return stripUndefined(result.nextRoom);
+    });
+    return didChange;
+  }
+
+  subscribeToRoom(
+    code: string,
+    onUpdate: (room: RoomState | null) => void,
+    onError?: (error: Error) => void,
+  ): () => void {
+    const unsubscribe = onValue(
+      this.roomRef(code),
+      (snapshot) => {
+        if (!snapshot.exists()) {
+          onUpdate(null);
+          return;
+        }
+        const data = normalizeRoom(snapshot.val() as RoomState);
+        const players = data.players;
+        const playerCount = Object.keys(players).length;
+
+        if (playerCount === 0) {
+          void remove(this.roomRef(code));
+          onUpdate(null);
+          return;
+        }
+
+        // Atomic host failover if the current host disconnected unexpectedly
+        if (!data.hostId || !players[data.hostId]) {
+          const fallbackHost = getNextHostId(players, '');
+          if (fallbackHost) {
+            void runTransaction(ref(this.db, `rooms/${code}/hostId`), (curHost) => {
+              if (!curHost || !players[curHost as string]) {
+                return fallbackHost;
+              }
+              return curHost;
+            });
+            onUpdate({ ...data, hostId: fallbackHost });
+            return;
+          }
+        }
+        onUpdate(data);
+      },
+      (err) => {
+        onError?.(translateFirebaseError(err, 'حدث خطأ في الاتصال بالغرفة.'));
+      },
+    );
+
+    return () => {
+      unsubscribe();
+      this.lastSyncedStrokes.delete(code);
+    };
+  }
+}
+
+/**
+ * 2) Local Multi-Tab Room Service (Instant Zero-Config Mode)
+ * Persists rooms in localStorage and syncs live across tabs via BroadcastChannel + storage events.
+ */
+const LOCAL_STORAGE_KEY = 'lametna_local_rooms_v1';
+const CHANNEL_NAME = 'lametna_room_sync_v1';
+
+class LocalRoomService implements RoomService {
+  readonly mode = 'local' as const;
+  private channel: BroadcastChannel | null = null;
+  private listeners = new Map<string, Set<(room: RoomState | null) => void>>();
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      if ('BroadcastChannel' in window) {
+        this.channel = new BroadcastChannel(CHANNEL_NAME);
+        this.channel.onmessage = (event: MessageEvent<{ code?: string }>) => {
+          if (event.data?.code) {
+            this.notifyRoom(event.data.code);
+          }
+        };
+      }
+
+      window.addEventListener('storage', (event) => {
+        if (event.key === LOCAL_STORAGE_KEY) {
+          for (const code of this.listeners.keys()) {
+            this.notifyRoom(code);
+          }
+        }
+      });
+    }
+  }
+
+  private readAllRooms(): Record<string, RoomState> {
+    try {
+      const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+      if (!raw) return {};
+      return JSON.parse(raw) as Record<string, RoomState>;
+    } catch {
+      return {};
+    }
+  }
+
+  private writeAllRooms(rooms: Record<string, RoomState>, changedCode: string) {
+    try {
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(rooms));
+    } catch {
+      // Ignore quota errors
+    }
+    this.notifyRoom(changedCode);
+    this.channel?.postMessage({ code: changedCode });
+  }
+
+  private notifyRoom(code: string) {
+    const subs = this.listeners.get(code);
+    if (!subs || subs.size === 0) return;
+    const rooms = this.readAllRooms();
+    const raw = rooms[code];
+    const room = raw ? normalizeRoom(raw) : null;
+    subs.forEach((cb) => cb(room));
+  }
+
+  async createRoom(player: Player): Promise<RoomState> {
+    const rooms = this.readAllRooms();
+    let code = generateRoomCode();
+    while (rooms[code]) {
+      code = generateRoomCode();
+    }
+
+    const now = Date.now();
+    const room: RoomState = {
+      code,
+      hostId: player.id,
+      selectedGameId: DEFAULT_GAME_ID,
+      status: 'lobby',
+      createdAt: now,
+      updatedAt: now,
+      players: {
+        [player.id]: { ...player, joinedAt: now },
+      },
+      baraSettings: { ...DEFAULT_BARA_SETTINGS },
+      baraGame: null,
+      meenSettings: { ...DEFAULT_MEEN_SETTINGS },
+      meenGame: null,
+      codenamesGame: null,
+      drawSettings: { ...DEFAULT_DRAW_SETTINGS },
+      drawGame: null,
+      telephoneSettings: { ...DEFAULT_TELEPHONE_SETTINGS },
+      telephoneGame: null,
+      wyrSettings: { ...DEFAULT_WYR_SETTINGS },
+      wyrGame: null,
+      customWyrQuestions: [],
+      letterSettings: {
+        ...DEFAULT_LETTER_SETTINGS,
+        categories: [...DEFAULT_LETTER_SETTINGS.categories],
+      },
+      letterGame: null,
+      snakesSettings: { ...DEFAULT_SNAKES_SETTINGS },
+      snakesGame: null,
+      bankSettings: { ...DEFAULT_BANK_SETTINGS },
+      bankGame: null,
+      ludoGame: null,
+      dominoSettings: { ...DEFAULT_DOMINO_SETTINGS },
+      dominoGame: null,
+      shayebGame: null,
+      spadesSettings: { ...DEFAULT_SPADES_SETTINGS },
+      spadesGame: null,
+      ikhdaahomSettings: { ...DEFAULT_IKHDAAHOM_SETTINGS },
+      ikhdaahomGame: null,
+      mafiaSettings: { ...DEFAULT_MAFIA_SETTINGS },
+      mafiaGame: null,
+      meenElaqrabSettings: { ...DEFAULT_MEEN_ELAQRAB_SETTINGS },
+      meenElaqrabGame: null,
+      whoAmISettings: { ...DEFAULT_WHO_AM_I_SETTINGS },
+      whoAmIGame: null,
+      mazadSettings: { ...DEFAULT_MAZAD_SETTINGS },
+      mazadGame: null,
+      triviaSettings: { ...DEFAULT_TRIVIA_SETTINGS },
+      triviaGame: null,
+      buzzerSettings: { ...DEFAULT_BUZZER_SETTINGS },
+      buzzerGame: null,
+      scores: { [player.id]: 0 },
+      usedBaraWords: [],
+      usedMeenQuestionIds: [],
+      usedCodenamesWords: [],
+      usedDrawWords: [],
+      usedTelephonePrompts: [],
+      usedWyrQuestionIds: [],
+      usedIkhdaahomQuestionIds: [],
+      usedMeenElaqrabQuestionIds: [],
+      usedWhoAmICharacterIds: [],
+      usedMazadPromptIds: [],
+      usedTriviaQuestionIds: [],
+      usedBuzzerQuestionIds: [],
+    };
+
+    rooms[code] = room;
+    this.writeAllRooms(rooms, code);
+    return room;
+  }
+
+  async joinRoom(rawCode: string, player: Player): Promise<RoomState> {
+    const code = normalizeRoomCode(rawCode);
+    if (code.length !== 4) {
+      throw new Error('كود الغرفة لازم يكون مكون من ٤ حروف أو أرقام.');
+    }
+
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) {
+      throw new Error('ما لقيناش غرفة بالكود ده. جرّب تنشئ غرفة أو افتح نفس الرابط في تبويب تاني.');
+    }
+
+    const existing = normalizeRoom(existingRaw);
+    const now = Date.now();
+    const updated: RoomState = {
+      ...existing,
+      updatedAt: now,
+      players: {
+        ...existing.players,
+        [player.id]: { ...player, joinedAt: existing.players[player.id]?.joinedAt ?? now },
+      },
+      scores: {
+        ...existing.scores,
+        [player.id]: existing.scores?.[player.id] ?? 0,
+      },
+    };
+
+    rooms[code] = updated;
+    this.writeAllRooms(rooms, code);
+    return updated;
+  }
+
+  async leaveRoom(code: string, playerId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+
+    const updatedPlayers = { ...existing.players };
+    delete updatedPlayers[playerId];
+
+    const realPlayers = Object.values(updatedPlayers).filter((p) => !isAutomatedPlayer(p));
+    if (Object.keys(updatedPlayers).length === 0 || realPlayers.length === 0) {
+      delete rooms[code];
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    const nextHost =
+      existing.hostId === playerId
+        ? realPlayers.sort((a, b) => a.joinedAt - b.joinedAt)[0]?.id ?? existing.hostId
+        : existing.hostId;
+
+    const nextRoomBase: RoomState = {
+      ...existing,
+      hostId: nextHost,
+      updatedAt: Date.now(),
+      players: updatedPlayers,
+    };
+    const recoveryPatch = sanitizeActiveGamesAfterPlayerRemoval(nextRoomBase, playerId);
+
+    rooms[code] = {
+      ...nextRoomBase,
+      ...recoveryPatch,
+    };
+
+    this.writeAllRooms(rooms, code);
+  }
+
+  async selectGame(code: string, hostId: string, gameId: GameId): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      selectedGameId: gameId,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateBaraSettings(
+    code: string,
+    hostId: string,
+    settings: BaraSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      baraSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateMeenSettings(
+    code: string,
+    hostId: string,
+    settings: MeenSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      meenSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateDrawSettings(
+    code: string,
+    hostId: string,
+    settings: DrawSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      drawSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateTelephoneSettings(
+    code: string,
+    hostId: string,
+    settings: TelephoneSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      telephoneSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateWyrSettings(
+    code: string,
+    hostId: string,
+    settings: WyrSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      wyrSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateLetterSettings(
+    code: string,
+    hostId: string,
+    settings: LetterSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      letterSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateSnakesSettings(
+    code: string,
+    hostId: string,
+    settings: SnakesLaddersSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      snakesSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateBankSettings(
+    code: string,
+    hostId: string,
+    settings: BankSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      bankSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateDominoSettings(
+    code: string,
+    hostId: string,
+    settings: DominoSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      dominoSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateSpadesSettings(
+    code: string,
+    hostId: string,
+    settings: SpadesSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      spadesSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateIkhdaahomSettings(
+    code: string,
+    hostId: string,
+    settings: IkhdaahomSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      ikhdaahomSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateMafiaSettings(
+    code: string,
+    hostId: string,
+    settings: MafiaSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      mafiaSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateMeenElaqrabSettings(
+    code: string,
+    hostId: string,
+    settings: MeenElaqrabSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      meenElaqrabSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateWhoAmISettings(
+    code: string,
+    hostId: string,
+    settings: WhoAmISettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      whoAmISettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateMazadSettings(
+    code: string,
+    hostId: string,
+    settings: MazadSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      mazadSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateTriviaSettings(
+    code: string,
+    hostId: string,
+    settings: TriviaSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      triviaSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateBuzzerSettings(
+    code: string,
+    hostId: string,
+    settings: BuzzerSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      buzzerSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async startGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const resetAllGames = {
+      baraGame: null,
+      meenGame: null,
+      codenamesGame: null,
+      drawGame: null,
+      telephoneGame: null,
+      wyrGame: null,
+      letterGame: null,
+      snakesGame: null,
+      bankGame: null,
+      ludoGame: null,
+      dominoGame: null,
+      shayebGame: null,
+      spadesGame: null,
+      ikhdaahomGame: null,
+      mafiaGame: null,
+      meenElaqrabGame: null,
+      whoAmIGame: null,
+      mazadGame: null,
+      triviaGame: null,
+      buzzerGame: null,
+    };
+
+    if (existing.selectedGameId === 'bara-elsalfa') {
+      const roundPatch = createNextBaraRoundPatch({
+        ...existing,
+        baraGame: null,
+      });
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        baraGame: roundPatch.baraGame,
+        usedBaraWords: roundPatch.usedBaraWords,
+        scores: roundPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'meen-feena') {
+      const meenPatch = createMeenGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        meenGame: meenPatch.meenGame,
+        usedMeenQuestionIds: meenPatch.usedMeenQuestionIds,
+        scores: meenPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'codenames') {
+      const setupState = createCodenamesTeamSetupState(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        codenamesGame: setupState,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'draw-guess') {
+      const drawPatch = createDrawGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        drawGame: drawPatch.drawGame,
+        scores: drawPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'telephone') {
+      const telPatch = createTelephoneGamePatch(existing, 1);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        telephoneGame: telPatch.telephoneGame,
+        scores: telPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'would-you-rather') {
+      const wyrPatch = createWyrGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        wyrGame: wyrPatch.wyrGame,
+        usedWyrQuestionIds: wyrPatch.usedWyrQuestionIds,
+        scores: wyrPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'letter-challenge') {
+      const letterPatch = createLetterGamePatch(existing, 1);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        letterGame: letterPatch.letterGame,
+        scores: letterPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'snakes-ladders') {
+      const snakesPatch = createSnakesGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        snakesGame: snakesPatch.snakesGame,
+        scores: snakesPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'bank-alhaz') {
+      const bankPatch = createBankGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        bankSettings: bankPatch.bankSettings,
+        bankGame: bankPatch.bankGame,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'ludo') {
+      const ludoPatch = createLudoGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        ludoGame: ludoPatch.ludoGame,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'domino') {
+      const dominoPatch = createDominoGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        dominoSettings: dominoPatch.dominoSettings,
+        dominoGame: dominoPatch.dominoGame,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'shayeb') {
+      const shayebPatch = createShayebGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        shayebGame: shayebPatch.shayebGame,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'spades') {
+      const filled = ensureFourPlayersForSpades(existing);
+      const spadesPatch = createSpadesGamePatch(filled.roomForSpades);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        players: filled.players,
+        scores: filled.scores,
+        spadesSettings: spadesPatch.spadesSettings,
+        spadesGame: spadesPatch.spadesGame,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'ikhdaahom') {
+      const ikhPatch = createIkhdaahomGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        ikhdaahomSettings: ikhPatch.ikhdaahomSettings,
+        ikhdaahomGame: ikhPatch.ikhdaahomGame,
+        usedIkhdaahomQuestionIds: ikhPatch.usedIkhdaahomQuestionIds,
+        scores: ikhPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'mafia') {
+      const mafiaPatch = createMafiaGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        mafiaSettings: mafiaPatch.mafiaSettings,
+        mafiaGame: mafiaPatch.mafiaGame,
+        scores: mafiaPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'meen-elaqrab') {
+      const meenElaqrabPatch = createMeenElaqrabGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        meenElaqrabSettings: meenElaqrabPatch.meenElaqrabSettings,
+        meenElaqrabGame: meenElaqrabPatch.meenElaqrabGame,
+        usedMeenElaqrabQuestionIds: meenElaqrabPatch.usedMeenElaqrabQuestionIds,
+        scores: meenElaqrabPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'who-am-i') {
+      const whoAmIPatch = createWhoAmIGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        whoAmISettings: whoAmIPatch.whoAmISettings,
+        whoAmIGame: whoAmIPatch.whoAmIGame,
+        usedWhoAmICharacterIds: whoAmIPatch.usedWhoAmICharacterIds,
+        scores: whoAmIPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'mazad') {
+      const mazadPatch = createMazadGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        mazadSettings: mazadPatch.mazadSettings,
+        mazadGame: mazadPatch.mazadGame,
+        usedMazadPromptIds: mazadPatch.usedMazadPromptIds,
+        scores: mazadPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'trivia') {
+      const triviaPatch = createTriviaGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        triviaSettings: triviaPatch.triviaSettings,
+        triviaGame: triviaPatch.triviaGame,
+        usedTriviaQuestionIds: triviaPatch.usedTriviaQuestionIds,
+        scores: triviaPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'buzzer') {
+      const buzzerPatch = createBuzzerGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        buzzerSettings: buzzerPatch.buzzerSettings,
+        buzzerGame: buzzerPatch.buzzerGame,
+        usedBuzzerQuestionIds: buzzerPatch.usedBuzzerQuestionIds,
+        scores: buzzerPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    rooms[code] = {
+      ...existing,
+      ...resetAllGames,
+      status: 'playing',
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Bara El Salfa ----------
+
+  async startNextBaraRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const roundPatch = createNextBaraRoundPatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      baraGame: roundPatch.baraGame,
+      usedBaraWords: roundPatch.usedBaraWords,
+      scores: roundPatch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async markBaraReady(code: string, playerId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.baraGame;
+    if (!game || game.phase !== 'role-reveal' || !existing.players[playerId]) return;
+
+    rooms[code] = {
+      ...existing,
+      baraGame: {
+        ...game,
+        readyPlayerIds: {
+          ...game.readyPlayerIds,
+          [playerId]: true,
+        },
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async beginBaraDiscussion(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.baraGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'role-reveal') return;
+    const allReady = Object.keys(existing.players).every((id) =>
+      Boolean(game.readyPlayerIds?.[id]),
+    );
+    if (!allReady) return;
+
+    const endsAt = Date.now() + game.discussionMinutes * 60_000;
+    rooms[code] = {
+      ...existing,
+      baraGame: {
+        ...game,
+        phase: 'discussion',
+        discussionEndsAt: endsAt,
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async beginBaraVoting(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.baraGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'discussion') return;
+    if (typeof game.discussionEndsAt === 'number' && Date.now() < game.discussionEndsAt) {
+      return;
+    }
+
+    rooms[code] = {
+      ...existing,
+      baraGame: {
+        ...game,
+        phase: 'voting',
+        discussionEndsAt: null,
+        votes: {},
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async castBaraVote(
+    code: string,
+    voterId: string,
+    targetPlayerId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.baraGame;
+    if (!game || game.phase !== 'voting') return;
+    if (!existing.players[voterId] || !existing.players[targetPlayerId]) return;
+    if (voterId === targetPlayerId) return;
+
+    const updatedVotes = { ...game.votes, [voterId]: targetPlayerId };
+
+    if (haveAllPlayersVoted(existing.players, updatedVotes)) {
+      const resolved = resolveVotingTransition(existing, game, updatedVotes);
+      rooms[code] = {
+        ...existing,
+        baraGame: resolved.baraGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    rooms[code] = {
+      ...existing,
+      baraGame: {
+        ...game,
+        votes: updatedVotes,
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async finalizeBaraVoting(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.baraGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'voting') return;
+    if (!haveAllPlayersVoted(existing.players, game.votes)) return;
+
+    const resolved = resolveVotingTransition(existing, game, game.votes);
+    rooms[code] = {
+      ...existing,
+      baraGame: resolved.baraGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async submitBaraOutsiderGuess(
+    code: string,
+    actorId: string,
+    word: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.baraGame;
+    if (!game || game.phase !== 'outsider-guess') return;
+    if (actorId !== game.outsiderId) return;
+
+    const resolved = resolveOutsiderGuessTransition(existing, game, word);
+    rooms[code] = {
+      ...existing,
+      baraGame: resolved.baraGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async simulateDemoBaraVotes(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.baraGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'voting') return;
+
+    const playerIds = Object.keys(existing.players);
+    const updatedVotes: Record<string, string> = { ...game.votes };
+
+    for (const player of Object.values(existing.players)) {
+      if (!player.isDemo || updatedVotes[player.id]) continue;
+      const candidates = playerIds.filter((id) => id !== player.id);
+      if (candidates.length === 0) continue;
+
+      if (player.id !== game.outsiderId && Math.random() < 0.65) {
+        updatedVotes[player.id] = game.outsiderId;
+      } else {
+        updatedVotes[player.id] =
+          candidates[Math.floor(Math.random() * candidates.length)];
+      }
+    }
+
+    if (haveAllPlayersVoted(existing.players, updatedVotes)) {
+      const resolved = resolveVotingTransition(existing, game, updatedVotes);
+      rooms[code] = {
+        ...existing,
+        baraGame: resolved.baraGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      };
+    } else {
+      rooms[code] = {
+        ...existing,
+        baraGame: {
+          ...game,
+          votes: updatedVotes,
+        },
+        updatedAt: Date.now(),
+      };
+    }
+
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Meen Feena ----------
+
+  async castMeenVote(
+    code: string,
+    voterId: string,
+    targetPlayerId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.meenGame;
+    if (!game || game.phase !== 'voting') return;
+    if (!existing.players[voterId] || !existing.players[targetPlayerId]) return;
+
+    const updatedVotes = {
+      ...game.votes,
+      [voterId]: targetPlayerId,
+    };
+    const updatedGame = {
+      ...game,
+      votes: updatedVotes,
+    };
+
+    if (haveAllActiveMeenPlayersVoted(existing.players, updatedVotes)) {
+      const resolved = resolveMeenRoundReveal(existing, updatedGame);
+      rooms[code] = {
+        ...existing,
+        meenGame: resolved.meenGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    rooms[code] = {
+      ...existing,
+      meenGame: updatedGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async revealMeenRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.meenGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'voting') return;
+    const allVoted = haveAllActiveMeenPlayersVoted(existing.players, game.votes);
+    const timedOut = typeof game.votingEndsAt === 'number' && Date.now() >= game.votingEndsAt;
+    if (!allVoted && !timedOut) return;
+
+    const resolved = resolveMeenRoundReveal(existing, game);
+    rooms[code] = {
+      ...existing,
+      meenGame: resolved.meenGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextMeenRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.meenGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    rooms[code] = {
+      ...existing,
+      meenGame: advanceMeenRoundState(game),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartMeenGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const meenPatch = createMeenGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      meenGame: meenPatch.meenGame,
+      usedMeenQuestionIds: meenPatch.usedMeenQuestionIds,
+      scores: meenPatch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async simulateDemoMeenVotes(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.meenGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'voting') return;
+
+    const playerIds = Object.keys(existing.players);
+    if (playerIds.length === 0) return;
+
+    const updatedVotes: Record<string, string> = { ...game.votes };
+    const roundFavoriteId = playerIds[Math.floor(Math.random() * playerIds.length)];
+
+    for (const player of Object.values(existing.players)) {
+      if (!player.isDemo || updatedVotes[player.id]) continue;
+      if (Math.random() < 0.55) {
+        updatedVotes[player.id] = roundFavoriteId;
+      } else {
+        updatedVotes[player.id] =
+          playerIds[Math.floor(Math.random() * playerIds.length)];
+      }
+    }
+
+    rooms[code] = {
+      ...existing,
+      meenGame: {
+        ...game,
+        votes: updatedVotes,
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Codenames ----------
+
+  async assignCodenamesPlayer(
+    code: string,
+    actorId: string,
+    targetPlayerId: string,
+    team: CodenamesTeam,
+    role: CodenamesRole,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.codenamesGame;
+    if (!game || game.phase !== 'team-setup') return;
+    if (actorId !== targetPlayerId) return;
+
+    const nextAssignments = updatePlayerAssignment(
+      existing.players,
+      game.assignments,
+      targetPlayerId,
+      team,
+      role,
+    );
+
+    rooms[code] = {
+      ...existing,
+      codenamesGame: {
+        ...game,
+        assignments: nextAssignments,
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async shuffleCodenamesTeams(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.codenamesGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'team-setup') return;
+
+    rooms[code] = {
+      ...existing,
+      codenamesGame: {
+        ...game,
+        assignments: buildBalancedAssignments(existing.players, true),
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async launchCodenamesBoard(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createCodenamesPlayingPatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      codenamesGame: patch.codenamesGame,
+      usedCodenamesWords: patch.usedCodenamesWords,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async submitCodenamesClue(
+    code: string,
+    actorId: string,
+    word: string,
+    count: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.codenamesGame;
+    if (!game || !canActorGiveClue(existing, game, actorId)) return;
+
+    const nextGame = applyCodenamesClue(game, existing.players, actorId, word, count);
+    rooms[code] = {
+      ...existing,
+      codenamesGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async guessCodenamesCard(
+    code: string,
+    actorId: string,
+    cardIndex: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.codenamesGame;
+    if (!game || !canActorGuessCard(existing, game, actorId)) return;
+
+    const nextGame = applyCodenamesGuess(game, existing.players, actorId, cardIndex);
+    rooms[code] = {
+      ...existing,
+      codenamesGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async endCodenamesTurn(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.codenamesGame;
+    if (!game || !canActorEndTurn(existing, game, actorId)) return;
+
+    const nextGame = applyCodenamesEndTurn(game);
+    rooms[code] = {
+      ...existing,
+      codenamesGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async openCodenamesTeamSetup(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    if (existing.codenamesGame && existing.codenamesGame.phase === 'playing') return;
+
+    rooms[code] = {
+      ...existing,
+      codenamesGame: createCodenamesTeamSetupState(existing),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async simulateDemoCodenamesStep(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.codenamesGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'playing') return;
+
+    if (game.turnStage === 'giving-clue') {
+      const spymasterId = getTeamSpymasterId(game.assignments, game.currentTeam) ?? hostId;
+      const demoClue = pickDemoClueForTeam(game);
+      const nextGame = applyCodenamesClue(
+        game,
+        existing.players,
+        spymasterId,
+        demoClue.word,
+        demoClue.count,
+      );
+      rooms[code] = { ...existing, codenamesGame: nextGame, updatedAt: Date.now() };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (game.turnStage === 'guessing') {
+      const demoOpEntry = Object.entries(game.assignments).find(
+        ([id, a]) => a.team === game.currentTeam && existing.players[id]?.isDemo,
+      );
+      const actorId = demoOpEntry?.[0] ?? hostId;
+      const cardIndex = pickDemoGuessCardIndex(game);
+      if (cardIndex === null) return;
+      const nextGame = applyCodenamesGuess(game, existing.players, actorId, cardIndex);
+      rooms[code] = { ...existing, codenamesGame: nextGame, updatedAt: Date.now() };
+      this.writeAllRooms(rooms, code);
+    }
+  }
+
+  // ---------- Draw & Guess ----------
+
+  async chooseDrawWord(code: string, actorId: string, word: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.drawGame;
+    if (!game || game.phase !== 'choosing-word') return;
+    if (!canActorControlDrawer(existing, game, actorId)) return;
+
+    const patch = applyChooseDrawWord(existing, game, word);
+    rooms[code] = {
+      ...existing,
+      drawGame: patch.drawGame,
+      usedDrawWords: patch.usedDrawWords,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async syncDrawStrokes(
+    code: string,
+    actorId: string,
+    strokes: DrawStroke[],
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.drawGame;
+    if (!game || game.phase !== 'drawing') return;
+    if (!canActorControlDrawer(existing, game, actorId)) return;
+
+    rooms[code] = {
+      ...existing,
+      drawGame: {
+        ...game,
+        strokes: strokes.slice(-250),
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async submitDrawGuess(
+    code: string,
+    playerId: string,
+    text: string,
+  ): Promise<'correct' | 'close' | 'guess' | 'ignored'> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return 'ignored';
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.drawGame;
+    if (!game || game.phase !== 'drawing') return 'ignored';
+
+    const resolved = applyDrawGuess(existing, game, playerId, text);
+    if (resolved.outcome === 'ignored') return 'ignored';
+
+    rooms[code] = {
+      ...existing,
+      drawGame: resolved.drawGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+    return resolved.outcome;
+  }
+
+  async endDrawTurn(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.drawGame;
+    if (!game || game.phase !== 'drawing') return;
+    const activeGuessers = Object.keys(existing.players).filter((id) => id !== game.drawerId);
+    const allGuessersGuessed =
+      activeGuessers.length > 0 &&
+      activeGuessers.every((id) => Boolean(game.guessedPlayerIds?.[id]));
+    const drawerMissing = !existing.players[game.drawerId];
+    const timedOut = typeof game.turnEndsAt === 'number' && Date.now() >= game.turnEndsAt;
+    if (
+      actorId !== game.drawerId &&
+      !(actorId === existing.hostId && (drawerMissing || timedOut || allGuessersGuessed))
+    ) {
+      return;
+    }
+
+    rooms[code] = {
+      ...existing,
+      drawGame: applyEndDrawTurn(game),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextDrawTurn(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.drawGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'turn-summary') return;
+
+    rooms[code] = {
+      ...existing,
+      drawGame: applyNextDrawTurn(existing, game),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartDrawGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createDrawGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      drawGame: patch.drawGame,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async simulateDemoDrawAction(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.drawGame;
+    if (existing.hostId !== hostId || !game) return;
+
+    if (game.phase === 'choosing-word') {
+      const options = game.wordOptions;
+      if (options.length === 0) return;
+      const chosen = options[Math.floor(Math.random() * options.length)];
+      const patch = applyChooseDrawWord(existing, game, chosen.word);
+      rooms[code] = {
+        ...existing,
+        drawGame: {
+          ...patch.drawGame,
+          strokes: buildDemoSketchStrokes(),
+        },
+        usedDrawWords: patch.usedDrawWords,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (game.phase === 'drawing' && game.currentWord) {
+      const drawerIsDemo = Boolean(existing.players[game.drawerId]?.isDemo);
+      if (drawerIsDemo && game.strokes.length === 0) {
+        rooms[code] = {
+          ...existing,
+          drawGame: {
+            ...game,
+            strokes: buildDemoSketchStrokes(),
+          },
+          updatedAt: Date.now(),
+        };
+        this.writeAllRooms(rooms, code);
+        return;
+      }
+
+      const pendingDemoGuessers = Object.values(existing.players).filter(
+        (p) => p.isDemo && p.id !== game.drawerId && !game.guessedPlayerIds[p.id],
+      );
+      if (pendingDemoGuessers.length === 0) return;
+
+      const demoPlayer =
+        pendingDemoGuessers[Math.floor(Math.random() * pendingDemoGuessers.length)];
+      const wrongCount = game.messages.filter((m) => m.kind === 'guess').length;
+      const shouldGuessCorrect = wrongCount >= 2 || Math.random() < 0.6;
+
+      let guessText = game.currentWord.word;
+      if (!shouldGuessCorrect) {
+        const sameCategoryDecoys = DRAW_WORDS.filter(
+          (w) =>
+            w.category === game.currentWord?.category &&
+            w.word !== game.currentWord?.word,
+        );
+        const decoyPool =
+          sameCategoryDecoys.length > 0
+            ? sameCategoryDecoys
+            : DRAW_WORDS.filter((w) => w.word !== game.currentWord?.word);
+        guessText =
+          decoyPool[Math.floor(Math.random() * decoyPool.length)]?.word ?? 'تفاحة';
+      }
+
+      const resolved = applyDrawGuess(existing, game, demoPlayer.id, guessText);
+      if (resolved.outcome === 'ignored') return;
+
+      rooms[code] = {
+        ...existing,
+        drawGame: resolved.drawGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+    }
+  }
+
+  // ---------- Telephone (تليفون قديم) ----------
+
+  async submitTelephoneText(
+    code: string,
+    playerId: string,
+    text: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.telephoneGame;
+    if (!game || game.phase !== 'playing-step') return;
+
+    const patch = applyTelephoneTextSubmission(existing, game, playerId, text);
+    rooms[code] = {
+      ...existing,
+      telephoneGame: patch.telephoneGame,
+      usedTelephonePrompts: patch.usedTelephonePrompts,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async submitTelephoneDrawing(
+    code: string,
+    playerId: string,
+    strokes: DrawStroke[],
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.telephoneGame;
+    if (!game || game.phase !== 'playing-step') return;
+
+    const cleanStrokes = strokes.slice(-180).map(sanitizeDrawStroke);
+    const patch = applyTelephoneDrawingSubmission(existing, game, playerId, cleanStrokes);
+    rooms[code] = {
+      ...existing,
+      telephoneGame: patch.telephoneGame,
+      usedTelephonePrompts: patch.usedTelephonePrompts,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async advanceTelephoneStep(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.telephoneGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'playing-step') return;
+    const allSubmitted = haveAllActivePlayersSubmitted(existing.players, game);
+    const timedOut = typeof game.stepEndsAt === 'number' && Date.now() >= game.stepEndsAt;
+    if (!allSubmitted && !timedOut) return;
+
+    const patch = finalizeCurrentTelephoneStep(existing, game);
+    rooms[code] = {
+      ...existing,
+      telephoneGame: patch.telephoneGame,
+      usedTelephonePrompts: patch.usedTelephonePrompts,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async setTelephoneGalleryChain(
+    code: string,
+    hostId: string,
+    chainIndex: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.telephoneGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'gallery') return;
+
+    const clamped = Math.max(0, Math.min(game.seatOrder.length - 1, chainIndex));
+    rooms[code] = {
+      ...existing,
+      telephoneGame: {
+        ...game,
+        activeChainIndex: clamped,
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async voteTelephoneAward(
+    code: string,
+    voterId: string,
+    awardType: 'funny' | 'drawing',
+    targetKey: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.telephoneGame;
+    if (!game || game.phase !== 'gallery' || !existing.players[voterId]) return;
+
+    rooms[code] = {
+      ...existing,
+      telephoneGame: applyTelephoneAwardVote(game, voterId, awardType, targetKey),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async revealTelephoneAwards(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.telephoneGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'gallery') return;
+
+    const resolved = resolveTelephoneAwards(existing, game);
+    rooms[code] = {
+      ...existing,
+      telephoneGame: resolved.telephoneGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async startNextTelephoneRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const prevGame = existing.telephoneGame;
+    const isFreshMatch = !prevGame || prevGame.roundNumber >= prevGame.totalRounds;
+    const nextRound = isFreshMatch ? 1 : prevGame.roundNumber + 1;
+    const prevScores = isFreshMatch ? undefined : prevGame.matchScores;
+
+    const patch = createTelephoneGamePatch(existing, nextRound, prevScores);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      telephoneGame: patch.telephoneGame,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async simulateDemoTelephoneStep(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    let workingRoom = normalizeRoom(existingRaw);
+    let game = workingRoom.telephoneGame;
+    if (workingRoom.hostId !== hostId || !game) return;
+
+    if (game.phase === 'playing-step') {
+      const stepType = getTelephoneStepType(game.currentStepIndex);
+      const pendingDemos = game.seatOrder.filter(
+        (id) => workingRoom.players[id]?.isDemo && !game?.stepSubmissions[id],
+      );
+
+      for (let i = 0; i < pendingDemos.length; i++) {
+        const demoId = pendingDemos[i];
+        if (!game || game.phase !== 'playing-step') break;
+        if (stepType === 'draw') {
+          const patch = applyTelephoneDrawingSubmission(
+            workingRoom,
+            game,
+            demoId,
+            buildDemoTelephoneDrawingStrokes(i + game.currentStepIndex),
+          );
+          game = patch.telephoneGame;
+          workingRoom = {
+            ...workingRoom,
+            telephoneGame: game,
+            usedTelephonePrompts: patch.usedTelephonePrompts,
+          };
+        } else {
+          const prompt = pickRandomTelephonePrompt(workingRoom.usedTelephonePrompts ?? []);
+          const patch = applyTelephoneTextSubmission(workingRoom, game, demoId, prompt);
+          game = patch.telephoneGame;
+          workingRoom = {
+            ...workingRoom,
+            telephoneGame: game,
+            usedTelephonePrompts: patch.usedTelephonePrompts,
+          };
+        }
+      }
+
+      rooms[code] = { ...workingRoom, updatedAt: Date.now() };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (game.phase === 'gallery') {
+      const chainIds = game.seatOrder.filter((id) => Boolean(game?.chains[id]));
+      const drawingKeys: string[] = [];
+      for (const cid of chainIds) {
+        const entries = game.chains[cid]?.entries ?? [];
+        for (const e of entries) {
+          if (e.type === 'draw' && (e.strokes?.length ?? 0) > 0) {
+            drawingKeys.push(`${cid}:${e.stepIndex}`);
+          }
+        }
+      }
+
+      let nextGame = game;
+      for (const p of Object.values(workingRoom.players)) {
+        if (!p.isDemo) continue;
+        if (!nextGame.funnyChainVotes[p.id] && chainIds.length > 0) {
+          const pick = chainIds[Math.floor(Math.random() * chainIds.length)];
+          nextGame = applyTelephoneAwardVote(nextGame, p.id, 'funny', pick);
+        }
+        if (!nextGame.bestDrawingVotes[p.id] && drawingKeys.length > 0) {
+          const pick = drawingKeys[Math.floor(Math.random() * drawingKeys.length)];
+          nextGame = applyTelephoneAwardVote(nextGame, p.id, 'drawing', pick);
+        }
+      }
+
+      rooms[code] = {
+        ...workingRoom,
+        telephoneGame: nextGame,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+    }
+  }
+
+  // ---------- Would You Rather (لو خُيّرت) ----------
+
+  async addCustomWyrQuestion(
+    code: string,
+    playerId: string,
+    optionA: string,
+    optionB: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (!existing.players[playerId]) return;
+
+    const patch = appendCustomWyrQuestionToRoom(existing, playerId, optionA, optionB);
+    rooms[code] = {
+      ...existing,
+      customWyrQuestions: patch.customWyrQuestions,
+      wyrGame: patch.wyrGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async castWyrVote(
+    code: string,
+    voterId: string,
+    choice: WyrChoice,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.wyrGame;
+    if (!game || game.phase !== 'voting' || !existing.players[voterId]) return;
+
+    const updatedVotes = { ...game.votes, [voterId]: choice };
+    const updatedVoteSubmittedAt = {
+      ...(game.voteSubmittedAt ?? {}),
+      [voterId]: game.voteSubmittedAt?.[voterId] ?? Date.now(),
+    };
+    const updatedGame: WyrGameState = {
+      ...game,
+      votes: updatedVotes,
+      voteSubmittedAt: updatedVoteSubmittedAt,
+    };
+
+    if (haveAllActiveWyrPlayersVoted(existing.players, updatedVotes)) {
+      const resolved = resolveWyrRoundReveal(existing, updatedGame);
+      rooms[code] = {
+        ...existing,
+        wyrGame: resolved.wyrGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    rooms[code] = {
+      ...existing,
+      wyrGame: updatedGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async revealWyrRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.wyrGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'voting') return;
+    const allVoted = haveAllActiveWyrPlayersVoted(existing.players, game.votes);
+    const timedOut = typeof game.votingEndsAt === 'number' && Date.now() >= game.votingEndsAt;
+    if (!allVoted && !timedOut) return;
+
+    const resolved = resolveWyrRoundReveal(existing, game);
+    rooms[code] = {
+      ...existing,
+      wyrGame: resolved.wyrGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextWyrRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.wyrGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    rooms[code] = {
+      ...existing,
+      wyrGame: advanceWyrRoundState(game),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartWyrGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createWyrGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      wyrGame: patch.wyrGame,
+      usedWyrQuestionIds: patch.usedWyrQuestionIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Letter Challenge (تحدي الحروف) ----------
+
+  async submitLetterAnswers(
+    code: string,
+    playerId: string,
+    answers: Record<string, string>,
+    lockFinal: boolean,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.letterGame;
+    if (!game || game.phase !== 'writing' || !existing.players[playerId]) return;
+
+    const nextGame = applyLetterSubmission(existing, game, playerId, answers, lockFinal);
+    rooms[code] = {
+      ...existing,
+      letterGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async endLetterWriting(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.letterGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'writing') return;
+    const allSubmitted = haveAllActiveLetterPlayersSubmitted(
+      existing.players,
+      game.submittedPlayerIds,
+    );
+    const timedOut = typeof game.writingEndsAt === 'number' && Date.now() >= game.writingEndsAt;
+    if (!allSubmitted && !timedOut) return;
+
+    rooms[code] = {
+      ...existing,
+      letterGame: finalizeLetterWritingPhase(game),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async setLetterReviewCategory(
+    _code: string,
+    _hostId: string,
+    _categoryIndex: number,
+  ): Promise<void> {
+    return;
+  }
+
+  async toggleLetterAnswerRejection(
+    code: string,
+    hostId: string,
+    categoryId: string,
+    targetPlayerId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.letterGame;
+    if (
+      existing.hostId !== hostId ||
+      !game ||
+      game.phase !== 'review' ||
+      !existing.players[targetPlayerId] ||
+      !game.categories.some((c) => c.id === categoryId)
+    ) {
+      return;
+    }
+
+    const rawAnswer = (game.submissions[targetPlayerId]?.[categoryId] ?? '').trim();
+    if (!rawAnswer || !doesAnswerMatchLetter(rawAnswer, game.currentLetter)) {
+      return;
+    }
+
+    const nextRejected = computeNextRejectedAnswersForHostToggle(
+      Object.keys(existing.players),
+      targetPlayerId,
+      categoryId,
+      game.rejectedAnswers ?? {},
+      game.objections ?? {},
+      existing.players,
+    );
+
+    rooms[code] = {
+      ...existing,
+      letterGame: {
+        ...game,
+        rejectedAnswers: nextRejected,
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async toggleLetterAnswerObjection(
+    code: string,
+    playerId: string,
+    categoryId: string,
+    targetPlayerId: string,
+  ): Promise<void> {
+    if (playerId === targetPlayerId) return;
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.letterGame;
+    if (!game || game.phase !== 'review' || !existing.players[playerId]) return;
+
+    const key = `${categoryId}:${targetPlayerId}`;
+    const existingMap = { ...(game.objections[key] ?? {}) };
+    if (existingMap[playerId]) {
+      delete existingMap[playerId];
+    } else {
+      existingMap[playerId] = true;
+    }
+
+    const nextObjections = { ...game.objections };
+    if (Object.keys(existingMap).length === 0) {
+      delete nextObjections[key];
+    } else {
+      nextObjections[key] = existingMap;
+    }
+
+    rooms[code] = {
+      ...existing,
+      letterGame: {
+        ...game,
+        objections: nextObjections,
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async finishLetterReview(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.letterGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'review') return;
+
+    const resolved = finalizeLetterReviewToResults(existing, game);
+    rooms[code] = {
+      ...existing,
+      letterGame: resolved.letterGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextLetterRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.letterGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const next = advanceLetterToNextRound(existing, game);
+    rooms[code] = {
+      ...existing,
+      letterGame: next.letterGame,
+      scores: next.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartLetterGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createLetterGamePatch(existing, 1);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      letterGame: patch.letterGame,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Snakes & Ladders (السلم والثعبان) ----------
+
+  async rollSnakesDice(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.snakesGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applySnakesLaddersRoll(existing, game, actorId);
+    if (resolved.snakesGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      snakesGame: resolved.snakesGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartSnakesGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    if (existing.snakesGame && existing.snakesGame.phase !== 'finished') return;
+
+    const patch = createSnakesGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      snakesGame: patch.snakesGame,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Bank Al-Haz (بنك الحظ) ----------
+
+  async rollBankDice(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.bankGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyBankRoll(existing, game, actorId);
+    if (resolved.bankGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      bankGame: resolved.bankGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async payBankJailBail(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.bankGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyBankPayBail(existing, game, actorId);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      bankGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async buyBankProperty(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.bankGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyBankBuyProperty(existing, game, actorId);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      bankGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async buildBankProperty(
+    code: string,
+    actorId: string,
+    tileIndex: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.bankGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyBankBuildProperty(existing, game, actorId, tileIndex);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      bankGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async sellBankBuilding(
+    code: string,
+    actorId: string,
+    tileIndex: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.bankGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyBankSellBuilding(existing, game, actorId, tileIndex);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      bankGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async toggleBankMortgage(
+    code: string,
+    actorId: string,
+    tileIndex: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.bankGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyBankToggleMortgage(existing, game, actorId, tileIndex);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      bankGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async proposeBankTrade(
+    code: string,
+    actorId: string,
+    offer: {
+      toPlayerId: string;
+      offerCash: number;
+      requestCash: number;
+      offerPropertyIndices: number[];
+      requestPropertyIndices: number[];
+    },
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.bankGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyBankProposeTrade(existing, game, actorId, offer);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      bankGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async respondBankTrade(
+    code: string,
+    actorId: string,
+    accept: boolean,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.bankGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyBankRespondTrade(existing, game, actorId, accept);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      bankGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async cancelBankTrade(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.bankGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyBankCancelTrade(existing, game, actorId);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      bankGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async endBankTurn(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.bankGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyBankEndTurn(existing, game, actorId);
+    if (resolved.bankGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      bankGame: resolved.bankGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async declareBankBankruptcy(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.bankGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyBankBankruptcy(existing, game, actorId);
+    if (resolved.bankGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      bankGame: resolved.bankGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartBankGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    if (existing.bankGame && existing.bankGame.phase !== 'finished') return;
+
+    const patch = createBankGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      bankSettings: patch.bankSettings,
+      bankGame: patch.bankGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Ludo (لودو) ----------
+
+  async rollLudoDice(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.ludoGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyLudoRoll(existing, game, actorId);
+    if (resolved.ludoGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      ludoGame: resolved.ludoGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async moveLudoPiece(code: string, actorId: string, pieceIndex: number): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.ludoGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyLudoMovePiece(existing, game, actorId, pieceIndex);
+    if (resolved.ludoGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      ludoGame: resolved.ludoGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartLudoGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    if (existing.ludoGame && existing.ludoGame.phase !== 'finished') return;
+
+    const patch = createLudoGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      ludoGame: patch.ludoGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Domino (دومينو) ----------
+
+  async playDominoTile(
+    code: string,
+    actorId: string,
+    tileId: string,
+    side: DominoSide,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.dominoGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyDominoPlay(existing, game, actorId, tileId, side);
+    if (resolved.dominoGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      dominoGame: resolved.dominoGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async drawDominoTile(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.dominoGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyDominoDraw(existing, game, actorId);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      dominoGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async passDominoTurn(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.dominoGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyDominoPass(existing, game, actorId);
+    if (resolved.dominoGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      dominoGame: resolved.dominoGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async startNextDominoRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId || !existing.dominoGame) return;
+
+    const prev = existing.dominoGame;
+    const patch = createDominoGamePatch(existing, {
+      roundNumber: prev.roundNumber + 1,
+      scores: prev.scores,
+      teamScores: prev.teamScores,
+      previousWinnerId: prev.roundSummary?.winnerIds[0] ?? null,
+      previousTurnOrder: prev.turnOrder,
+    });
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      dominoSettings: patch.dominoSettings,
+      dominoGame: patch.dominoGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartDominoGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    if (existing.dominoGame && existing.dominoGame.phase !== 'finished') return;
+
+    const patch = createDominoGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      dominoSettings: patch.dominoSettings,
+      dominoGame: patch.dominoGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Shayeb (الشايب) ----------
+
+  async drawShayebCard(
+    code: string,
+    actorId: string,
+    cardIndex: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.shayebGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyShayebDraw(existing, game, actorId, cardIndex);
+    if (resolved.shayebGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      shayebGame: resolved.shayebGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartShayebGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    if (existing.shayebGame && existing.shayebGame.phase !== 'finished') return;
+
+    const patch = createShayebGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      shayebGame: patch.shayebGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Spades (سبيدس) ----------
+
+  async submitSpadesBid(
+    code: string,
+    actorId: string,
+    bid: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.spadesGame;
+    if (!game || game.phase !== 'bidding') return;
+
+    const nextGame = applySpadesBid(game, actorId, bid);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      spadesGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async playSpadesCard(
+    code: string,
+    actorId: string,
+    cardId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.spadesGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applySpadesPlayCard(existing, game, actorId, cardId);
+    if (resolved.spadesGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      spadesGame: resolved.spadesGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async startNextSpadesRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId || !existing.spadesGame) return;
+
+    const prev = existing.spadesGame;
+    const filled = ensureFourPlayersForSpades(existing);
+    const patch = createSpadesGamePatch(filled.roomForSpades, {
+      roundNumber: prev.roundNumber + 1,
+      dealerIndex: (prev.dealerIndex + 1) % 4,
+      teamScores: prev.teamScores,
+      teamBags: prev.teamBags,
+      previousTurnOrder: prev.turnOrder,
+    });
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      spadesSettings: patch.spadesSettings,
+      spadesGame: patch.spadesGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartSpadesGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    if (existing.spadesGame && existing.spadesGame.phase !== 'finished') return;
+
+    const filled = ensureFourPlayersForSpades(existing);
+    const patch = createSpadesGamePatch(filled.roomForSpades);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      spadesSettings: patch.spadesSettings,
+      spadesGame: patch.spadesGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Ikhdaahom (اخدعهم) ----------
+
+  async submitIkhdaahomBluff(
+    code: string,
+    playerId: string,
+    bluffText: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.ikhdaahomGame;
+    if (!game || game.phase !== 'writing-bluff' || !existing.players[playerId]) return;
+
+    const nextGame = applyIkhdaahomBluffSubmission(existing, game, playerId, bluffText);
+    rooms[code] = {
+      ...existing,
+      ikhdaahomGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async advanceIkhdaahomToVoting(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.ikhdaahomGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'writing-bluff') return;
+    const allBluffs = haveAllActiveIkhdaahomBluffsSubmitted(existing.players, game);
+    const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
+    if (!allBluffs && !timedOut) return;
+
+    rooms[code] = {
+      ...existing,
+      ikhdaahomGame: transitionIkhdaahomToVoting(game),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async castIkhdaahomVote(
+    code: string,
+    voterId: string,
+    optionId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.ikhdaahomGame;
+    if (!game || game.phase !== 'voting' || !existing.players[voterId]) return;
+
+    const resolved = applyIkhdaahomVote(existing, game, voterId, optionId);
+    rooms[code] = {
+      ...existing,
+      ikhdaahomGame: resolved.ikhdaahomGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async revealIkhdaahomRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.ikhdaahomGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'voting') return;
+    const allVoted = haveAllActiveIkhdaahomVotesCast(existing.players, game);
+    const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
+    if (!allVoted && !timedOut) return;
+
+    const resolved = resolveIkhdaahomRound(existing, game);
+    rooms[code] = {
+      ...existing,
+      ikhdaahomGame: resolved.ikhdaahomGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextIkhdaahomRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.ikhdaahomGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    rooms[code] = {
+      ...existing,
+      ikhdaahomGame: advanceIkhdaahomRound(game),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartIkhdaahomGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createIkhdaahomGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      ikhdaahomSettings: patch.ikhdaahomSettings,
+      ikhdaahomGame: patch.ikhdaahomGame,
+      usedIkhdaahomQuestionIds: patch.usedIkhdaahomQuestionIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Mafia (مافيا) ----------
+
+  async submitMafiaNightAction(
+    code: string,
+    actorId: string,
+    targetPlayerId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.mafiaGame;
+    if (!game || game.phase !== 'night') return;
+
+    const resolved = applyMafiaNightAction(existing, game, actorId, targetPlayerId);
+    if (resolved.mafiaGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      mafiaGame: resolved.mafiaGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async resolveMafiaNight(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.mafiaGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'night') return;
+    const allActed = haveAllActiveNightRolesActed(existing.players, game);
+    const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
+    if (!allActed && !timedOut) return;
+
+    const resolved = resolveMafiaNightTransition(existing, game);
+    rooms[code] = {
+      ...existing,
+      mafiaGame: resolved.mafiaGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async castMafiaDayVote(
+    code: string,
+    voterId: string,
+    targetOrSkip: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.mafiaGame;
+    if (!game || game.phase !== 'day') return;
+
+    const resolved = applyMafiaDayVote(existing, game, voterId, targetOrSkip);
+    if (resolved.mafiaGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      mafiaGame: resolved.mafiaGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async resolveMafiaDay(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.mafiaGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'day') return;
+    const allVoted = haveAllAliveDayPlayersVoted(existing.players, game);
+    const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
+    if (!allVoted && !timedOut) return;
+
+    const resolved = resolveMafiaDayTransition(existing, game);
+    rooms[code] = {
+      ...existing,
+      mafiaGame: resolved.mafiaGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async advanceMafiaToNextNight(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.mafiaGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'day-results') return;
+
+    rooms[code] = {
+      ...existing,
+      mafiaGame: transitionMafiaToNextNight(game),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartMafiaGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createMafiaGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      mafiaSettings: patch.mafiaSettings,
+      mafiaGame: patch.mafiaGame,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Meen El-Aqrab (مين الأقرب) ----------
+
+  async submitMeenElaqrabGuess(
+    code: string,
+    playerId: string,
+    guess: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.meenElaqrabGame;
+    if (!game || game.phase !== 'guessing' || !existing.players[playerId]) return;
+
+    const resolved = applyMeenElaqrabGuess(existing, game, playerId, guess);
+    if (resolved.meenElaqrabGame === game) return;
+    rooms[code] = {
+      ...existing,
+      meenElaqrabGame: resolved.meenElaqrabGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async revealMeenElaqrabRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.meenElaqrabGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'guessing') return;
+    const allGuessed = haveAllActiveMeenElaqrabPlayersGuessed(existing.players, game.guesses);
+    const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
+    if (!allGuessed && !timedOut) return;
+
+    const resolved = resolveMeenElaqrabRound(existing, game);
+    if (resolved.meenElaqrabGame === game) return;
+    rooms[code] = {
+      ...existing,
+      meenElaqrabGame: resolved.meenElaqrabGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextMeenElaqrabRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.meenElaqrabGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    rooms[code] = {
+      ...existing,
+      meenElaqrabGame: advanceMeenElaqrabRound(game),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartMeenElaqrabGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createMeenElaqrabGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      meenElaqrabSettings: patch.meenElaqrabSettings,
+      meenElaqrabGame: patch.meenElaqrabGame,
+      usedMeenElaqrabQuestionIds: patch.usedMeenElaqrabQuestionIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Who Am I (من أنا؟) ----------
+
+  async revealWhoAmIHint(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.whoAmIGame;
+    if (!game || game.phase !== 'playing-turn') return;
+
+    const nextGame = applyWhoAmIRevealHint(existing, game, actorId);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      whoAmIGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async submitWhoAmIGuess(
+    code: string,
+    actorId: string,
+    guessText: string,
+  ): Promise<'correct' | 'wrong' | 'ignored'> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return 'ignored';
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.whoAmIGame;
+    if (!game || game.phase !== 'playing-turn') return 'ignored';
+
+    const resolved = applyWhoAmIGuess(existing, game, actorId, guessText);
+    if (resolved.whoAmIGame === game) return resolved.outcome;
+    rooms[code] = {
+      ...existing,
+      whoAmIGame: resolved.whoAmIGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+    return resolved.outcome;
+  }
+
+  async askWhoAmIQuestion(
+    code: string,
+    actorId: string,
+    questionText: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.whoAmIGame;
+    if (!game || game.phase !== 'playing-turn') return;
+
+    const nextGame = applyWhoAmIAskQuestion(existing, game, actorId, questionText);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      whoAmIGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async answerWhoAmIQuestion(
+    code: string,
+    responderId: string,
+    questionId: string,
+    answer: WhoAmIAnswerValue,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.whoAmIGame;
+    if (!game || game.phase !== 'playing-turn') return;
+
+    const nextGame = applyWhoAmIAnswerQuestion(
+      existing,
+      game,
+      responderId,
+      questionId,
+      answer,
+    );
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      whoAmIGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async endWhoAmITurn(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.whoAmIGame;
+    if (!game || game.phase !== 'playing-turn') return;
+
+    const isHostActor = existing.hostId === actorId;
+    const activeGone = !existing.players?.[game.activePlayerId];
+    const timedOut =
+      typeof game.turnEndsAt === 'number' && Date.now() >= game.turnEndsAt;
+    if (
+      !canActorControlWhoAmITurn(existing, game, actorId) &&
+      !(isHostActor && (activeGone || timedOut))
+    ) {
+      return;
+    }
+
+    const reason = activeGone ? 'skipped' : timedOut ? 'timeout' : 'skipped';
+    const finalized = finalizeWhoAmITurn(existing, game, reason);
+    rooms[code] = {
+      ...existing,
+      whoAmIGame: finalized.whoAmIGame,
+      scores: finalized.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextWhoAmITurn(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.whoAmIGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'turn-summary') return;
+
+    const next = advanceWhoAmITurn(existing, game);
+    rooms[code] = {
+      ...existing,
+      whoAmIGame: next.whoAmIGame,
+      usedWhoAmICharacterIds: next.usedWhoAmICharacterIds,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartWhoAmIGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createWhoAmIGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      whoAmISettings: patch.whoAmISettings,
+      whoAmIGame: patch.whoAmIGame,
+      usedWhoAmICharacterIds: patch.usedWhoAmICharacterIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Mazad (مزاد) ----------
+
+  async placeMazadBid(code: string, actorId: string, amount: number): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.mazadGame;
+    if (!game || game.phase !== 'bidding') return;
+
+    const nextGame = applyMazadBid(existing, game, actorId, amount);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      mazadGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async passMazadBid(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.mazadGame;
+    if (!game || game.phase !== 'bidding') return;
+
+    const nextGame = applyMazadPass(existing, game, actorId);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      mazadGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async lockMazadBidding(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.mazadGame;
+    if (!game || game.phase !== 'bidding') return;
+
+    const timedOut =
+      typeof game.biddingEndsAt === 'number' && Date.now() >= game.biddingEndsAt;
+    if (existing.hostId !== actorId && !timedOut) return;
+
+    const nextGame = transitionMazadToProving(existing, game);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      mazadGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async submitMazadAnswer(
+    code: string,
+    actorId: string,
+    answerText: string,
+  ): Promise<'accepted' | 'duplicate' | 'invalid' | 'ignored'> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return 'ignored';
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.mazadGame;
+    if (!game || game.phase !== 'proving') return 'ignored';
+
+    const resolved = applyMazadAnswerSubmission(existing, game, actorId, answerText);
+    if (resolved.mazadGame === game) return resolved.outcome;
+    rooms[code] = {
+      ...existing,
+      mazadGame: resolved.mazadGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+    return resolved.outcome;
+  }
+
+  async finishMazadProving(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.mazadGame;
+    if (!game || game.phase !== 'proving') return;
+
+    const timedOut =
+      typeof game.proofEndsAt === 'number' && Date.now() >= game.proofEndsAt;
+    const isBidder = game.highestBidderId === actorId;
+    const isHostActor = existing.hostId === actorId;
+    if (!isBidder && !isHostActor && !timedOut) return;
+
+    const reason = timedOut ? 'timeout' : 'completed';
+    const resolved = transitionFromMazadProving(existing, game, reason);
+    rooms[code] = {
+      ...existing,
+      mazadGame: resolved.mazadGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async toggleMazadAnswerRejection(
+    code: string,
+    actorId: string,
+    answerId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.mazadGame;
+    if (!game || game.phase !== 'review') return;
+
+    const nextGame = applyMazadToggleAnswerRejection(existing, game, actorId, answerId);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      mazadGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async finalizeMazadReview(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.mazadGame;
+    if (!game || game.phase !== 'review') return;
+
+    const timedOut =
+      typeof game.reviewEndsAt === 'number' && Date.now() >= game.reviewEndsAt;
+    const isHostActor = existing.hostId === actorId;
+    const isOtherHuman =
+      actorId !== game.highestBidderId && Boolean(existing.players?.[actorId]);
+    if (!isHostActor && !isOtherHuman && !timedOut) return;
+
+    const resolved = resolveMazadRound(existing, game, 'reviewed');
+    rooms[code] = {
+      ...existing,
+      mazadGame: resolved.mazadGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextMazadRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.mazadGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = applyNextMazadRound(existing, game);
+    rooms[code] = {
+      ...existing,
+      mazadGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartMazadGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createMazadGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      mazadSettings: patch.mazadSettings,
+      mazadGame: patch.mazadGame,
+      usedMazadPromptIds: patch.usedMazadPromptIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Trivia (معلومات عامة) ----------
+
+  async submitTriviaAnswer(
+    code: string,
+    playerId: string,
+    optionIndex: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.triviaGame;
+    if (!game || game.phase !== 'question') return;
+
+    const resolved = applyTriviaAnswer(existing, game, playerId, optionIndex);
+    if (resolved.triviaGame === game) return;
+    rooms[code] = {
+      ...existing,
+      triviaGame: resolved.triviaGame,
+      scores: resolved.scores ?? existing.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async revealTriviaRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.triviaGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'question') return;
+
+    const resolved = resolveTriviaRound(existing, game);
+    rooms[code] = {
+      ...existing,
+      triviaGame: resolved.triviaGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextTriviaRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.triviaGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = applyNextTriviaRound(game);
+    rooms[code] = {
+      ...existing,
+      triviaGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartTriviaGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createTriviaGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      triviaSettings: patch.triviaSettings,
+      triviaGame: patch.triviaGame,
+      usedTriviaQuestionIds: patch.usedTriviaQuestionIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Buzzer (الجرس) ----------
+
+  async pressBuzzer(code: string, playerId: string): Promise<boolean> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return false;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.buzzerGame;
+    if (!game || game.phase !== 'open-buzz') return false;
+
+    const res = applyBuzzerPress(existing, game, playerId);
+    if (!res.claimed) return false;
+    rooms[code] = {
+      ...existing,
+      buzzerGame: res.buzzerGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+    return true;
+  }
+
+  async submitBuzzerAnswer(
+    code: string,
+    playerId: string,
+    optionIndex: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.buzzerGame;
+    if (!game || game.phase !== 'answering') return;
+
+    const resolved = applyBuzzerAnswer(existing, game, playerId, optionIndex);
+    if (resolved.buzzerGame === game) return;
+    rooms[code] = {
+      ...existing,
+      buzzerGame: resolved.buzzerGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async resolveBuzzerTimeout(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.buzzerGame;
+    if (!game || (game.phase !== 'open-buzz' && game.phase !== 'answering')) return;
+
+    const isHost = existing.hostId === actorId;
+    const isActiveBuzzer = game.activeBuzzerId === actorId;
+    if (!isHost && !isActiveBuzzer) return;
+
+    const resolved = applyBuzzerTimeout(existing, game, false);
+    if (resolved.buzzerGame === game) return;
+    rooms[code] = {
+      ...existing,
+      buzzerGame: resolved.buzzerGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextBuzzerRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.buzzerGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = applyNextBuzzerRound(game);
+    rooms[code] = {
+      ...existing,
+      buzzerGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartBuzzerGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createBuzzerGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      buzzerSettings: patch.buzzerSettings,
+      buzzerGame: patch.buzzerGame,
+      usedBuzzerQuestionIds: patch.usedBuzzerQuestionIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Lobby & Moderation ----------
+
+  async returnToLobby(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      status: 'lobby',
+      baraGame: null,
+      meenGame: null,
+      codenamesGame: null,
+      drawGame: null,
+      telephoneGame: null,
+      wyrGame: null,
+      letterGame: null,
+      snakesGame: null,
+      bankGame: null,
+      ludoGame: null,
+      dominoGame: null,
+      shayebGame: null,
+      spadesGame: null,
+      ikhdaahomGame: null,
+      mafiaGame: null,
+      meenElaqrabGame: null,
+      whoAmIGame: null,
+      mazadGame: null,
+      triviaGame: null,
+      buzzerGame: null,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async kickPlayer(code: string, hostId: string, targetPlayerId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId || targetPlayerId === hostId) return;
+
+    const updatedPlayers = { ...existing.players };
+    delete updatedPlayers[targetPlayerId];
+
+    const nextRoomBase: RoomState = {
+      ...existing,
+      updatedAt: Date.now(),
+      players: updatedPlayers,
+    };
+    const recoveryPatch = sanitizeActiveGamesAfterPlayerRemoval(
+      nextRoomBase,
+      targetPlayerId,
+    );
+
+    rooms[code] = {
+      ...nextRoomBase,
+      ...recoveryPatch,
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async addBotPlayer(
+    code: string,
+    hostId: string,
+    difficulty: BotDifficulty,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    if (Object.keys(existing.players).length >= MEEN_ELAQRAB_MAX_PLAYERS) {
+      throw new Error('الغرفة ممتلئة حالياً (الحد الأقصى ١٦ لاعباً).');
+    }
+
+    const bot = createBotPlayerRecord(existing.players, difficulty);
+    rooms[code] = {
+      ...existing,
+      updatedAt: Date.now(),
+      players: {
+        ...existing.players,
+        [bot.id]: bot,
+      },
+      scores: {
+        ...existing.scores,
+        [bot.id]: 0,
+      },
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async runBotTick(code: string, hostId: string): Promise<boolean> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return false;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId || existing.status !== 'playing') {
+      return false;
+    }
+
+    const result = applySingleBotTick(existing);
+    if (!result.changed) return false;
+
+    rooms[code] = result.nextRoom;
+    this.writeAllRooms(rooms, code);
+    return true;
+  }
+
+  async addDemoPlayer(code: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+
+    const currentPlayers = Object.values(existing.players);
+    if (currentPlayers.length >= MEEN_ELAQRAB_MAX_PLAYERS) return;
+
+    const usedNames = new Set(currentPlayers.map((p) => p.name));
+    const usedAvatars = new Set(currentPlayers.map((p) => p.avatarId));
+
+    const availableName =
+      DEMO_ARABIC_NAMES.find((name) => !usedNames.has(name)) ||
+      `ضيف ${currentPlayers.length + 1}`;
+    const availableAvatar =
+      AVATARS.find((a) => !usedAvatars.has(a.id)) ||
+      AVATARS[currentPlayers.length % AVATARS.length];
+
+    const demoId = `demo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const now = Date.now();
+
+    rooms[code] = {
+      ...existing,
+      updatedAt: now,
+      players: {
+        ...existing.players,
+        [demoId]: {
+          id: demoId,
+          name: availableName,
+          avatarId: availableAvatar.id,
+          joinedAt: now,
+          isDemo: true,
+        },
+      },
+      scores: {
+        ...existing.scores,
+        [demoId]: 0,
+      },
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  subscribeToRoom(
+    code: string,
+    onUpdate: (room: RoomState | null) => void,
+  ): () => void {
+    let subs = this.listeners.get(code);
+    if (!subs) {
+      subs = new Set();
+      this.listeners.set(code, subs);
+    }
+    subs.add(onUpdate);
+
+    const rooms = this.readAllRooms();
+    onUpdate(rooms[code] ? normalizeRoom(rooms[code]) : null);
+
+    return () => {
+      subs?.delete(onUpdate);
+      if (subs && subs.size === 0) {
+        this.listeners.delete(code);
+      }
+    };
+  }
+}
+
+let singletonService: RoomService | null = null;
+
+export function getRoomService(): RoomService {
+  if (singletonService) return singletonService;
+
+  const db = getFirebaseDatabase();
+  if (db) {
+    singletonService = new FirebaseRoomService(db);
+  } else {
+    singletonService = new LocalRoomService();
+  }
+
+  return singletonService;
+}

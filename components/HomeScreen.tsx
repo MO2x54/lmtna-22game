@@ -1,0 +1,339 @@
+import { useEffect, useRef, useState } from 'react';
+import { AlertCircle, ArrowLeft, DoorOpen, Plus, Sparkles } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { AVATARS, getAvatarById } from '../data/avatars';
+import { GAMES } from '../data/games';
+import { normalizeRoomCode } from '../services/roomService';
+import type { PlayerProfile } from '../types/game';
+import { GameArtwork } from './GameArtwork';
+
+interface HomeScreenProps {
+  profile: PlayerProfile;
+  inviteCode: string;
+  isBusy: boolean;
+  error: string | null;
+  onNameChange: (name: string) => void;
+  onAvatarChange: (avatarId: string) => void;
+  onCreateRoom: () => void;
+  onJoinRoom: (code: string) => void;
+}
+
+export function HomeScreen({
+  profile,
+  inviteCode,
+  isBusy,
+  error,
+  onNameChange,
+  onAvatarChange,
+  onCreateRoom,
+  onJoinRoom,
+}: HomeScreenProps) {
+  const [showJoinInput, setShowJoinInput] = useState(Boolean(inviteCode));
+  const [roomCode, setRoomCode] = useState(inviteCode);
+  const codeInputRef = useRef<HTMLInputElement>(null);
+
+  const selectedAvatar = getAvatarById(profile.avatarId);
+
+  useEffect(() => {
+    if (showJoinInput) {
+      // Focus code input cleanly when user chooses Join Room (unless name is empty)
+      if (profile.name.trim().length >= 2) {
+        codeInputRef.current?.focus();
+      }
+    }
+  }, [showJoinInput, profile.name]);
+
+  const handleJoinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onJoinRoom(roomCode);
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -10 }}
+      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+      className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12"
+    >
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+        {/* Primary Column: Welcome + Player Setup + Create / Join */}
+        <div className="lg:col-span-6 space-y-6">
+          <div className="space-y-3">
+            <h1 className="font-display font-extrabold text-3xl sm:text-4xl lg:text-[2.65rem] leading-[1.2] text-white [text-wrap:balance]">
+              اجمع صحابك وابدأ السهرة في ثوانٍ
+            </h1>
+            <p className="text-slate-300 text-base sm:text-lg leading-relaxed max-w-xl">
+              اختار اسمك وشخصيتك، افتح غرفة خاصة وشارك الكود مع أصحابك عشان تلعبوا سوا من الموبايل أو الكمبيوتر.
+            </p>
+          </div>
+
+          <section
+            aria-label="إعداد اللاعب ودخول الغرفة"
+            className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-7 space-y-6"
+          >
+            {inviteCode.length === 4 && (
+              <div className="rounded-2xl bg-amber-400/12 border border-amber-400/30 px-4 py-3 flex items-center justify-between gap-3 text-sm">
+                <div className="space-y-0.5">
+                  <p className="font-display font-bold text-amber-200">
+                    تمت دعوتك للانضمام إلى غرفة!
+                  </p>
+                  <p className="text-xs text-slate-300">
+                    اكتب اسمك واختر شخصيتك ثم اضغط للدخول مباشرة.
+                  </p>
+                </div>
+                <span
+                  dir="ltr"
+                  className="font-mono font-extrabold text-lg tracking-[0.2em] text-amber-300 tabular-nums shrink-0"
+                >
+                  {inviteCode}
+                </span>
+              </div>
+            )}
+            {/* Player Name + Live Avatar Preview */}
+            <div className="space-y-2.5">
+              <label
+                htmlFor="player-name-input"
+                className="block text-sm font-semibold text-slate-200"
+              >
+                اسمك في اللعبة
+              </label>
+              <div className="flex items-center gap-3">
+                <div
+                  className={`w-13 h-13 rounded-2xl ${selectedAvatar.bgClass} border border-white/10 flex items-center justify-center text-2xl shrink-0 select-none`}
+                  title={selectedAvatar.label}
+                  aria-label={`الشخصية المختارة: ${selectedAvatar.label}`}
+                >
+                  {selectedAvatar.emoji}
+                </div>
+                <input
+                  id="player-name-input"
+                  type="text"
+                  value={profile.name}
+                  onChange={(e) => onNameChange(e.target.value)}
+                  placeholder="اكتب اسمك هنا (مثلاً: مازن)"
+                  maxLength={18}
+                  autoComplete="nickname"
+                  className="w-full h-13 px-4 rounded-2xl bg-[#0E1525] border border-white/10 text-white placeholder:text-slate-500 text-base font-medium focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 transition-all"
+                />
+              </div>
+            </div>
+
+            {/* Avatar Grid */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-semibold text-slate-200">اختار شخصيتك</span>
+                <span className="text-slate-400 text-xs">{selectedAvatar.label}</span>
+              </div>
+              <div
+                className="grid grid-cols-6 gap-2 sm:gap-2.5"
+                role="radiogroup"
+                aria-label="اختيار الأفاتار"
+              >
+                {AVATARS.map((avatar) => {
+                  const isSelected = avatar.id === profile.avatarId;
+                  return (
+                    <motion.button
+                      key={avatar.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      aria-label={avatar.label}
+                      whileTap={{ scale: 0.92 }}
+                      onClick={() => onAvatarChange(avatar.id)}
+                      className={`min-h-[48px] rounded-2xl flex items-center justify-center text-2xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                        isSelected
+                          ? 'bg-amber-400/20 border-2 border-amber-400 shadow-sm shadow-amber-500/15 scale-[1.03]'
+                          : 'bg-[#0E1525] border border-white/[0.07] hover:border-white/20 hover:bg-[#1A253D]'
+                      }`}
+                    >
+                      <span aria-hidden="true">{avatar.emoji}</span>
+                    </motion.button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Error Banner */}
+            <AnimatePresence mode="wait">
+              {error && (
+                <motion.div
+                  key="home-error"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16 }}
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-2xl bg-rose-500/12 border border-rose-500/30 px-4 py-3 text-sm text-rose-200"
+                >
+                  <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                  <span>{error}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <div className="border-t border-white/[0.07] pt-5 space-y-3">
+              {/* Primary CTA: Direct Join when arriving via Invite Link, else Create Room */}
+              {inviteCode.length === 4 && roomCode === inviteCode ? (
+                <>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.98 }}
+                    disabled={isBusy}
+                    onClick={() => onJoinRoom(roomCode)}
+                    className="w-full min-h-[54px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-amber-500/10 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                  >
+                    <DoorOpen className="w-5 h-5 stroke-[2.5]" />
+                    <span>
+                      {isBusy ? 'جارٍ الدخول للغرفة...' : `انضمام للغرفة ${roomCode}`}
+                    </span>
+                  </motion.button>
+
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.98 }}
+                    disabled={isBusy}
+                    onClick={onCreateRoom}
+                    className="w-full min-h-[52px] px-6 rounded-2xl bg-[#0E1525] border border-white/10 hover:bg-[#1A253D] hover:border-white/20 disabled:opacity-60 text-slate-100 font-display font-bold text-base inline-flex items-center justify-center gap-2.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                  >
+                    <Plus className="w-5 h-5" />
+                    <span>أو إنشاء غرفة جديدة</span>
+                  </motion.button>
+                </>
+              ) : (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.98 }}
+                  disabled={isBusy}
+                  onClick={onCreateRoom}
+                  className="w-full min-h-[54px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-[#0D1321] font-display font-bold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-amber-500/10 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                >
+                  <Plus className="w-5 h-5 stroke-[2.5]" />
+                  <span>{isBusy ? 'جارٍ إنشاء الغرفة...' : 'إنشاء غرفة جديدة'}</span>
+                </motion.button>
+              )}
+
+              {/* Secondary Action: Toggle Join Room */}
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.98 }}
+                onClick={() => setShowJoinInput((prev) => !prev)}
+                aria-expanded={showJoinInput}
+                className={`w-full min-h-[52px] px-6 rounded-2xl border font-display font-bold text-base inline-flex items-center justify-center gap-2.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                  showJoinInput
+                    ? 'bg-[#1F2B45] border-amber-400/40 text-amber-200'
+                    : 'bg-[#0E1525] border-white/10 text-slate-100 hover:bg-[#1A253D] hover:border-white/20'
+                }`}
+              >
+                <DoorOpen className="w-5 h-5" />
+                <span>انضمام لغرفة</span>
+              </motion.button>
+
+              {/* Expandable 4-Character Room Code Form */}
+              <AnimatePresence initial={false}>
+                {showJoinInput && (
+                  <motion.form
+                    key="join-room-form"
+                    initial={{ opacity: 0, y: -8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                    onSubmit={handleJoinSubmit}
+                    className="pt-2 space-y-3"
+                  >
+                    <label
+                      htmlFor="room-code-input"
+                      className="block text-xs font-medium text-slate-400"
+                    >
+                      أدخل كود الغرفة المكون من ٤ حروف أو أرقام
+                    </label>
+                    <div className="flex flex-col sm:flex-row items-stretch gap-2.5">
+                      <input
+                        ref={codeInputRef}
+                        id="room-code-input"
+                        type="text"
+                        dir="ltr"
+                        inputMode="text"
+                        autoCapitalize="characters"
+                        autoComplete="off"
+                        spellCheck={false}
+                        maxLength={4}
+                        value={roomCode}
+                        onChange={(e) => setRoomCode(normalizeRoomCode(e.target.value))}
+                        placeholder="A7K9"
+                        className="flex-1 h-13 px-4 rounded-2xl bg-[#0E1525] border border-white/15 text-center font-mono text-2xl font-bold tracking-[0.4em] text-amber-300 placeholder:text-slate-600 placeholder:tracking-[0.3em] uppercase focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 tabular-nums"
+                      />
+                      <motion.button
+                        type="submit"
+                        whileTap={{ scale: 0.97 }}
+                        disabled={isBusy || roomCode.length < 4}
+                        className="min-h-[52px] px-6 rounded-2xl bg-slate-100 hover:bg-white disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <span>دخول</span>
+                        <ArrowLeft className="w-4 h-4" />
+                      </motion.button>
+                    </div>
+                  </motion.form>
+                )}
+              </AnimatePresence>
+            </div>
+          </section>
+        </div>
+
+        {/* Secondary Column: Available Party Games Preview */}
+        <div className="lg:col-span-6 space-y-5">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="font-display font-bold text-xl text-white flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-amber-400" />
+              <span>الألعاب المتاحة في لمّتنا</span>
+            </h2>
+            <span className="text-xs text-slate-400 tabular-nums">
+              {GAMES.length} ألعاب جماعية
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {GAMES.map((game) => (
+              <article
+                key={game.id}
+                className="group rounded-3xl bg-[#161F33] border border-white/[0.08] overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5"
+              >
+                <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#0E1525]">
+                  <GameArtwork
+                    src={game.imageUrl}
+                    alt={`صورة لعبة ${game.title}`}
+                    title={game.title}
+                    className="transition-transform duration-300 group-hover:scale-[1.03]"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#161F33] via-transparent to-transparent opacity-80" />
+                </div>
+
+                <div className="p-4 pt-3 flex-1 flex flex-col justify-between gap-2.5">
+                  <div className="space-y-1">
+                    <h3 className="font-display font-bold text-lg text-white leading-snug">
+                      {game.title}
+                    </h3>
+                    <p className="text-sm text-slate-400 leading-relaxed line-clamp-2">
+                      {game.tagline}
+                    </p>
+                  </div>
+
+                  {/* Clean zero-pill metadata */}
+                  <div className="flex items-center gap-2 text-xs text-slate-400 pt-1 border-t border-white/[0.06] tabular-nums">
+                    <span>
+                      {game.minPlayers}–{game.maxPlayers} لاعبين
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{game.durationLabel}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate">{game.categoryLabel}</span>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
