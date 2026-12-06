@@ -11,7 +11,6 @@ import {
   FileSearch,
   HeartPulse,
   Moon,
-  RotateCcw,
   Search,
   Shield,
   ShieldCheck,
@@ -34,8 +33,10 @@ import {
   haveAllActiveNightRolesActed,
   haveAllAliveDayPlayersVoted,
 } from '../../lib/mafiaEngine';
+import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { sound } from '../../lib/sound';
 import type { MafiaGameState, MafiaRole, Player, RoomState } from '../../types/game';
+import { WinnerPodium, type PodiumEntry } from '../WinnerPodium';
 
 interface MafiaGameProps {
   room: RoomState;
@@ -147,14 +148,12 @@ export function MafiaGame({
     [room.players, game],
   );
 
-  // Subtle sound cues on phase transitions
+  // Subtle sound cues on phase transitions (WinnerPodium plays victory SFX)
   useEffect(() => {
     const key = `${game.phase}:${game.cycleNumber}`;
     if (prevPhaseRef.current !== key) {
       prevPhaseRef.current = key;
-      if (game.phase === 'finished') {
-        sound.victory();
-      } else if (game.phase === 'day' || game.phase === 'day-results') {
+      if (game.phase === 'day' || game.phase === 'day-results') {
         sound.reveal();
       } else if (game.phase === 'night') {
         sound.startGame();
@@ -299,6 +298,32 @@ export function MafiaGame({
   const isDay = game.phase === 'day';
   const isDayResults = game.phase === 'day-results';
   const isFinished = game.phase === 'finished';
+
+  useCountdownSound(remainingSec, (isNight || isDay) && Boolean(game.phaseEndsAt));
+
+  const mafiaPodiumEntries: PodiumEntry[] = useMemo(() => {
+    const entries: PodiumEntry[] = [];
+    for (const pid of game.turnOrder) {
+      const p = playerMap[pid];
+      if (!p) continue;
+      const role = game.roles[pid] ?? 'villager';
+      const isWinningFaction =
+        game.winnerTeam === 'mafia' ? role === 'mafia' : role !== 'mafia';
+      const aliveAtEnd = Boolean(game.aliveIds[pid]);
+      const pts = game.pointsAwarded[pid] ?? 0;
+      const theme = getRoleTheme(role);
+      entries.push({
+        id: pid,
+        name: p.name,
+        avatarId: p.avatarId,
+        isBot: p.isBot,
+        score: (isWinningFaction ? 1000 : 0) + pts + (aliveAtEnd ? 10 : 0),
+        scoreText: pts > 0 ? `+${pts} نقطة` : aliveAtEnd ? 'ناجٍ' : 'مُقصى',
+        subtitle: `${theme.label} · ${aliveAtEnd ? 'ناجٍ' : 'مُقصى'}`,
+      });
+    }
+    return entries;
+  }, [game.turnOrder, game.roles, game.winnerTeam, game.aliveIds, game.pointsAwarded, playerMap]);
 
   const latestDetectiveTargetId =
     myRole === 'detective' ? game.detectiveTargetId : null;
@@ -985,65 +1010,35 @@ export function MafiaGame({
             animate={{ opacity: 1, scale: 1 }}
             className="space-y-6"
           >
-            <div
-              className={`rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${
+            <WinnerPodium
+              title={
                 game.winnerTeam === 'mafia'
-                  ? 'bg-rose-950/35 border-rose-500/40'
-                  : 'bg-emerald-950/35 border-emerald-400/40'
-              }`}
-            >
-              <div
-                className={`w-16 h-16 rounded-3xl border flex items-center justify-center mx-auto ${
-                  game.winnerTeam === 'mafia'
-                    ? 'bg-rose-500/20 border-rose-400/45 text-rose-200'
-                    : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
-                }`}
-              >
-                <Trophy className="w-8 h-8" />
-              </div>
-
-              <h2 className="font-display font-extrabold text-3xl text-white">
-                {game.winnerTeam === 'mafia'
                   ? 'سيطرت المافيا على المدينة!'
-                  : 'انتصرت المدينة وطردت المافيا!'}
-              </h2>
-
-              <p className="text-sm sm:text-base text-slate-200 max-w-xl mx-auto leading-relaxed">
-                {game.winnerTeam === 'mafia'
-                  ? 'وصل عدد المافيا إلى معادلة أو التفوق على بقية المواطنين الأحياء — تم منح +١٠٠ نقطة لأفراد المافيا.'
-                  : 'تم القضاء على آخر عضو مافيا بنجاح — تم منح +١٠٠ نقطة لجميع أهل المدينة!'}
-              </p>
-
-              {(game.lastDaySummary || game.lastNightSummary) && (
-                <p className="text-xs text-slate-300/90 pt-1">
-                  آخر حدث:{' '}
-                  {game.lastDaySummary?.cycleNumber === game.cycleNumber
-                    ? game.lastDaySummary.message
-                    : game.lastNightSummary?.message}
-                </p>
-              )}
-
-              {isHost && (
-                <div className="pt-3 flex flex-wrap items-center justify-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => onRestartGame()}
-                    className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>جولة جديدة بأدوار عشوائية</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onReturnToLobby}
-                    className="min-h-[48px] px-5 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-white/25 text-slate-200 font-semibold text-sm inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    <ArrowRight className="w-4 h-4" />
-                    <span>العودة للغرفة</span>
-                  </button>
-                </div>
-              )}
-            </div>
+                  : 'انتصرت المدينة وطردت المافيا!'
+              }
+              subtitle={
+                game.winnerTeam === 'mafia'
+                  ? 'وصل عدد المافيا إلى معادلة أو التفوق على بقية المواطنين الأحياء — +١٠٠ نقطة لأفراد المافيا.'
+                  : 'تم القضاء على آخر عضو مافيا بنجاح — +١٠٠ نقطة لجميع أهل المدينة!'
+              }
+              entries={mafiaPodiumEntries}
+              currentPlayerId={currentPlayerId}
+              isHost={isHost}
+              playAgainLabel="جولة جديدة بأدوار عشوائية"
+              lobbyLabel="العودة للّوبي"
+              onPlayAgain={() => onRestartGame()}
+              onReturnToLobby={onReturnToLobby}
+              extraContent={
+                game.lastDaySummary || game.lastNightSummary ? (
+                  <p className="text-xs text-slate-300 text-center">
+                    آخر حدث:{' '}
+                    {game.lastDaySummary?.cycleNumber === game.cycleNumber
+                      ? game.lastDaySummary.message
+                      : game.lastNightSummary?.message}
+                  </p>
+                ) : undefined
+              }
+            />
 
             {/* Full Roles Reveal Grid */}
             <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">

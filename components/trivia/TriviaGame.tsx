@@ -5,19 +5,20 @@ import {
   Award,
   CheckCircle2,
   Clock,
-  Crown,
   Flame,
   HelpCircle,
   Lightbulb,
-  RotateCcw,
   Trophy,
   XCircle,
   Zap,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
+import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { getBotDifficultyLabel } from '../../lib/botEngine';
+import { sound } from '../../lib/sound';
 import type { Player, RoomState, TriviaGameState } from '../../types/game';
+import { WinnerPodium } from '../WinnerPodium';
 
 interface TriviaGameProps {
   room: RoomState;
@@ -54,6 +55,7 @@ export function TriviaGame({
 }: TriviaGameProps) {
   const [now, setNow] = useState(() => Date.now());
   const autoRevealRoundRef = useRef<number | null>(null);
+  const roundResultsSoundRef = useRef<string | null>(null);
 
   const playerMap = useMemo(() => {
     const map: Record<string, Player> = {};
@@ -126,139 +128,65 @@ export function TriviaGame({
   const myStreak = game.streaks?.[currentPlayerId] ?? 0;
   const isUrgent = game.phase === 'question' && remainingSec <= 5;
 
+  useCountdownSound(remainingSec, game.phase === 'question');
+
+  const summary = game.roundSummary;
+  const isResults = game.phase === 'round-results' && Boolean(summary);
+  const myEntry = summary?.entries.find((e) => e.playerId === currentPlayerId);
+
+  useEffect(() => {
+    if (!isResults) return;
+    const key = `${game.roundNumber}:round-results`;
+    if (roundResultsSoundRef.current === key) return;
+    roundResultsSoundRef.current = key;
+    if (myEntry?.isCorrect) {
+      sound.correct();
+    } else if (myEntry) {
+      sound.wrong();
+    } else {
+      sound.roundEnd();
+    }
+  }, [isResults, game.roundNumber, myEntry]);
+
   // =========================================================================
   // FINAL RESULTS VIEW
   // =========================================================================
   if (game.phase === 'final-results') {
     const champion = leaderboard[0];
-    const championAvatar = champion ? getAvatarById(champion.avatarId) : null;
 
     return (
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-        className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6"
-      >
-        <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 text-center space-y-5">
-          <div className="flex items-center justify-center gap-2 text-xs font-semibold text-amber-300 tabular-nums">
-            <span>معلومات عامة</span>
-            <span aria-hidden="true">·</span>
-            <span>نهاية المسابقة ({game.totalRounds} أسئلة)</span>
-          </div>
-
-          {champion && championAvatar && (
-            <div className="flex flex-col items-center gap-3">
-              <div className="relative">
-                <div
-                  className={`w-20 h-20 rounded-2xl ${championAvatar.bgClass} flex items-center justify-center text-4xl ring-2 ring-amber-400/70`}
-                  aria-hidden="true"
-                >
-                  {championAvatar.emoji}
-                </div>
-                <div className="w-8 h-8 rounded-xl bg-amber-400 text-[#0D1321] flex items-center justify-center absolute -top-2.5 -right-2.5 shadow-lg">
-                  <Crown className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
-                  بطل المعلومات: {champion.name}
-                </h1>
-                <p className="text-sm text-amber-300 font-semibold tabular-nums">
-                  {game.matchScores?.[champion.id] ?? 0} نقطة ·{' '}
-                  {game.correctCounts?.[champion.id] ?? 0} إجابات صحيحة من {game.totalRounds}
-                </p>
-              </div>
-            </div>
-          )}
-
-          <div className="pt-4 border-t border-white/[0.08] space-y-2.5 text-right">
-            {leaderboard.map((p, idx) => {
-              const avatar = getAvatarById(p.avatarId);
-              const score = game.matchScores?.[p.id] ?? 0;
-              const correct = game.correctCounts?.[p.id] ?? 0;
-              const bestStreak = game.bestStreaks?.[p.id] ?? 0;
-              const isMe = p.id === currentPlayerId;
-              return (
-                <div
-                  key={p.id}
-                  className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl border ${
-                    idx === 0
-                      ? 'bg-amber-400/10 border-amber-400/35'
-                      : isMe
-                        ? 'bg-white/[0.05] border-white/15'
-                        : 'bg-[#0E1525] border-white/[0.06]'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="font-mono text-sm font-bold text-slate-400 w-6 text-center tabular-nums shrink-0">
-                      #{idx + 1}
-                    </span>
-                    <div
-                      className={`w-10 h-10 rounded-xl ${avatar.bgClass} flex items-center justify-center text-lg shrink-0`}
-                      aria-hidden="true"
-                    >
-                      {avatar.emoji}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-white truncate">
-                        {p.name}
-                        {isMe ? ' (أنت)' : ''}
-                      </div>
-                      <div className="text-xs text-slate-400 tabular-nums">
-                        {correct}/{game.totalRounds} صحيحة
-                        {bestStreak >= 2 ? ` · أفضل سلسلة ×${bestStreak}` : ''}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="font-display font-extrabold text-lg text-amber-300 tabular-nums shrink-0">
-                    {score}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
-            {isHost ? (
-              <>
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  onClick={() => void onRestartGame()}
-                  className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>العب مرة أخرى</span>
-                </motion.button>
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  onClick={onReturnToLobby}
-                  className="min-h-[48px] px-6 rounded-2xl bg-[#0E1525] hover:bg-white/[0.08] text-slate-200 border border-white/10 font-display font-bold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <ArrowRight className="w-4 h-4" />
-                  <span>رجوع للغرفة</span>
-                </motion.button>
-              </>
-            ) : (
-              <p className="text-xs text-slate-400">
-                بانتظار صاحب الغرفة لبدء مسابقة جديدة أو العودة للغرفة
-              </p>
-            )}
-          </div>
-        </section>
-      </motion.div>
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
+        <WinnerPodium
+          title={champion ? `بطل المعلومات: ${champion.name}` : 'منصة التتويج'}
+          subtitle={`معلومات عامة · نهاية المسابقة (${game.totalRounds} أسئلة)`}
+          entries={leaderboard.map((p) => {
+            const correct = game.correctCounts?.[p.id] ?? 0;
+            const bestStreak = game.bestStreaks?.[p.id] ?? 0;
+            return {
+              id: p.id,
+              name: p.name,
+              avatarId: p.avatarId,
+              isBot: p.isBot,
+              score: game.matchScores?.[p.id] ?? 0,
+              subtitle: `${correct}/${game.totalRounds} صحيحة${bestStreak >= 2 ? ` · أفضل سلسلة ×${bestStreak}` : ''}`,
+            };
+          })}
+          currentPlayerId={currentPlayerId}
+          isHost={isHost}
+          playAgainLabel="العب مرة أخرى"
+          lobbyLabel="رجوع للغرفة"
+          waitingMessage="بانتظار صاحب الغرفة لبدء مسابقة جديدة أو العودة للغرفة"
+          onPlayAgain={() => void onRestartGame()}
+          onReturnToLobby={onReturnToLobby}
+        />
+      </div>
     );
   }
 
   // =========================================================================
   // ACTIVE QUESTION & ROUND RESULTS VIEW
   // =========================================================================
-  const summary = game.roundSummary;
   const question = game.currentQuestion;
-  const isResults = game.phase === 'round-results' && Boolean(summary);
-  const myEntry = summary?.entries.find((e) => e.playerId === currentPlayerId);
 
   return (
     <motion.div

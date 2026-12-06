@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bot,
-  Crown,
   Dices,
   Flame,
   Home,
@@ -40,6 +39,7 @@ import type {
   Player,
   RoomState,
 } from '../../types/game';
+import { WinnerPodium, type PodiumEntry } from '../WinnerPodium';
 
 interface LudoGameProps {
   room: RoomState;
@@ -249,7 +249,9 @@ export function LudoGame({
     const rollTimer = window.setTimeout(() => setRollingVisual(false), 380);
 
     if (move.pieceIndex < 0 || move.toProgress === move.fromProgress) {
-      if (move.effect === 'triple-six' || move.effect === 'no-moves') {
+      if (move.effect === 'triple-six') {
+        sound.wrong();
+      } else if (move.effect === 'no-moves') {
         sound.click();
       }
       return () => window.clearTimeout(rollTimer);
@@ -303,8 +305,8 @@ export function LudoGame({
                 if (!cancelled) setCaptureFlashCoord(null);
               }, 750);
               timeouts.push(flashT);
-            } else if (move.effect === 'home' || move.effect === 'win') {
-              sound.victory();
+            } else if (move.effect === 'home') {
+              sound.correct();
             }
           }
         }, (idx + 1) * stepMs);
@@ -472,6 +474,32 @@ export function LudoGame({
   const winnerColor = game.winnerId ? game.playerColors[game.winnerId] ?? 'red' : 'red';
   const winnerTheme = LUDO_COLOR_THEMES[winnerColor];
 
+  const podiumEntries: PodiumEntry[] = useMemo(() => {
+    return game.turnOrder.map((pid) => {
+      const p = playersMap[pid];
+      const color = game.playerColors[pid] ?? 'red';
+      const theme = LUDO_COLOR_THEMES[color];
+      const piecesArr = game.pieces[pid] ?? [-1, -1, -1, -1];
+      const homeCount = piecesArr.filter((val) => val === LUDO_HOME_PROGRESS).length;
+      const totalProgress = piecesArr.reduce(
+        (sum, val) => sum + (val > 0 ? val : 0),
+        0,
+      );
+      const captures = game.capturesCount[pid] ?? 0;
+      const isWinner = pid === game.winnerId;
+
+      return {
+        id: pid,
+        name: p?.name ?? 'لاعب',
+        avatarId: p?.avatarId,
+        isBot: p?.isBot,
+        score: (isWinner ? 10000 : 0) + homeCount * 100 + totalProgress,
+        scoreText: isWinner ? '4 / 4 بالبيت' : `${homeCount} / 4 بالبيت`,
+        subtitle: `فريق ${theme.label} · ${captures} أكل`,
+      };
+    });
+  }, [game.turnOrder, game.playerColors, game.pieces, game.capturesCount, game.winnerId, playersMap]);
+
   const displayDiceValue = game.lastDiceValue ?? game.lastMove?.diceValue ?? 6;
 
   return (
@@ -528,6 +556,20 @@ export function LudoGame({
           )}
         </div>
       </header>
+
+      {game.phase === 'finished' && winnerPlayer && (
+        <WinnerPodium
+          title={`بطل الجولة: ${winnerPlayer.name}!`}
+          subtitle={`فريق ${winnerTheme.label} · ${game.rollCounts[winnerPlayer.id] ?? 0} رمية و${game.capturesCount[winnerPlayer.id] ?? 0} أكل`}
+          entries={podiumEntries}
+          currentPlayerId={currentPlayerId}
+          isHost={isHost}
+          playAgainLabel="جولة جديدة"
+          lobbyLabel="العودة للّوبي"
+          onPlayAgain={onRestartGame}
+          onReturnToLobby={onReturnToLobby}
+        />
+      )}
 
       {/* Main Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -826,77 +868,7 @@ export function LudoGame({
 
         {/* Control Panel & Turn Sidebar */}
         <aside className="lg:col-span-5 xl:col-span-4 space-y-4">
-          {game.phase === 'finished' && winnerPlayer ? (
-            /* Victory Card */
-            <motion.section
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="rounded-3xl bg-gradient-to-b from-[#1A2640] to-[#131C30] border border-amber-400/35 p-6 text-center space-y-4 shadow-xl"
-            >
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center">
-                <Crown className="w-8 h-8 text-amber-300" />
-              </div>
-
-              <div className="space-y-1">
-                <p className="text-xs font-bold text-amber-300 uppercase tracking-wider">
-                  بطل الجولة
-                </p>
-                <div className="flex items-center justify-center gap-2">
-                  <span
-                    className={`w-8 h-8 rounded-xl ${getAvatarById(winnerPlayer.avatarId).bgClass} flex items-center justify-center text-base`}
-                  >
-                    {getAvatarById(winnerPlayer.avatarId).emoji}
-                  </span>
-                  <h2 className="font-display font-extrabold text-2xl text-white">
-                    {winnerPlayer.name}
-                  </h2>
-                </div>
-                <p className="text-xs font-semibold" style={{ color: winnerTheme.lightHex }}>
-                  فريق {winnerTheme.label} · +٢٥ نقطة للرصيد
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5 pt-2">
-                <div className="rounded-2xl bg-[#0D1321]/70 border border-white/[0.06] p-3">
-                  <p className="text-[11px] text-slate-400">عدد الرميات</p>
-                  <p className="font-mono font-bold text-lg text-white tabular-nums">
-                    {game.rollCounts[winnerPlayer.id] ?? 0}
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-[#0D1321]/70 border border-white/[0.06] p-3">
-                  <p className="text-[11px] text-slate-400">القطع المأكولة</p>
-                  <p className="font-mono font-bold text-lg text-amber-300 tabular-nums">
-                    {game.capturesCount[winnerPlayer.id] ?? 0}
-                  </p>
-                </div>
-              </div>
-
-              {isHost ? (
-                <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
-                  <button
-                    type="button"
-                    onClick={onRestartGame}
-                    className="flex-1 min-h-[46px] rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>جولة جديدة</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onReturnToLobby}
-                    className="flex-1 min-h-[46px] rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <ArrowRight className="w-4 h-4" />
-                    <span>للغرفة</span>
-                  </button>
-                </div>
-              ) : (
-                <p className="text-xs text-slate-400 pt-1">
-                  بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للغرفة.
-                </p>
-              )}
-            </motion.section>
-          ) : (
+          {game.phase !== 'finished' && (
             /* Active Turn & Dice Control Card */
             <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-4">
               {/* Current Turn Header */}

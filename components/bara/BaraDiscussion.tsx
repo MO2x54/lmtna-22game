@@ -10,6 +10,7 @@ import {
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getBaraCategoryLabel } from '../../data/baraWords';
+import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { sound } from '../../lib/sound';
 import type { BaraGameState, Player } from '../../types/game';
 
@@ -47,6 +48,8 @@ export function BaraDiscussion({
 
   const isOutsider = currentPlayerId === game.outsiderId;
   const categoryLabel = getBaraCategoryLabel(game.categoryId);
+
+  useCountdownSound(remainingSeconds, Boolean(game.discussionEndsAt));
 
   useEffect(() => {
     autoEndedRef.current = false;

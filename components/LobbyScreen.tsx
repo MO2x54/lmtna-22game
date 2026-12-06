@@ -3,9 +3,11 @@ import {
   AlertCircle,
   Bot,
   Check,
+  ChevronDown,
   Clock,
   Copy,
   Crown,
+  Flag,
   Hash,
   Info,
   Layers,
@@ -13,10 +15,11 @@ import {
   Moon,
   Play,
   Plus,
+  ScrollText,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Sun,
-  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -120,6 +123,22 @@ import {
   DEFAULT_BUZZER_SETTINGS,
   DEFAULT_TRIVIA_SETTINGS,
 } from '../data/triviaQuestions';
+import {
+  DEFAULT_FLAGS_SETTINGS,
+  FLAGS_ANSWER_MODES,
+  FLAGS_CATEGORIES,
+  getFlagsAnswerModeLabel,
+  getFlagsCategoryLabel,
+} from '../data/flagsData';
+import {
+  DEFAULT_PROVERBS_SETTINGS,
+  getProverbsAnswerModeLabel,
+  getProverbsCategoryLabel,
+  PROVERBS_ANSWER_MODES,
+  PROVERBS_CATEGORIES,
+} from '../data/proverbsData';
+import { FLAGS_MIN_PLAYERS } from '../lib/flagsEngine';
+import { PROVERBS_MIN_PLAYERS } from '../lib/proverbsEngine';
 import { BUZZER_MIN_PLAYERS } from '../lib/buzzerEngine';
 import { MAZAD_MIN_PLAYERS, MAZAD_PROOF_DURATION_SEC } from '../lib/mazadEngine';
 import { TRIVIA_MIN_PLAYERS } from '../lib/triviaEngine';
@@ -139,13 +158,15 @@ import type {
   BuzzerAnswerDurationOption,
   BuzzerRoundsOption,
   BuzzerSettings,
-  ConnectionMode,
   DominoSettings,
   DominoTargetScoreOption,
   DrawCategoryId,
   DrawDurationOption,
   DrawRoundsOption,
   DrawSettings,
+  FlagsAnswerMode,
+  FlagsCategoryId,
+  FlagsSettings,
   GameId,
   IkhdaahomBluffDurationOption,
   IkhdaahomRoundsOption,
@@ -168,6 +189,9 @@ import type {
   MeenRoundsOption,
   MeenSettings,
   Player,
+  ProverbsAnswerMode,
+  ProverbsCategoryId,
+  ProverbsSettings,
   RoomState,
   SharedQuizCategoryId,
   SnakesLaddersSettings,
@@ -193,12 +217,45 @@ import type {
 import { GameArtwork } from './GameArtwork';
 import { WyrCustomQuestionForm } from './wyr/WyrCustomQuestionForm';
 
+type LobbyCategoryFilter = 'all' | 'party' | 'quiz' | 'board';
+
+const LOBBY_CATEGORY_FILTERS: { id: LobbyCategoryFilter; label: string }[] = [
+  { id: 'all', label: 'الكل' },
+  { id: 'party', label: 'حفلة وكلام' },
+  { id: 'quiz', label: 'ذكاء وتحدي' },
+  { id: 'board', label: 'لوح وورق' },
+];
+
+const GAME_LOBBY_CATEGORY: Record<GameId, Exclude<LobbyCategoryFilter, 'all'>> = {
+  'bara-elsalfa': 'party',
+  'meen-feena': 'party',
+  'draw-guess': 'party',
+  telephone: 'party',
+  'would-you-rather': 'party',
+  ikhdaahom: 'party',
+  'who-am-i': 'party',
+  mafia: 'party',
+  codenames: 'quiz',
+  'letter-challenge': 'quiz',
+  'meen-elaqrab': 'quiz',
+  mazad: 'quiz',
+  trivia: 'quiz',
+  buzzer: 'quiz',
+  flags: 'quiz',
+  proverbs: 'quiz',
+  'snakes-ladders': 'board',
+  'bank-alhaz': 'board',
+  ludo: 'board',
+  domino: 'board',
+  shayeb: 'board',
+  spades: 'board',
+};
+
 interface LobbyScreenProps {
   room: RoomState;
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
-  mode: ConnectionMode;
   error: string | null;
   onSelectGame: (gameId: GameId) => void;
   onOpenGameGuide: (gameId: GameId) => void;
@@ -219,11 +276,12 @@ interface LobbyScreenProps {
   onUpdateMazadSettings: (settings: MazadSettings) => void;
   onUpdateTriviaSettings: (settings: TriviaSettings) => void;
   onUpdateBuzzerSettings: (settings: BuzzerSettings) => void;
+  onUpdateFlagsSettings: (settings: FlagsSettings) => void;
+  onUpdateProverbsSettings: (settings: ProverbsSettings) => void;
   onAddCustomWyrQuestion: (optionA: string, optionB: string) => Promise<boolean>;
   onStartGame: () => void;
   onKickPlayer: (targetPlayerId: string) => void;
   onAddBot: (difficulty: BotDifficulty) => Promise<void> | void;
-  onAddDemoPlayer?: () => void;
 }
 
 async function copyToClipboard(text: string): Promise<boolean> {
@@ -256,7 +314,6 @@ export function LobbyScreen({
   players,
   currentPlayerId,
   isHost,
-  mode,
   error,
   onSelectGame,
   onOpenGameGuide,
@@ -277,17 +334,20 @@ export function LobbyScreen({
   onUpdateMazadSettings,
   onUpdateTriviaSettings,
   onUpdateBuzzerSettings,
+  onUpdateFlagsSettings,
+  onUpdateProverbsSettings,
   onAddCustomWyrQuestion,
   onStartGame,
   onKickPlayer,
   onAddBot,
-  onAddDemoPlayer,
 }: LobbyScreenProps) {
   const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
   const [selectedBotDifficulty, setSelectedBotDifficulty] =
     useState<BotDifficulty>('medium');
   const [isAddingBot, setIsAddingBot] = useState(false);
   const [customLetterCategoryInput, setCustomLetterCategoryInput] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<LobbyCategoryFilter>('all');
+  const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
 
   const selectedGame = getGameById(room.selectedGameId);
   const baraSettings: BaraSettings = room.baraSettings ?? DEFAULT_BARA_SETTINGS;
@@ -318,6 +378,10 @@ export function LobbyScreen({
     room.triviaSettings ?? DEFAULT_TRIVIA_SETTINGS;
   const buzzerSettings: BuzzerSettings =
     room.buzzerSettings ?? DEFAULT_BUZZER_SETTINGS;
+  const flagsSettings: FlagsSettings =
+    room.flagsSettings ?? DEFAULT_FLAGS_SETTINGS;
+  const proverbsSettings: ProverbsSettings =
+    room.proverbsSettings ?? DEFAULT_PROVERBS_SETTINGS;
   const isBaraSelected = room.selectedGameId === 'bara-elsalfa';
   const isMeenSelected = room.selectedGameId === 'meen-feena';
   const isCodenamesSelected = room.selectedGameId === 'codenames';
@@ -338,6 +402,8 @@ export function LobbyScreen({
   const isMazadSelected = room.selectedGameId === 'mazad';
   const isTriviaSelected = room.selectedGameId === 'trivia';
   const isBuzzerSelected = room.selectedGameId === 'buzzer';
+  const isFlagsSelected = room.selectedGameId === 'flags';
+  const isProverbsSelected = room.selectedGameId === 'proverbs';
   const requiredMinPlayers = isBaraSelected
     ? BARA_MIN_PLAYERS
     : isMeenSelected
@@ -378,7 +444,11 @@ export function LobbyScreen({
                                         ? TRIVIA_MIN_PLAYERS
                                         : isBuzzerSelected
                                           ? BUZZER_MIN_PLAYERS
-                                          : 1;
+                                          : isFlagsSelected
+                                            ? FLAGS_MIN_PLAYERS
+                                            : isProverbsSelected
+                                              ? PROVERBS_MIN_PLAYERS
+                                              : 1;
   const needsMorePlayers =
     (isBaraSelected ||
       isMeenSelected ||
@@ -399,7 +469,9 @@ export function LobbyScreen({
       isWhoAmISelected ||
       isMazadSelected ||
       isTriviaSelected ||
-      isBuzzerSelected) &&
+      isBuzzerSelected ||
+      isFlagsSelected ||
+      isProverbsSelected) &&
     players.length < requiredMinPlayers;
 
   const handleCopyCode = async () => {
@@ -410,9 +482,6 @@ export function LobbyScreen({
       window.setTimeout(() => setCopiedType((cur) => (cur === 'code' ? null : cur)), 2000);
     }
   };
-
-  const isPrivateDevPreview =
-    typeof window !== 'undefined' && window.location.hostname.startsWith('ais-dev-');
 
   const handleCopyInviteLink = async () => {
     const url = new URL(window.location.href);
@@ -752,6 +821,56 @@ export function LobbyScreen({
     onUpdateBuzzerSettings({ ...buzzerSettings, speedBonus });
   };
 
+  const handleFlagsCategoryChange = (category: FlagsCategoryId) => {
+    if (!isHost) return;
+    onUpdateFlagsSettings({ ...flagsSettings, category });
+  };
+
+  const handleFlagsAnswerModeChange = (answerMode: FlagsAnswerMode) => {
+    if (!isHost) return;
+    onUpdateFlagsSettings({ ...flagsSettings, answerMode });
+  };
+
+  const handleFlagsRoundsChange = (totalRounds: number) => {
+    if (!isHost) return;
+    onUpdateFlagsSettings({ ...flagsSettings, totalRounds });
+  };
+
+  const handleFlagsDurationChange = (questionDurationSec: number) => {
+    if (!isHost) return;
+    onUpdateFlagsSettings({ ...flagsSettings, questionDurationSec });
+  };
+
+  const handleFlagsSpeedBonusChange = (speedBonus: boolean) => {
+    if (!isHost) return;
+    onUpdateFlagsSettings({ ...flagsSettings, speedBonus });
+  };
+
+  const handleProverbsCategoryChange = (category: ProverbsCategoryId) => {
+    if (!isHost) return;
+    onUpdateProverbsSettings({ ...proverbsSettings, category });
+  };
+
+  const handleProverbsAnswerModeChange = (answerMode: ProverbsAnswerMode) => {
+    if (!isHost) return;
+    onUpdateProverbsSettings({ ...proverbsSettings, answerMode });
+  };
+
+  const handleProverbsRoundsChange = (totalRounds: number) => {
+    if (!isHost) return;
+    onUpdateProverbsSettings({ ...proverbsSettings, totalRounds });
+  };
+
+  const handleProverbsDurationChange = (questionDurationSec: number) => {
+    if (!isHost) return;
+    onUpdateProverbsSettings({ ...proverbsSettings, questionDurationSec });
+  };
+
+  const handleProverbsSpeedBonusChange = (speedBonus: boolean) => {
+    if (!isHost) return;
+    onUpdateProverbsSettings({ ...proverbsSettings, speedBonus });
+  };
+
   const handleWhoAmIDurationChange = (turnDurationSec: WhoAmIDurationOption) => {
     if (!isHost) return;
     onUpdateWhoAmISettings({ ...whoAmISettings, turnDurationSec });
@@ -792,46 +911,43 @@ export function LobbyScreen({
     BOT_DIFFICULTY_OPTIONS.find((opt) => opt.id === selectedBotDifficulty) ??
     BOT_DIFFICULTY_OPTIONS[1];
 
+  const filteredGames =
+    categoryFilter === 'all'
+      ? GAMES
+      : GAMES.filter((g) => GAME_LOBBY_CATEGORY[g.id] === categoryFilter);
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-9 space-y-6 sm:space-y-8"
+      className="max-w-[1400px] mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5"
     >
-      {/* Top Room Code Banner */}
+      {/* Compact Top Room Code & Invite Strip */}
       <section
         aria-label="معلومات الغرفة ومشاركتها"
-        className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-5"
+        className="rounded-3xl bg-[#161F33] border border-white/[0.08] px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
       >
-        <div className="space-y-1.5">
-          <p className="text-sm text-slate-400 font-medium">كود الغرفة</p>
-          <div className="flex items-baseline gap-4 flex-wrap">
-            <span
-              dir="ltr"
-              className="font-mono text-3xl sm:text-4xl font-bold tracking-[0.28em] text-amber-300 tabular-nums select-all"
-            >
-              {room.code}
-            </span>
-            <span className="text-xs sm:text-sm text-slate-400">
-              شارك الكود أو الرابط مع أصحابك للانضمام
-            </span>
-          </div>
-          {isPrivateDevPreview && (
-            <p className="text-xs text-amber-300/85 leading-relaxed">
-              ملاحظة: رابط المعاينة الحالي (<span dir="ltr" className="font-mono">ais-dev</span>)
-              خاص بحسابك فقط — لفتح الرابط على أجهزة أصدقائك، انشر التطبيق أولاً عبر زر Share / Deploy.
-            </p>
-          )}
+        <div className="flex items-center gap-3.5 flex-wrap">
+          <span className="text-xs font-semibold text-slate-400">كود الغرفة</span>
+          <span
+            dir="ltr"
+            className="font-mono text-2xl sm:text-3xl font-bold tracking-[0.26em] text-amber-300 tabular-nums select-all"
+          >
+            {room.code}
+          </span>
+          <span className="hidden md:inline text-xs text-slate-400">
+            شارك الكود أو الرابط مع أصحابك للانضمام
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <motion.button
             type="button"
             whileTap={{ scale: 0.96 }}
             onClick={handleCopyCode}
-            className="min-h-[46px] px-4 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-amber-400/40 text-slate-100 text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="min-h-[40px] px-3.5 rounded-xl bg-[#0E1525] border border-white/10 hover:border-amber-400/40 text-slate-100 text-xs sm:text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             {copiedType === 'code' ? (
               <>
@@ -850,7 +966,7 @@ export function LobbyScreen({
             type="button"
             whileTap={{ scale: 0.96 }}
             onClick={handleCopyInviteLink}
-            className="min-h-[46px] px-4 rounded-2xl bg-amber-400/15 border border-amber-400/35 hover:bg-amber-400/25 text-amber-200 text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="min-h-[40px] px-3.5 rounded-xl bg-amber-400/15 border border-amber-400/35 hover:bg-amber-400/25 text-amber-200 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             {copiedType === 'link' ? (
               <>
@@ -867,158 +983,30 @@ export function LobbyScreen({
         </div>
       </section>
 
-      {/* Main 2-Column Lobby Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        {/* Players + Play With Bot Column */}
-        <div className="lg:col-span-4 space-y-5">
+      {/* Main 2-Column Lobby Workspace: Sticky Right Settings/Launch Panel (order-1) + Left Catalog/Players (order-2) */}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+        {/* Left Main Workspace in RTL (order-2): Compact Players Bar + Compact Filtered Games Grid */}
+        <div className="order-2 md:col-span-6 lg:col-span-7 space-y-5 min-w-0">
+          {/* Compact Players + Quick Bot Adder */}
           <section
-            aria-label="قائمة اللاعبين في الغرفة"
-            className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+            aria-label="اللاعبون في الغرفة"
+            className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-3.5"
           >
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="font-display font-bold text-lg text-white flex items-center gap-2">
-                <Users className="w-5 h-5 text-amber-400" />
-                <span>اللاعبون</span>
-              </h2>
-              <span className="text-sm text-slate-400 font-medium tabular-nums">
-                {players.length} / {MEEN_ELAQRAB_MAX_PLAYERS}
-              </span>
-            </div>
-
-            <ul className="divide-y divide-white/[0.06]">
-              {players.map((player) => {
-                const avatar = getAvatarById(player.avatarId);
-                const playerIsHost = player.id === room.hostId;
-                const isSelf = player.id === currentPlayerId;
-                const isBot = Boolean(player.isBot);
-                const totalScore = room.scores?.[player.id] ?? 0;
-
-                const botLevelColor =
-                  player.botDifficulty === 'hard'
-                    ? 'text-emerald-300'
-                    : player.botDifficulty === 'easy'
-                      ? 'text-sky-300'
-                      : 'text-amber-300';
-
-                return (
-                  <motion.li
-                    key={player.id}
-                    layout
-                    initial={{ opacity: 0, x: 10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.18 }}
-                    className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`relative w-11 h-11 rounded-2xl ${avatar.bgClass} border border-white/10 flex items-center justify-center text-xl shrink-0 select-none`}
-                        aria-hidden="true"
-                      >
-                        {avatar.emoji}
-                        {isBot && (
-                          <span className="absolute -bottom-1 -left-1 w-5 h-5 rounded-lg bg-[#0D1321] border border-amber-400/50 flex items-center justify-center text-amber-300">
-                            <Bot className="w-3 h-3" />
-                          </span>
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-semibold text-white text-base truncate">
-                            {player.name}
-                          </span>
-                          {playerIsHost && (
-                            <Crown
-                              className="w-4 h-4 text-amber-400 shrink-0"
-                              aria-label="صاحب الغرفة"
-                            />
-                          )}
-                          {isBot && (
-                            <Bot
-                              className="w-4 h-4 text-amber-300 shrink-0"
-                              aria-label="لاعب بوت"
-                            />
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5 text-xs text-slate-400 tabular-nums flex-wrap">
-                          {playerIsHost && <span className="text-amber-300/90">صاحب الغرفة</span>}
-                          {playerIsHost && isSelf && <span aria-hidden="true">·</span>}
-                          {isSelf && <span>أنت</span>}
-                          {isBot && (
-                            <span className={`font-semibold ${botLevelColor}`}>
-                              بوت · {getBotDifficultyLabel(player.botDifficulty)}
-                            </span>
-                          )}
-                          {!playerIsHost && !isSelf && !isBot && (
-                            <span>{player.isDemo ? 'لاعب تجريبي' : 'جاهز للعب'}</span>
-                          )}
-                          {totalScore > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="text-amber-300">{totalScore} نقطة</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {isHost && !isSelf && (
-                      <button
-                        type="button"
-                        onClick={() => onKickPlayer(player.id)}
-                        aria-label={`إزالة ${player.name} من الغرفة`}
-                        title={isBot ? 'إزالة البوت من الغرفة' : 'إزالة من الغرفة'}
-                        className="min-h-[40px] min-w-[40px] rounded-xl text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </motion.li>
-                );
-              })}
-            </ul>
-
-            {mode === 'local' && onAddDemoPlayer && (
-              <div className="pt-4 border-t border-white/[0.07] space-y-2">
-                <button
-                  type="button"
-                  onClick={onAddDemoPlayer}
-                  disabled={players.length >= MEEN_ELAQRAB_MAX_PLAYERS}
-                  className="w-full min-h-[42px] px-4 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-white/20 disabled:opacity-50 text-slate-300 text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                  <UserPlus className="w-4 h-4 text-slate-400" />
-                  <span>إضافة لاعب تجريبي محلي</span>
-                </button>
-              </div>
-            )}
-          </section>
-
-          {/* Dedicated "العب مع بوت" Section */}
-          <section
-            aria-label="العب مع بوت"
-            className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4"
-          >
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-amber-400/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
-                <Bot className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h2 className="font-display font-bold text-lg text-white">
-                  العب مع بوت
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Users className="w-5 h-5 text-amber-400 shrink-0" />
+                <h2 className="font-display font-bold text-base sm:text-lg text-white">
+                  اللاعبون
                 </h2>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  بمفردك أو ناقصك عدد؟ أضف بوت يلعب معك واختر مستواه.
-                </p>
+                <span className="text-xs font-bold text-slate-400 tabular-nums">
+                  ({players.length} / {MEEN_ELAQRAB_MAX_PLAYERS})
+                </span>
               </div>
-            </div>
 
-            {isHost ? (
-              <div className="space-y-3.5">
-                <div className="space-y-2">
-                  <span className="text-xs font-semibold text-slate-300 block">
-                    مستوى البوت
-                  </span>
+              {isHost && (
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <div
-                    className="grid grid-cols-3 gap-2"
+                    className="inline-flex items-center rounded-xl bg-[#0E1525] border border-white/[0.08] p-0.5"
                     role="radiogroup"
                     aria-label="اختيار مستوى البوت"
                   >
@@ -1034,10 +1022,10 @@ export function LobbyScreen({
                             sound.click();
                             setSelectedBotDifficulty(option.id);
                           }}
-                          className={`min-h-[44px] px-2.5 rounded-2xl text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                          className={`min-h-[32px] px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                             active
-                              ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
-                              : 'bg-[#0E1525] border border-white/[0.08] text-slate-300 hover:border-white/20'
+                              ? 'bg-amber-400/20 text-amber-200 font-bold'
+                              : 'text-slate-400 hover:text-slate-200'
                           }`}
                         >
                           {option.label}
@@ -1045,126 +1033,321 @@ export function LobbyScreen({
                       );
                     })}
                   </div>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    {selectedDifficultyOption.shortHint}
-                  </p>
+
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    disabled={players.length >= MEEN_ELAQRAB_MAX_PLAYERS || isAddingBot}
+                    onClick={handleAddBotClick}
+                    className="min-h-[36px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
+                    <Bot className="w-3.5 h-3.5" />
+                    <span>أضف بوت ({selectedDifficultyOption.label})</span>
+                  </motion.button>
                 </div>
+              )}
+            </div>
 
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  disabled={players.length >= MEEN_ELAQRAB_MAX_PLAYERS || isAddingBot}
-                  onClick={handleAddBotClick}
-                  className="w-full min-h-[48px] px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-md shadow-amber-500/10 cursor-pointer disabled:cursor-not-allowed"
-                >
-                  <Plus className="w-4 h-4 stroke-[2.75]" />
-                  <span>أضف بوت ({selectedDifficultyOption.label})</span>
-                </motion.button>
-              </div>
-            ) : (
-              <p className="text-xs text-slate-400 leading-relaxed pt-1 border-t border-white/[0.06]">
-                يمكن لصاحب الغرفة إضافة بوتات بالمستوى المناسب لإكمال عدد اللاعبين في أي وقت.
-              </p>
-            )}
-          </section>
-        </div>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+              {players.map((player) => {
+                const avatar = getAvatarById(player.avatarId);
+                const playerIsHost = player.id === room.hostId;
+                const isSelf = player.id === currentPlayerId;
+                const isBot = Boolean(player.isBot);
+                const isTempBot = Boolean(player.isTemporaryBot);
+                const totalScore = room.scores?.[player.id] ?? 0;
 
-        {/* Games Selection + Bara Settings + Start CTA Column */}
-        <section aria-label="اختيار اللعبة وإعداداتها" className="lg:col-span-8 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
-            <h2 className="font-display font-bold text-xl text-white">اختر اللعبة</h2>
-            <p className="text-sm text-slate-400">
-              {isHost
-                ? 'اضغط على أي لعبة لتحديدها للغرفة'
-                : 'صاحب الغرفة يختار اللعبة التي ستبدأون بها'}
-            </p>
-          </div>
+                const botLevelColor =
+                  player.botDifficulty === 'hard'
+                    ? 'text-emerald-300'
+                    : player.botDifficulty === 'easy'
+                      ? 'text-sky-300'
+                      : 'text-amber-300';
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {GAMES.map((game) => {
-              const isSelected = game.id === room.selectedGameId;
-
-              return (
-                <motion.div
-                  key={game.id}
-                  role={isHost ? 'button' : undefined}
-                  tabIndex={isHost ? 0 : undefined}
-                  aria-pressed={isHost ? isSelected : undefined}
-                  whileTap={isHost ? { scale: 0.985 } : undefined}
-                  onClick={() => isHost && onSelectGame(game.id)}
-                  onKeyDown={(e) => {
-                    if (isHost && (e.key === 'Enter' || e.key === ' ')) {
-                      e.preventDefault();
-                      onSelectGame(game.id);
-                    }
-                  }}
-                  className={`text-right rounded-3xl overflow-hidden flex flex-col transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
-                    isSelected
-                      ? 'bg-[#1A2640] border-2 border-amber-400 shadow-lg shadow-amber-500/10'
-                      : 'bg-[#161F33] border border-white/[0.08] hover:border-white/20'
-                  } ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
-                >
-                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#0E1525]">
-                    <GameArtwork
-                      src={game.imageUrl}
-                      alt={`صورة لعبة ${game.title}`}
-                      title={game.title}
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#161F33] via-transparent to-transparent opacity-80" />
-
-                    {isSelected && (
-                      <div className="absolute top-3 left-3 w-9 h-9 rounded-full bg-amber-400 text-[#0D1321] flex items-center justify-center shadow-md">
-                        <Check className="w-5 h-5 stroke-[2.75]" />
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="p-4 sm:p-5 pt-3 flex-1 flex flex-col justify-between gap-3 w-full">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-display font-bold text-lg text-white">
-                          {game.title}
-                        </h3>
-                        {isSelected && (
-                          <span className="text-xs font-bold text-amber-300 whitespace-nowrap shrink-0">
-                            مختارة الآن
+                return (
+                  <motion.li
+                    key={player.id}
+                    layout
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.16 }}
+                    className="rounded-2xl bg-[#0E1525] border border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`relative w-9 h-9 rounded-xl ${avatar.bgClass} border border-white/10 flex items-center justify-center text-lg shrink-0 select-none`}
+                        aria-hidden="true"
+                      >
+                        {avatar.emoji}
+                        {isBot && (
+                          <span className="absolute -bottom-1 -left-1 w-4 h-4 rounded-md bg-[#0D1321] border border-amber-400/50 flex items-center justify-center text-amber-300">
+                            <Bot className="w-2.5 h-2.5" />
                           </span>
                         )}
                       </div>
-                      <p className="text-sm text-slate-300/90 leading-relaxed">
-                        {game.tagline}
-                      </p>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1">
+                          <span className="font-semibold text-white text-sm truncate">
+                            {player.name}
+                          </span>
+                          {playerIsHost && (
+                            <Crown
+                              className="w-3.5 h-3.5 text-amber-400 shrink-0"
+                              aria-label="صاحب الغرفة"
+                            />
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 text-[11px] text-slate-400 tabular-nums truncate">
+                          {playerIsHost && <span className="text-amber-300/90">صاحب الغرفة</span>}
+                          {playerIsHost && isSelf && <span aria-hidden="true">·</span>}
+                          {isSelf && <span>أنت</span>}
+                          {isTempBot ? (
+                            <span className="font-semibold text-amber-300">بوت بديل مؤقت</span>
+                          ) : isBot ? (
+                            <span className={`font-semibold ${botLevelColor}`}>
+                              بوت · {getBotDifficultyLabel(player.botDifficulty)}
+                            </span>
+                          ) : (
+                            !playerIsHost && !isSelf && <span>جاهز للعب</span>
+                          )}
+                          {totalScore > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-amber-300">{totalScore} ن</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/[0.07]">
-                      <div className="flex items-center gap-1.5 text-xs text-slate-400 tabular-nums min-w-0">
-                        <span className="whitespace-nowrap">
-                          {game.minPlayers}–{game.maxPlayers} لاعبين
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="whitespace-nowrap">{game.durationLabel}</span>
-                        <span aria-hidden="true" className="hidden sm:inline">·</span>
-                        <span className="truncate hidden sm:inline">{game.categoryLabel}</span>
-                      </div>
-
+                    {isHost && !isSelf && (
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenGameGuide(game.id);
-                        }}
-                        aria-label={`تعليمات لعبة ${game.title}`}
-                        className="min-h-[32px] px-2.5 rounded-xl bg-[#0E1525] border border-white/10 hover:border-amber-400/50 text-amber-200 hover:text-amber-100 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                        onClick={() => onKickPlayer(player.id)}
+                        aria-label={`إزالة ${player.name} من الغرفة`}
+                        title={isBot ? 'إزالة البوت من الغرفة' : 'إزالة من الغرفة'}
+                        className="min-h-[32px] min-w-[32px] rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                       >
-                        <Info className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        <span>كيف تلعب؟</span>
+                        <X className="w-4 h-4" />
                       </button>
+                    )}
+                  </motion.li>
+                );
+              })}
+            </ul>
+          </section>
+
+          {/* Compact Filterable Games Grid */}
+          <section aria-label="اختر اللعبة" className="space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-baseline gap-2.5">
+                <h2 className="font-display font-bold text-lg sm:text-xl text-white">
+                  اختر اللعبة
+                </h2>
+                <span className="text-xs text-slate-400">
+                  {isHost ? 'اضغط لتحديد اللعبة وضبطها' : 'يختارها صاحب الغرفة'}
+                </span>
+              </div>
+
+              {/* Category Filter Tabs */}
+              <div
+                className="flex items-center gap-1.5 flex-wrap"
+                role="tablist"
+                aria-label="تصفية الألعاب حسب التصنيف"
+              >
+                {LOBBY_CATEGORY_FILTERS.map((tab) => {
+                  const active = categoryFilter === tab.id;
+                  const count =
+                    tab.id === 'all'
+                      ? GAMES.length
+                      : GAMES.filter((g) => GAME_LOBBY_CATEGORY[g.id] === tab.id).length;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        sound.click();
+                        setCategoryFilter(tab.id);
+                      }}
+                      className={`min-h-[34px] px-3 rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                        active
+                          ? 'bg-amber-400 text-[#0D1321]'
+                          : 'bg-[#161F33] border border-white/[0.08] text-slate-300 hover:border-white/20'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span
+                        className={`text-[11px] tabular-nums ${
+                          active ? 'text-[#0D1321]/75' : 'text-slate-400'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3">
+              {filteredGames.map((game) => {
+                const isSelected = game.id === room.selectedGameId;
+
+                return (
+                  <motion.div
+                    key={game.id}
+                    role={isHost ? 'button' : undefined}
+                    tabIndex={isHost ? 0 : undefined}
+                    aria-pressed={isHost ? isSelected : undefined}
+                    whileTap={isHost ? { scale: 0.985 } : undefined}
+                    onClick={() => isHost && onSelectGame(game.id)}
+                    onKeyDown={(e) => {
+                      if (isHost && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        onSelectGame(game.id);
+                      }
+                    }}
+                    className={`text-right rounded-2xl overflow-hidden flex flex-col transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                      isSelected
+                        ? 'bg-[#1A2640] border-2 border-amber-400 shadow-lg shadow-amber-500/10'
+                        : 'bg-[#161F33] border border-white/[0.08] hover:border-white/20'
+                    } ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
+                  >
+                    <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0E1525]">
+                      <GameArtwork
+                        src={game.imageUrl}
+                        alt={`صورة لعبة ${game.title}`}
+                        title={game.title}
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#161F33] via-transparent to-transparent opacity-85" />
+
+                      {isSelected && (
+                        <div className="absolute top-2.5 left-2.5 w-7 h-7 rounded-full bg-amber-400 text-[#0D1321] flex items-center justify-center shadow-md">
+                          <Check className="w-4 h-4 stroke-[2.75]" />
+                        </div>
+                      )}
                     </div>
-                  </div>
-                </motion.div>
-              );
-            })}
+
+                    <div className="p-3.5 pt-2 flex-1 flex flex-col justify-between gap-2 w-full">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="font-display font-bold text-base text-white truncate">
+                            {game.title}
+                          </h3>
+                          {isSelected && (
+                            <span className="text-[11px] font-bold text-amber-300 whitespace-nowrap shrink-0">
+                              مختارة
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-300/85 leading-relaxed line-clamp-1">
+                          {game.tagline}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 tabular-nums min-w-0">
+                          <span className="whitespace-nowrap">
+                            {game.minPlayers}–{game.maxPlayers} لاعبين
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{game.durationLabel}</span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenGameGuide(game.id);
+                          }}
+                          aria-label={`تعليمات لعبة ${game.title}`}
+                          className="min-h-[28px] px-2 rounded-lg bg-[#0E1525] border border-white/10 hover:border-amber-400/50 text-amber-200 hover:text-amber-100 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                        >
+                          <Info className="w-3 h-3 text-amber-400 shrink-0" />
+                          <span>الشرح</span>
+                        </button>
+                      </div>
+                    </div>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+
+        {/* Sticky Right-Side Panel in RTL (order-1): Selected Game Settings + Always-Visible Launch CTA */}
+        <aside
+          aria-label="إعدادات اللعبة المختارة وبدء اللعب"
+          className="order-1 md:col-span-6 lg:col-span-5 md:sticky md:top-20 rounded-3xl bg-[#161F33] border border-white/[0.08] overflow-hidden flex flex-col md:max-h-[calc(100dvh-6rem)] shadow-xl shadow-black/25"
+        >
+          {/* Pinned Header */}
+          <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0 bg-[#182339]">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-12 h-12 rounded-2xl overflow-hidden bg-[#0E1525] border border-white/10 shrink-0">
+                <GameArtwork
+                  src={selectedGame.imageUrl}
+                  alt={selectedGame.title}
+                  title={selectedGame.title}
+                />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[11px] font-semibold text-amber-300/90 block">
+                  اللعبة المختارة
+                </span>
+                <h2 className="font-display font-extrabold text-lg text-white truncate">
+                  {selectedGame.title}
+                </h2>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onOpenGameGuide(selectedGame.id)}
+                title="كيف تلعب؟"
+                aria-label={`تعليمات لعبة ${selectedGame.title}`}
+                className="min-h-[38px] px-3 rounded-xl bg-[#0E1525] border border-white/10 hover:border-amber-400/50 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+              >
+                <Info className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>كيف تلعب؟</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMobileSettingsOpen((prev) => !prev)}
+                aria-expanded={mobileSettingsOpen}
+                className="md:hidden min-h-[38px] px-3 rounded-xl bg-[#0E1525] border border-white/10 text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
+                <span>الإعدادات</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${
+                    mobileSettingsOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+            </div>
           </div>
+
+          {/* Scrollable Settings Body (Always open on md+, collapsible on mobile for low vertical clutter) */}
+          <div
+            className={`${
+              mobileSettingsOpen ? 'block' : 'hidden md:block'
+            } flex-1 overflow-y-auto px-4 py-4 sm:px-5 sm:py-5 space-y-5`}
+          >
+            {isCodenamesSelected && (
+              <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-4 space-y-2">
+                <p className="font-display font-bold text-sm text-white">
+                  توزيع الفرق (٤ إلى ١٠ لاعبين)
+                </p>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  عند الضغط على «ابدأ اللعبة» ستنتقلون لشاشة اختيار الفريقين (الأحمر والأزرق) وتعيين قائد الشفرات لكل فريق قبل كشف اللوحة.
+                </p>
+              </div>
+            )}
 
           {/* Bara El Salfa Pre-Game Settings Panel */}
           <AnimatePresence initial={false}>
@@ -1175,7 +1358,7 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-lg text-white">
@@ -1197,7 +1380,7 @@ export function LobbyScreen({
 
                   {isHost ? (
                     <div
-                      className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+                      className="flex flex-wrap gap-2"
                       role="radiogroup"
                       aria-label="اختيار قسم الكلمات"
                     >
@@ -1210,14 +1393,14 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleCategoryChange(cat.id)}
-                            className={`min-h-[46px] px-3.5 py-2.5 rounded-2xl text-right transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
-                                ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
-                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
                             }`}
                           >
-                            <span className="text-sm whitespace-nowrap">{cat.label}</span>
-                            {active && <Check className="w-4 h-4 text-amber-300 shrink-0" />}
+                            <span className="text-[13px] font-semibold leading-snug">{cat.label}</span>
+                            {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                           </button>
                         );
                       })}
@@ -1281,10 +1464,10 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
                     إعدادات لعبة مين فينا؟
                   </h3>
                   {!isHost && (
@@ -1303,7 +1486,7 @@ export function LobbyScreen({
 
                   {isHost ? (
                     <div
-                      className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+                      className="flex flex-wrap gap-2"
                       role="radiogroup"
                       aria-label="اختيار نوع الأسئلة"
                     >
@@ -1316,14 +1499,14 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleMeenCategoryChange(cat.id)}
-                            className={`min-h-[46px] px-3.5 py-2.5 rounded-2xl text-right transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
-                                ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
-                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
                             }`}
                           >
-                            <span className="text-sm whitespace-nowrap">{cat.label}</span>
-                            {active && <Check className="w-4 h-4 text-amber-300 shrink-0" />}
+                            <span className="text-[13px] font-semibold leading-snug">{cat.label}</span>
+                            {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                           </button>
                         );
                       })}
@@ -1387,10 +1570,10 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
                     إعدادات لعبة رسم وتخمين
                   </h3>
                   {!isHost && (
@@ -1409,7 +1592,7 @@ export function LobbyScreen({
 
                   {isHost ? (
                     <div
-                      className="grid grid-cols-2 sm:grid-cols-3 gap-2.5"
+                      className="flex flex-wrap gap-2"
                       role="radiogroup"
                       aria-label="اختيار قسم كلمات الرسم"
                     >
@@ -1422,14 +1605,14 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleDrawCategoryChange(cat.id)}
-                            className={`min-h-[46px] px-3.5 py-2.5 rounded-2xl text-right transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
-                                ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
-                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
                             }`}
                           >
-                            <span className="text-sm whitespace-nowrap">{cat.label}</span>
-                            {active && <Check className="w-4 h-4 text-amber-300 shrink-0" />}
+                            <span className="text-[13px] font-semibold leading-snug">{cat.label}</span>
+                            {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                           </button>
                         );
                       })}
@@ -1543,7 +1726,7 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-lg text-white">
@@ -1689,10 +1872,10 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
                     إعدادات لعبة لو خُيّرت
                   </h3>
                   {!isHost && (
@@ -1711,7 +1894,7 @@ export function LobbyScreen({
 
                   {isHost ? (
                     <div
-                      className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+                      className="flex flex-wrap gap-2"
                       role="radiogroup"
                       aria-label="اختيار طابع أسئلة لو خيرت"
                     >
@@ -1724,14 +1907,14 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleWyrCategoryChange(cat.id)}
-                            className={`min-h-[46px] px-3.5 py-2.5 rounded-2xl text-right transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
-                                ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
-                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
                             }`}
                           >
-                            <span className="text-sm whitespace-nowrap">{cat.label}</span>
-                            {active && <Check className="w-4 h-4 text-amber-300 shrink-0" />}
+                            <span className="text-[13px] font-semibold leading-snug">{cat.label}</span>
+                            {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                           </button>
                         );
                       })}
@@ -1784,10 +1967,10 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
                     إعدادات لعبة أتوبيس كومبليت
                   </h3>
                   {!isHost && (
@@ -1848,7 +2031,7 @@ export function LobbyScreen({
                       </div>
 
                       {/* Toggleable Built-in Categories */}
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      <div className="flex flex-wrap gap-2">
                         {BUILTIN_LETTER_CATEGORIES.map((cat) => {
                           const active = letterSettings.categories.some(
                             (c) => c.id === cat.id,
@@ -1859,14 +2042,14 @@ export function LobbyScreen({
                               type="button"
                               aria-pressed={active}
                               onClick={() => handleToggleLetterBuiltinCategory(cat)}
-                              className={`min-h-[42px] px-3 rounded-2xl text-right text-sm font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                              className={`min-h-[40px] px-3.5 py-2 rounded-xl text-right text-[13px] font-semibold transition-colors inline-flex items-center gap-2 cursor-pointer ${
                                 active
-                                  ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
-                                  : 'bg-[#0E1525] border border-white/[0.08] text-slate-300 hover:border-white/20'
+                                  ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                  : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
                               }`}
                             >
-                              <span className="truncate">{cat.label}</span>
-                              {active && <Check className="w-4 h-4 text-amber-300 shrink-0" />}
+                              <span className="leading-snug">{cat.label}</span>
+                              {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                             </button>
                           );
                         })}
@@ -1946,10 +2129,10 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
                     إعدادات لعبة السلم والثعبان
                   </h3>
                   {!isHost && (
@@ -2009,7 +2192,7 @@ export function LobbyScreen({
 
                   {isHost ? (
                     <div
-                      className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                      className="grid grid-cols-1 gap-2.5"
                       role="radiogroup"
                       aria-label="اختيار قاعدة الفوز في السلم والثعبان"
                     >
@@ -2066,10 +2249,10 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
                     إعدادات لعبة بنك الحظ
                   </h3>
                   {!isHost && (
@@ -2128,7 +2311,7 @@ export function LobbyScreen({
 
                   {isHost ? (
                     <div
-                      className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+                      className="grid grid-cols-1 sm:grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="اختيار عدد أدوار بنك الحظ"
                     >
@@ -2368,10 +2551,10 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
                     إعدادات لعبة اخدعهم
                   </h3>
                   {!isHost && (
@@ -2389,7 +2572,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+                      className="flex flex-wrap gap-2"
                       role="radiogroup"
                       aria-label="فئة أسئلة اخدعهم"
                     >
@@ -2401,14 +2584,15 @@ export function LobbyScreen({
                             type="button"
                             role="radio"
                             aria-checked={active}
+                            title={cat.shortDesc}
                             onClick={() => handleIkhdaahomCategoryChange(cat.id)}
-                            className={`min-h-[44px] px-3 py-2 rounded-2xl text-xs sm:text-sm font-semibold transition-colors flex items-center justify-between gap-1.5 text-right cursor-pointer ${
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
-                                ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
-                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
                             }`}
                           >
-                            <span className="truncate">{cat.label}</span>
+                            <span className="leading-snug">{cat.label}</span>
                             {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                           </button>
                         );
@@ -2458,10 +2642,10 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
                     إعدادات لعبة مافيا (٥ إلى ١٤ لاعباً)
                   </h3>
                   {!isHost && (
@@ -2620,10 +2804,10 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
                     إعدادات لعبة مين الأقرب (٢ إلى ١٦ لاعباً)
                   </h3>
                   {!isHost && (
@@ -2641,7 +2825,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+                      className="flex flex-wrap gap-2"
                       role="radiogroup"
                       aria-label="فئة أسئلة مين الأقرب"
                     >
@@ -2653,14 +2837,15 @@ export function LobbyScreen({
                             type="button"
                             role="radio"
                             aria-checked={active}
+                            title={cat.shortDesc}
                             onClick={() => handleMeenElaqrabCategoryChange(cat.id)}
-                            className={`min-h-[44px] px-3 py-2 rounded-2xl text-xs sm:text-sm font-semibold transition-colors flex items-center justify-between gap-1.5 text-right cursor-pointer ${
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
-                                ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
-                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
                             }`}
                           >
-                            <span className="truncate">{cat.label}</span>
+                            <span className="leading-snug">{cat.label}</span>
                             {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                           </button>
                         );
@@ -2706,10 +2891,10 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
                     إعدادات لعبة من أنا؟ (٢ إلى ١٦ لاعباً)
                   </h3>
                   {!isHost && (
@@ -2727,7 +2912,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+                      className="flex flex-wrap gap-2"
                       role="radiogroup"
                       aria-label="تصنيف شخصيات من أنا؟"
                     >
@@ -2740,13 +2925,13 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleWhoAmICategoryChange(cat.id)}
-                            className={`min-h-[44px] px-3 py-2 rounded-2xl text-xs sm:text-sm font-semibold transition-colors flex items-center justify-between gap-1.5 text-right cursor-pointer ${
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
-                                ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
-                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
                             }`}
                           >
-                            <span className="truncate">{cat.label}</span>
+                            <span className="leading-snug">{cat.label}</span>
                             {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                           </button>
                         );
@@ -2792,10 +2977,10 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
                     إعدادات لعبة مزاد (٢ إلى ١٦ لاعباً)
                   </h3>
                   {!isHost && (
@@ -2813,7 +2998,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+                      className="flex flex-wrap gap-2"
                       role="radiogroup"
                       aria-label="فئة تحديات مزاد"
                     >
@@ -2825,14 +3010,15 @@ export function LobbyScreen({
                             type="button"
                             role="radio"
                             aria-checked={active}
+                            title={cat.shortDesc}
                             onClick={() => handleMazadCategoryChange(cat.id)}
-                            className={`min-h-[44px] px-3 py-2 rounded-2xl text-xs sm:text-sm font-semibold transition-colors flex items-center justify-between gap-1.5 text-right cursor-pointer ${
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
-                                ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
-                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
                             }`}
                           >
-                            <span className="truncate">{cat.label}</span>
+                            <span className="leading-snug">{cat.label}</span>
                             {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                           </button>
                         );
@@ -2882,10 +3068,10 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
                     إعدادات معلومات عامة (٢ إلى ١٦ لاعباً)
                   </h3>
                   {!isHost && (
@@ -2903,7 +3089,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+                      className="flex flex-wrap gap-2"
                       role="radiogroup"
                       aria-label="فئة أسئلة معلومات عامة"
                     >
@@ -2915,14 +3101,15 @@ export function LobbyScreen({
                             type="button"
                             role="radio"
                             aria-checked={active}
+                            title={cat.shortDesc}
                             onClick={() => handleTriviaCategoryChange(cat.id)}
-                            className={`min-h-[44px] px-3 py-2 rounded-2xl text-xs sm:text-sm font-semibold transition-colors flex items-center justify-between gap-1.5 text-right cursor-pointer ${
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
-                                ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
-                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
                             }`}
                           >
-                            <span className="truncate">{cat.label}</span>
+                            <span className="leading-snug">{cat.label}</span>
                             {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                           </button>
                         );
@@ -2968,10 +3155,10 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
                     إعدادات لعبة الجرس (٢ إلى ١٦ لاعباً)
                   </h3>
                   {!isHost && (
@@ -2989,7 +3176,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+                      className="flex flex-wrap gap-2"
                       role="radiogroup"
                       aria-label="فئة أسئلة لعبة الجرس"
                     >
@@ -3001,14 +3188,15 @@ export function LobbyScreen({
                             type="button"
                             role="radio"
                             aria-checked={active}
+                            title={cat.shortDesc}
                             onClick={() => handleBuzzerCategoryChange(cat.id)}
-                            className={`min-h-[44px] px-3 py-2 rounded-2xl text-xs sm:text-sm font-semibold transition-colors flex items-center justify-between gap-1.5 text-right cursor-pointer ${
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
-                                ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
-                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
                             }`}
                           >
-                            <span className="truncate">{cat.label}</span>
+                            <span className="leading-snug">{cat.label}</span>
                             {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                           </button>
                         );
@@ -3047,201 +3235,415 @@ export function LobbyScreen({
                 </p>
               </motion.div>
             )}
-          </AnimatePresence>
 
-          {/* Inline Error or Min Players Helper */}
-          {(error || (isHost && needsMorePlayers)) && (
-            <div
-              role="alert"
-              className="rounded-2xl bg-amber-400/10 border border-amber-400/30 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-amber-100"
-            >
-              <div className="flex items-start gap-2.5">
-                <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-                <span>
-                  {error ??
-                    `تحتاج لعبة ${selectedGame.title} إلى ${requiredMinPlayers} لاعبين على الأقل (يوجد حالياً ${players.length}).`}
-                </span>
-              </div>
-
-              {isHost && needsMorePlayers && (
-                <button
-                  type="button"
-                  disabled={isAddingBot}
-                  onClick={handleFillBotsForGame}
-                  className="min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-[#0D1321] font-display font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                >
-                  <Bot className="w-3.5 h-3.5" />
-                  <span>أضف بوتات للبدء فوراً</span>
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Host Start CTA or Guest Waiting Notice */}
-          <div className="pt-1">
-            {isHost ? (
-              <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-0.5">
-                  <p className="text-xs text-slate-400">اللعبة الجاهزة للانطلاق</p>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <p className="font-display font-bold text-lg text-white">
-                      {selectedGame.title}
-                    </p>
-                    {isBaraSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · {getBaraCategoryLabel(baraSettings.category)} ·{' '}
-                        {baraSettings.discussionMinutes} دقائق
-                      </span>
-                    )}
-                    {isMeenSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · {getMeenCategoryLabel(meenSettings.category)} ·{' '}
-                        {meenSettings.totalRounds} جولات
-                      </span>
-                    )}
-                    {isDrawSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · {getDrawCategoryLabel(drawSettings.category)} ·{' '}
-                        {drawSettings.roundsPerPlayer} جولات · {drawSettings.drawDurationSec} ث
-                      </span>
-                    )}
-                    {isTelephoneSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · {telephoneSettings.totalRounds === 1 ? 'جولة واحدة' : 'جولتان'} · كتابة{' '}
-                        {telephoneSettings.writeDurationSec} ث · رسم{' '}
-                        {telephoneSettings.drawDurationSec} ث
-                      </span>
-                    )}
-                    {isWyrSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · {getWyrCategoryLabel(wyrSettings.category)} · {wyrSettings.totalRounds}{' '}
-                        سؤال · {wyrSettings.votingDurationSec} ث
-                        {wyrSettings.speedBonus !== false ? ' · مكافأة سرعة' : ''}
-                      </span>
-                    )}
-                    {isLetterSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · {letterSettings.totalRounds} جولة · {letterSettings.durationSec} ث ·{' '}
-                        {letterSettings.categories.length} فئات
-                        {letterSettings.speedBonus !== false ? ' · مكافأة سرعة' : ''}
-                      </span>
-                    )}
-                    {isSnakesSelected && (
-                      <span className="text-xs text-slate-400">
-                        · {snakesSettings.speed === 'fast' ? 'سرعة سريعة' : 'سرعة عادية'} ·{' '}
-                        {snakesSettings.exactFinish ? 'رقم مطابق لـ ١٠٠' : 'وصول مرن لـ ١٠٠'}
-                      </span>
-                    )}
-                    {isBankSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · رصيد {bankSettings.startingCash} ·{' '}
-                        {bankSettings.maxTurns === 0
-                          ? 'مفتوح'
-                          : `${bankSettings.maxTurns} دور`}
-                      </span>
-                    )}
-                    {isDominoSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · هدف {dominoSettings.targetScore} نقطة ·{' '}
-                        {players.length >= 4 && dominoSettings.partnerMode
-                          ? 'شراكة (٢ ضد ٢)'
-                          : 'لعب فردي'}
-                      </span>
-                    )}
-                    {isShayebSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · ٤٩ ورقة · {Math.min(players.length, 6)} لاعبين
-                      </span>
-                    )}
-                    {isSpadesSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · هدف {spadesSettings.targetScore} نقطة · ٢ ضد ٢ (٥٢ ورقة)
-                      </span>
-                    )}
-                    {isIkhdaahomSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · {getSharedQuizCategoryLabel(ikhdaahomSettings.category)} ·{' '}
-                        {ikhdaahomSettings.totalRounds} سؤال · تأليف{' '}
-                        {ikhdaahomSettings.bluffDurationSec} ث · تصويت{' '}
-                        {ikhdaahomSettings.voteDurationSec} ث
-                        {ikhdaahomSettings.speedBonus !== false ? ' · مكافأة سرعة' : ''}
-                      </span>
-                    )}
-                    {isMafiaSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · ليل {mafiaSettings.nightDurationSec} ث · نهار{' '}
-                        {mafiaSettings.dayDurationSec} ث ·{' '}
-                        {mafiaSettings.doctorCanSelfHeal
-                          ? 'الطبيب يحمي نفسه'
-                          : 'حماية الآخرين فقط'}
-                      </span>
-                    )}
-                    {isMeenElaqrabSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · {getSharedQuizCategoryLabel(meenElaqrabSettings.category)} ·{' '}
-                        {meenElaqrabSettings.totalRounds} سؤال ·{' '}
-                        {meenElaqrabSettings.guessDurationSec} ث
-                        {meenElaqrabSettings.speedBonus !== false ? ' · مكافأة سرعة' : ''}
-                      </span>
-                    )}
-                    {isWhoAmISelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · {getWhoAmICategoryLabel(whoAmISettings.category)} ·{' '}
-                        {whoAmISettings.roundsPerPlayer} جولة ·{' '}
-                        {whoAmISettings.turnDurationSec} ث للدور
-                        {whoAmISettings.speedBonus !== false ? ' · مكافأة سرعة' : ''}
-                      </span>
-                    )}
-                    {isMazadSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · {getSharedQuizCategoryLabel(mazadSettings.category)} ·{' '}
-                        {mazadSettings.totalRounds} جولة ·{' '}
-                        {mazadSettings.proofDurationSec ?? MAZAD_PROOF_DURATION_SEC} ث للإثبات
-                        {mazadSettings.speedBonus !== false ? ' · مكافأة سرعة' : ''}
-                      </span>
-                    )}
-                    {isTriviaSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · {getSharedQuizCategoryLabel(triviaSettings.category)} ·{' '}
-                        {triviaSettings.totalRounds} سؤال ·{' '}
-                        {triviaSettings.questionDurationSec} ث للسؤال
-                        {triviaSettings.speedBonus !== false ? ' · مكافأة سرعة' : ''}
-                      </span>
-                    )}
-                    {isBuzzerSelected && (
-                      <span className="text-xs text-slate-400 tabular-nums">
-                        · {getSharedQuizCategoryLabel(buzzerSettings.category)} ·{' '}
-                        {buzzerSettings.totalRounds} سؤال · مهلة{' '}
-                        {buzzerSettings.answerDurationSec} ث
-                        {buzzerSettings.speedBonus !== false ? ' · مكافأة سرعة' : ''}
-                      </span>
-                    )}
-                  </div>
+            {isFlagsSelected && (
+              <motion.div
+                key="flags-settings"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                className="space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
+                    <Flag className="w-5 h-5 text-amber-400" />
+                    <span>إعدادات لعبة أعلام (٢ إلى ١٦ لاعباً)</span>
+                  </h3>
+                  {!isHost && (
+                    <span className="text-xs text-slate-400">
+                      يحددها صاحب الغرفة قبل البدء
+                    </span>
+                  )}
                 </div>
 
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  disabled={needsMorePlayers}
-                  onClick={onStartGame}
-                  className="min-h-[54px] px-8 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                >
-                  <Play className="w-5 h-5 fill-current" />
-                  <span>ابدأ اللعبة</span>
-                </motion.button>
+                {/* Flags Scope Selector */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <span>نطاق الأعلام</span>
+                  </div>
+                  {isHost ? (
+                    <div
+                      className="flex flex-wrap gap-2"
+                      role="radiogroup"
+                      aria-label="نطاق أعلام الدول"
+                    >
+                      {FLAGS_CATEGORIES.map((cat) => {
+                        const active = flagsSettings.category === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => handleFlagsCategoryChange(cat.id)}
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                              active
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            <span className="leading-snug">{cat.label}</span>
+                            {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-amber-300 font-semibold">
+                      {getFlagsCategoryLabel(flagsSettings.category)}
+                    </p>
+                  )}
+                </div>
+
+                {/* Flags Answer Mode Selector */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+                    <Layers className="w-4 h-4 text-amber-400" />
+                    <span>طريقة الإجابة</span>
+                  </div>
+                  {isHost ? (
+                    <div
+                      className="flex flex-wrap gap-2"
+                      role="radiogroup"
+                      aria-label="طريقة الإجابة في لعبة أعلام"
+                    >
+                      {FLAGS_ANSWER_MODES.map((modeOpt) => {
+                        const active = flagsSettings.answerMode === modeOpt.id;
+                        return (
+                          <button
+                            key={modeOpt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => handleFlagsAnswerModeChange(modeOpt.id)}
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                              active
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            <span className="leading-snug">{modeOpt.label}</span>
+                            {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-amber-300 font-semibold">
+                      {getFlagsAnswerModeLabel(flagsSettings.answerMode)}
+                    </p>
+                  )}
+                </div>
+
+                <QuizRoundSettingsPanel
+                  idPrefix="flags"
+                  isHost={isHost}
+                  rounds={flagsSettings.totalRounds}
+                  minRounds={5}
+                  maxRounds={50}
+                  roundsStep={1}
+                  roundsLabel="عدد الأعلام"
+                  roundsUnit="علم"
+                  roundsShortUnit="علم"
+                  onRoundsChange={handleFlagsRoundsChange}
+                  durationSec={flagsSettings.questionDurationSec}
+                  minDurationSec={10}
+                  maxDurationSec={60}
+                  durationStep={5}
+                  durationLabel="وقت كل علم"
+                  onDurationChange={handleFlagsDurationChange}
+                  speedBonus={flagsSettings.speedBonus !== false}
+                  onSpeedBonusChange={handleFlagsSpeedBonusChange}
+                />
+
+                <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
+                  يظهر العلم بوضوح للجميع؛ خمن اسم الدولة بالاختيار السريع أو الكتابة مع نقاط السرعة والسلسلة ومعلومة جغرافية بعد كل جولة!
+                </p>
+              </motion.div>
+            )}
+
+            {isProverbsSelected && (
+              <motion.div
+                key="proverbs-settings"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                className="space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
+                    <ScrollText className="w-5 h-5 text-amber-400" />
+                    <span>إعدادات أكمل المثل (٢ إلى ١٦ لاعباً)</span>
+                  </h3>
+                  {!isHost && (
+                    <span className="text-xs text-slate-400">
+                      يحددها صاحب الغرفة قبل البدء
+                    </span>
+                  )}
+                </div>
+
+                {/* Proverbs Category Selector */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <span>فئة الأمثال والحكم</span>
+                  </div>
+                  {isHost ? (
+                    <div
+                      className="flex flex-wrap gap-2"
+                      role="radiogroup"
+                      aria-label="فئة لعبة أكمل المثل"
+                    >
+                      {PROVERBS_CATEGORIES.map((cat) => {
+                        const active = proverbsSettings.category === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => handleProverbsCategoryChange(cat.id)}
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                              active
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            <span className="leading-snug">{cat.label}</span>
+                            {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-amber-300 font-semibold">
+                      {getProverbsCategoryLabel(proverbsSettings.category)}
+                    </p>
+                  )}
+                </div>
+
+                {/* Proverbs Answer Mode Selector */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+                    <Layers className="w-4 h-4 text-amber-400" />
+                    <span>نمط الإجابة</span>
+                  </div>
+                  {isHost ? (
+                    <div
+                      className="flex flex-wrap gap-2"
+                      role="radiogroup"
+                      aria-label="نمط الإجابة في لعبة أكمل المثل"
+                    >
+                      {PROVERBS_ANSWER_MODES.map((modeOpt) => {
+                        const active = proverbsSettings.answerMode === modeOpt.id;
+                        return (
+                          <button
+                            key={modeOpt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => handleProverbsAnswerModeChange(modeOpt.id)}
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                              active
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            <span className="leading-snug">{modeOpt.label}</span>
+                            {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-amber-300 font-semibold">
+                      {getProverbsAnswerModeLabel(proverbsSettings.answerMode)}
+                    </p>
+                  )}
+                </div>
+
+                <QuizRoundSettingsPanel
+                  idPrefix="proverbs"
+                  isHost={isHost}
+                  rounds={proverbsSettings.totalRounds}
+                  minRounds={5}
+                  maxRounds={50}
+                  roundsStep={1}
+                  roundsLabel="عدد الأمثال"
+                  roundsUnit="مثل"
+                  roundsShortUnit="مثل"
+                  onRoundsChange={handleProverbsRoundsChange}
+                  durationSec={proverbsSettings.questionDurationSec}
+                  minDurationSec={10}
+                  maxDurationSec={60}
+                  durationStep={5}
+                  durationLabel="وقت كل مثل"
+                  onDurationChange={handleProverbsDurationChange}
+                  speedBonus={proverbsSettings.speedBonus !== false}
+                  onSpeedBonusChange={handleProverbsSpeedBonusChange}
+                />
+
+                <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
+                  يظهر بداية المثل ويُطلب إكمال الجزء الناقص بالاختيار الذكي أو الكتابة السريعة مع كشف المثل الكامل ومعناه بعد كل جولة!
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          </div>
+
+          {/* Pinned Bottom Footer in Sticky Sidebar: Alerts + Summary + Launch CTA */}
+          <div className="p-4 sm:p-5 border-t border-white/[0.08] bg-[#121A2B] space-y-3 shrink-0">
+            {(error || (isHost && needsMorePlayers)) && (
+              <div
+                role="alert"
+                className="rounded-2xl bg-amber-400/10 border border-amber-400/30 p-3 space-y-2.5 text-xs text-amber-100"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">
+                    {error ??
+                      `تحتاج لعبة ${selectedGame.title} إلى ${requiredMinPlayers} لاعبين على الأقل (يوجد حالياً ${players.length}).`}
+                  </span>
+                </div>
+
+                {isHost && needsMorePlayers && (
+                  <button
+                    type="button"
+                    disabled={isAddingBot}
+                    onClick={handleFillBotsForGame}
+                    className="w-full min-h-[38px] px-3 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 disabled:opacity-50 text-amber-200 font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Bot className="w-3.5 h-3.5" />
+                    <span>أضف بوتات للبدء فوراً</span>
+                  </button>
+                )}
               </div>
+            )}
+
+            <div className="text-xs text-slate-400 tabular-nums leading-relaxed">
+              {isBaraSelected && (
+                <span>
+                  {getBaraCategoryLabel(baraSettings.category)} · {baraSettings.discussionMinutes} دقائق
+                </span>
+              )}
+              {isMeenSelected && (
+                <span>
+                  {getMeenCategoryLabel(meenSettings.category)} · {meenSettings.totalRounds} جولات
+                </span>
+              )}
+              {isDrawSelected && (
+                <span>
+                  {getDrawCategoryLabel(drawSettings.category)} · {drawSettings.roundsPerPlayer} جولات · {drawSettings.drawDurationSec} ث
+                </span>
+              )}
+              {isTelephoneSelected && (
+                <span>
+                  {telephoneSettings.totalRounds === 1 ? 'جولة واحدة' : 'جولتان'} · كتابة {telephoneSettings.writeDurationSec} ث · رسم {telephoneSettings.drawDurationSec} ث
+                </span>
+              )}
+              {isWyrSelected && (
+                <span>
+                  {getWyrCategoryLabel(wyrSettings.category)} · {wyrSettings.totalRounds} سؤال · {wyrSettings.votingDurationSec} ث
+                  {wyrSettings.speedBonus !== false ? ' · مكافأة سرعة' : ''}
+                </span>
+              )}
+              {isLetterSelected && (
+                <span>
+                  {letterSettings.totalRounds} جولة · {letterSettings.durationSec} ث · {letterSettings.categories.length} فئات
+                  {letterSettings.speedBonus !== false ? ' · مكافأة سرعة' : ''}
+                </span>
+              )}
+              {isSnakesSelected && (
+                <span>
+                  {snakesSettings.speed === 'fast' ? 'سرعة سريعة' : 'سرعة عادية'} ·{' '}
+                  {snakesSettings.exactFinish ? 'رقم مطابق لـ ١٠٠' : 'وصول مرن لـ ١٠٠'}
+                </span>
+              )}
+              {isBankSelected && (
+                <span>
+                  رصيد {bankSettings.startingCash} ·{' '}
+                  {bankSettings.maxTurns === 0 ? 'مفتوح' : `${bankSettings.maxTurns} دور`}
+                </span>
+              )}
+              {isDominoSelected && (
+                <span>
+                  هدف {dominoSettings.targetScore} نقطة ·{' '}
+                  {players.length >= 4 && dominoSettings.partnerMode ? 'شراكة (٢ ضد ٢)' : 'لعب فردي'}
+                </span>
+              )}
+              {isShayebSelected && <span>٤٩ ورقة · {Math.min(players.length, 6)} لاعبين</span>}
+              {isSpadesSelected && (
+                <span>هدف {spadesSettings.targetScore} نقطة · ٢ ضد ٢ (٥٢ ورقة)</span>
+              )}
+              {isIkhdaahomSelected && (
+                <span>
+                  {getSharedQuizCategoryLabel(ikhdaahomSettings.category)} · {ikhdaahomSettings.totalRounds} سؤال · تأليف {ikhdaahomSettings.bluffDurationSec} ث · تصويت {ikhdaahomSettings.voteDurationSec} ث
+                </span>
+              )}
+              {isMafiaSelected && (
+                <span>
+                  ليل {mafiaSettings.nightDurationSec} ث · نهار {mafiaSettings.dayDurationSec} ث ·{' '}
+                  {mafiaSettings.doctorCanSelfHeal ? 'الطبيب يحمي نفسه' : 'حماية الآخرين فقط'}
+                </span>
+              )}
+              {isMeenElaqrabSelected && (
+                <span>
+                  {getSharedQuizCategoryLabel(meenElaqrabSettings.category)} · {meenElaqrabSettings.totalRounds} سؤال · {meenElaqrabSettings.guessDurationSec} ث
+                </span>
+              )}
+              {isWhoAmISelected && (
+                <span>
+                  {getWhoAmICategoryLabel(whoAmISettings.category)} · {whoAmISettings.roundsPerPlayer} جولة · {whoAmISettings.turnDurationSec} ث للدور
+                </span>
+              )}
+              {isMazadSelected && (
+                <span>
+                  {getSharedQuizCategoryLabel(mazadSettings.category)} · {mazadSettings.totalRounds} جولة · {mazadSettings.proofDurationSec ?? MAZAD_PROOF_DURATION_SEC} ث للإثبات
+                </span>
+              )}
+              {isTriviaSelected && (
+                <span>
+                  {getSharedQuizCategoryLabel(triviaSettings.category)} · {triviaSettings.totalRounds} سؤال · {triviaSettings.questionDurationSec} ث للسؤال
+                </span>
+              )}
+              {isBuzzerSelected && (
+                <span>
+                  {getSharedQuizCategoryLabel(buzzerSettings.category)} · {buzzerSettings.totalRounds} سؤال · مهلة {buzzerSettings.answerDurationSec} ث
+                </span>
+              )}
+              {isFlagsSelected && (
+                <span>
+                  {getFlagsCategoryLabel(flagsSettings.category)} · {getFlagsAnswerModeLabel(flagsSettings.answerMode)} · {flagsSettings.totalRounds} علم · {flagsSettings.questionDurationSec} ث
+                </span>
+              )}
+              {isProverbsSelected && (
+                <span>
+                  {getProverbsCategoryLabel(proverbsSettings.category)} · {getProverbsAnswerModeLabel(proverbsSettings.answerMode)} · {proverbsSettings.totalRounds} مثل · {proverbsSettings.questionDurationSec} ث
+                </span>
+              )}
+              {isCodenamesSelected && <span>فريقان · ٢–١٠ لاعبين</span>}
+            </div>
+
+            {isHost ? (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.97 }}
+                disabled={needsMorePlayers}
+                onClick={onStartGame}
+                className="w-full min-h-[52px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-amber-500/15 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+              >
+                <Play className="w-5 h-5 fill-current" />
+                <span>ابدأ اللعبة</span>
+              </motion.button>
             ) : (
-              <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 text-center space-y-1">
-                <p className="font-display font-bold text-base text-white">
-                  اللعبة المختارة: {selectedGame.title}
-                </p>
-                <p className="text-sm text-slate-400">
-                  بانتظار صاحب الغرفة للضغط على «ابدأ اللعبة»...
-                </p>
+              <div className="rounded-2xl bg-[#0E1525] border border-white/[0.07] px-4 py-3 text-center text-xs text-slate-300">
+                بانتظار صاحب الغرفة للضغط على «ابدأ اللعبة»...
               </div>
             )}
           </div>
-        </section>
+        </aside>
       </div>
     </motion.div>
   );

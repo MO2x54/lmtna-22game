@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Clock, Layers, Minus, Plus, Zap } from 'lucide-react';
 import { sound } from '../lib/sound';
 
@@ -100,37 +100,41 @@ function SliderControlRow({
   };
 
   const Icon = icon === 'rounds' ? Layers : Clock;
+  const pct = max > min ? Math.round(((draft - min) / (max - min)) * 100) : 0;
 
   return (
-    <div className="rounded-2xl bg-[#0E1525] border border-white/[0.07] p-4 space-y-3">
+    <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 sm:p-4 space-y-3">
+      {/* Top Row: Clean Single-Line Label + Prominent Value */}
       <div className="flex items-center justify-between gap-3">
         <label
           htmlFor={id}
-          className="flex items-center gap-2 text-sm font-semibold text-slate-200"
+          className="flex items-center gap-2 text-sm font-bold text-slate-100 whitespace-nowrap"
         >
           <Icon className="w-4 h-4 text-amber-400 shrink-0" />
           <span>{label}</span>
         </label>
-        <div className="flex items-baseline gap-1 font-display font-extrabold text-amber-300 tabular-nums shrink-0">
-          <span className="text-lg">{draft}</span>
-          <span className="text-xs font-semibold text-amber-300/80">{unitLabel}</span>
+
+        <div className="flex items-baseline gap-1.5 font-display font-extrabold text-amber-300 tabular-nums whitespace-nowrap shrink-0">
+          <span className="text-lg sm:text-xl leading-none">{draft}</span>
+          <span className="text-xs font-semibold text-amber-300/85">{unitLabel}</span>
         </div>
       </div>
 
       {isHost ? (
         <div className="space-y-1.5">
-          <div className="flex items-center gap-3">
+          {/* Full-Width Slider Row flanked by comfortable - / + buttons */}
+          <div className="flex items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => handleStep(-step)}
               disabled={draft <= min}
               aria-label={`تقليل ${label}`}
-              className="w-10 h-10 rounded-xl bg-[#161F33] hover:bg-white/[0.08] disabled:opacity-35 disabled:hover:bg-[#161F33] border border-white/[0.09] text-slate-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+              className="w-10 h-10 rounded-xl bg-[#161F33] hover:bg-white/[0.1] disabled:opacity-35 disabled:hover:bg-[#161F33] border border-white/[0.1] text-slate-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
             >
               <Minus className="w-4 h-4" />
             </button>
 
-            <div className="flex-1 flex items-center">
+            <div className="flex-1 min-w-0 flex items-center py-1">
               <input
                 id={id}
                 type="range"
@@ -147,6 +151,7 @@ function SliderControlRow({
                 aria-valuemax={max}
                 aria-valuenow={draft}
                 aria-valuetext={`${draft} ${unitLabel}`}
+                style={{ '--slider-pct': `${pct}%` } as CSSProperties}
                 className="lammetna-slider"
               />
             </div>
@@ -156,13 +161,13 @@ function SliderControlRow({
               onClick={() => handleStep(step)}
               disabled={draft >= max}
               aria-label={`زيادة ${label}`}
-              className="w-10 h-10 rounded-xl bg-[#161F33] hover:bg-white/[0.08] disabled:opacity-35 disabled:hover:bg-[#161F33] border border-white/[0.09] text-slate-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+              className="w-10 h-10 rounded-xl bg-[#161F33] hover:bg-white/[0.1] disabled:opacity-35 disabled:hover:bg-[#161F33] border border-white/[0.1] text-slate-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
             >
               <Plus className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums px-1">
+          <div className="flex items-center justify-between text-[11px] font-medium text-slate-400 tabular-nums px-1">
             <span>
               {min} {shortUnit}
             </span>
@@ -253,35 +258,34 @@ export function QuizRoundSettingsPanel({
 
   return (
     <div className="space-y-3 pt-4 border-t border-white/[0.07]">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <SliderControlRow
-          id={`${idPrefix}-rounds-slider`}
-          label={roundsLabel}
-          icon="rounds"
-          value={rounds}
-          min={minRounds}
-          max={maxRounds}
-          step={roundsStep}
-          unitLabel={roundsUnit}
-          shortUnit={roundsShortUnit}
-          isHost={isHost}
-          onChange={onRoundsChange}
-        />
+      {/* Always single-column full-width slider rows so tracks never compress */}
+      <SliderControlRow
+        id={`${idPrefix}-rounds-slider`}
+        label={roundsLabel}
+        icon="rounds"
+        value={rounds}
+        min={minRounds}
+        max={maxRounds}
+        step={roundsStep}
+        unitLabel={roundsUnit}
+        shortUnit={roundsShortUnit}
+        isHost={isHost}
+        onChange={onRoundsChange}
+      />
 
-        <SliderControlRow
-          id={`${idPrefix}-duration-slider`}
-          label={durationLabel}
-          icon="time"
-          value={durationSec}
-          min={minDurationSec}
-          max={maxDurationSec}
-          step={durationStep}
-          unitLabel={durationUnit}
-          shortUnit={durationShortUnit}
-          isHost={isHost}
-          onChange={onDurationChange}
-        />
-      </div>
+      <SliderControlRow
+        id={`${idPrefix}-duration-slider`}
+        label={durationLabel}
+        icon="time"
+        value={durationSec}
+        min={minDurationSec}
+        max={maxDurationSec}
+        step={durationStep}
+        unitLabel={durationUnit}
+        shortUnit={durationShortUnit}
+        isHost={isHost}
+        onChange={onDurationChange}
+      />
 
       {secondaryDuration && (
         <SliderControlRow
@@ -299,10 +303,10 @@ export function QuizRoundSettingsPanel({
         />
       )}
 
-      {/* Speed Bonus Toggle Switch */}
-      <div className="rounded-2xl bg-[#0E1525] border border-white/[0.07] p-4 flex items-center justify-between gap-4">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center shrink-0 mt-0.5">
+      {/* Speed Bonus Toggle Card */}
+      <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 sm:p-4 flex items-center justify-between gap-3.5">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="w-9 h-9 rounded-xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center shrink-0">
             <Zap
               className={`w-4 h-4 transition-colors ${
                 speedBonus ? 'text-amber-400' : 'text-slate-500'
@@ -310,7 +314,7 @@ export function QuizRoundSettingsPanel({
             />
           </div>
           <div className="min-w-0 space-y-0.5">
-            <p className="text-sm font-bold text-white">{speedBonusLabel}</p>
+            <p className="text-sm font-bold text-white leading-snug">{speedBonusLabel}</p>
             <p className="text-xs text-slate-400 leading-relaxed">
               {speedBonusDescription}
             </p>
@@ -323,7 +327,7 @@ export function QuizRoundSettingsPanel({
               speedBonus ? 'text-amber-300' : 'text-slate-400'
             }`}
           >
-            {speedBonus ? 'مفعّل' : 'معطّل'}
+            {speedBonus ? 'مفعل' : 'مقفل'}
           </span>
 
           {isHost && (

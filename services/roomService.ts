@@ -44,6 +44,18 @@ import {
   TRIVIA_QUESTIONS,
 } from '../data/triviaQuestions';
 import {
+  DEFAULT_FLAGS_SETTINGS,
+  FLAGS_BANK,
+  normalizeFlagsAnswerMode,
+  normalizeFlagsCategoryId,
+} from '../data/flagsData';
+import {
+  DEFAULT_PROVERBS_SETTINGS,
+  normalizeProverbsAnswerMode,
+  normalizeProverbsCategoryId,
+  PROVERBS_BANK,
+} from '../data/proverbsData';
+import {
   createNextBaraRoundPatch,
   haveAllPlayersVoted,
   resolveOutsiderGuessTransition,
@@ -214,7 +226,24 @@ import {
   applyNextBuzzerRound,
   createBuzzerGamePatch,
 } from '../lib/buzzerEngine';
+import {
+  applyFlagsAnswer,
+  applyNextFlagsRound,
+  createFlagsGamePatch,
+  resolveFlagsRound,
+} from '../lib/flagsEngine';
+import {
+  applyNextProverbsRound,
+  applyProverbsAnswer,
+  createProverbsGamePatch,
+  resolveProverbsRound,
+} from '../lib/proverbsEngine';
 import { sanitizeActiveGamesAfterPlayerRemoval } from '../lib/kickRecovery';
+import {
+  formatTempBotName,
+  normalizePlayerName,
+  stripTempBotSuffix,
+} from '../lib/playerName';
 import type {
   BankGameState,
   BankLogEntry,
@@ -238,6 +267,10 @@ import type {
   DrawGameState,
   DrawSettings,
   DrawStroke,
+  FlagsGameState,
+  FlagsQuestion,
+  FlagsRoundEntry,
+  FlagsSettings,
   GameId,
   IkhdaahomGameState,
   IkhdaahomOption,
@@ -262,6 +295,10 @@ import type {
   MeenGameState,
   MeenSettings,
   Player,
+  ProverbsGameState,
+  ProverbsQuestion,
+  ProverbsRoundEntry,
+  ProverbsSettings,
   RoomService,
   RoomState,
   ShayebCard,
@@ -318,6 +355,128 @@ function getNextHostId(players: Record<string, Player>, excludeId: string): stri
     .filter((p) => p.id !== excludeId && !isAutomatedPlayer(p))
     .sort((a, b) => a.joinedAt - b.joinedAt);
   return remainingHumans[0]?.id ?? null;
+}
+
+function buildTemporaryBotRecord(player: Player, now = Date.now()): Player {
+  const baseName = stripTempBotSuffix(player.originalName ?? player.name) || 'لاعب';
+  return {
+    ...player,
+    originalName: baseName,
+    name: formatTempBotName(baseName),
+    isBot: true,
+    isTemporaryBot: true,
+    botDifficulty: 'medium',
+    disconnectedAt: now,
+  };
+}
+
+function restorePlayerFromTemporaryBot(
+  existingPlayer: Player,
+  incomingPlayer: Player,
+): Player {
+  const cleanName = stripTempBotSuffix(
+    incomingPlayer.name || existingPlayer.originalName || existingPlayer.name,
+  );
+  return {
+    id: existingPlayer.id,
+    name: cleanName || 'لاعب',
+    avatarId: incomingPlayer.avatarId || existingPlayer.avatarId,
+    joinedAt: existingPlayer.joinedAt,
+    isBot: false,
+    isTemporaryBot: false,
+  };
+}
+
+function stripTemporaryBots(players: Record<string, Player>): Record<string, Player> {
+  const cleaned: Record<string, Player> = {};
+  for (const [id, p] of Object.entries(players)) {
+    if (!p?.isTemporaryBot) {
+      cleaned[id] = p;
+    }
+  }
+  return cleaned;
+}
+
+const STALE_BOT_ONLY_LOBBY_TTL_MS = 60 * 1000;
+const STALE_BOT_ONLY_PLAYING_TTL_MS = 15 * 60 * 1000;
+const STALE_LOBBY_TTL_MS = 6 * 60 * 60 * 1000;
+const STALE_ROOM_TTL_MS = 12 * 60 * 60 * 1000;
+const STALE_CLEANUP_THROTTLE_MS = 2 * 60 * 1000;
+const MAX_STALE_CLEANUP_BATCH = 25;
+
+export function isRoomStale(roomRaw: unknown, now = Date.now()): boolean {
+  if (!roomRaw || typeof roomRaw !== 'object') return true;
+  const r = roomRaw as Partial<RoomState>;
+  const players = r.players && typeof r.players === 'object' ? r.players : {};
+  const playerList = Object.values(players);
+  if (playerList.length === 0) return true;
+
+  const updatedAt =
+    typeof r.updatedAt === 'number' && Number.isFinite(r.updatedAt)
+      ? r.updatedAt
+      : typeof r.createdAt === 'number' && Number.isFinite(r.createdAt)
+        ? r.createdAt
+        : 0;
+  const ageMs = Math.max(0, now - updatedAt);
+  const hasLiveHuman = playerList.some((p) => p && !isAutomatedPlayer(p));
+
+  if (!hasLiveHuman) {
+    if (r.status !== 'playing' && ageMs > STALE_BOT_ONLY_LOBBY_TTL_MS) {
+      return true;
+    }
+    if (ageMs > STALE_BOT_ONLY_PLAYING_TTL_MS) {
+      return true;
+    }
+  }
+
+  if (r.status !== 'playing' && ageMs > STALE_LOBBY_TTL_MS) {
+    return true;
+  }
+
+  return ageMs > STALE_ROOM_TTL_MS;
+}
+
+function validateAndResolveJoinTarget(
+  existing: RoomState,
+  player: Player,
+): { targetPlayerId: string; existingSeat: Player | undefined; cleanName: string } {
+  const cleanName = stripTempBotSuffix(player.name).trim();
+  const normalizedIncoming = normalizePlayerName(cleanName);
+  if (!normalizedIncoming || cleanName.length < 2) {
+    throw new Error('اكتب اسمك الأول (حرفين على الأقل) قبل ما تدخل الغرفة.');
+  }
+
+  let targetPlayerId = player.id;
+  let existingSeat = existing.players[player.id];
+
+  if (!existingSeat && existing.status === 'playing') {
+    const matchingTempBot = Object.values(existing.players).find(
+      (p) =>
+        p.isTemporaryBot &&
+        normalizePlayerName(p.originalName ?? p.name) === normalizedIncoming,
+    );
+    if (matchingTempBot) {
+      targetPlayerId = matchingTempBot.id;
+      existingSeat = matchingTempBot;
+    }
+  }
+
+  const conflictingPlayer = Object.values(existing.players).find((p) => {
+    if (p.id === targetPlayerId) return false;
+    const existingNorm = normalizePlayerName(
+      p.isTemporaryBot ? (p.originalName ?? p.name) : p.name,
+    );
+    return existingNorm === normalizedIncoming;
+  });
+
+  if (conflictingPlayer) {
+    if (conflictingPlayer.id === existing.hostId) {
+      throw new Error('لا يمكن الدخول بنفس اسم صاحب الغرفة. من فضلك اختر اسماً مختلفاً.');
+    }
+    throw new Error('هذا الاسم مستخدم بالفعل في الغرفة. من فضلك اختر اسماً مختلفاً.');
+  }
+
+  return { targetPlayerId, existingSeat, cleanName };
 }
 
 function normalizeBaraGame(game: BaraGameState | null | undefined): BaraGameState | null {
@@ -1191,6 +1350,223 @@ function normalizeBuzzerGame(
     matchScores: game.matchScores ?? {},
     correctBuzzes: game.correctBuzzes ?? {},
     stealsCount: game.stealsCount ?? {},
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeFlagsQuestion(q: Partial<FlagsQuestion> | undefined): FlagsQuestion {
+  const fb = FLAGS_BANK[0];
+  const rawOptions = Array.isArray(q?.options)
+    ? q.options
+    : q?.options && typeof q.options === 'object'
+      ? Object.entries(q.options as Record<string, string>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  const options: [string, string, string, string] = [
+    rawOptions[0] ?? q?.nameAr ?? fb.nameAr,
+    rawOptions[1] ?? 'مصر',
+    rawOptions[2] ?? 'الإمارات',
+    rawOptions[3] ?? 'الكويت',
+  ];
+  const correctIndex =
+    typeof q?.correctIndex === 'number' && q.correctIndex >= 0 && q.correctIndex <= 3
+      ? q.correctIndex
+      : 0;
+
+  return {
+    id: q?.id ?? fb.id,
+    code: q?.code ?? fb.code,
+    nameAr: q?.nameAr ?? fb.nameAr,
+    acceptedAliases: normalizeStringArray(q?.acceptedAliases),
+    region: q?.region === 'arab' ? 'arab' : 'world',
+    continent: q?.continent ?? fb.continent,
+    capital: q?.capital ?? fb.capital,
+    difficulty:
+      q?.difficulty === 'easy' || q?.difficulty === 'hard' ? q.difficulty : 'medium',
+    roundMode: q?.roundMode === 'typing' ? 'typing' : 'choices',
+    options,
+    correctIndex,
+    fact: q?.fact,
+  };
+}
+
+function normalizeFlagsGame(
+  game: FlagsGameState | null | undefined,
+): FlagsGameState | null {
+  if (!game) return null;
+
+  const rawDeck = Array.isArray(game.questionDeck)
+    ? game.questionDeck
+    : game.questionDeck && typeof game.questionDeck === 'object'
+      ? Object.entries(game.questionDeck as Record<string, FlagsQuestion>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  const questionDeck = rawDeck.filter(Boolean).map(normalizeFlagsQuestion);
+  const currentQuestion = normalizeFlagsQuestion(
+    game.currentQuestion ?? questionDeck[0],
+  );
+
+  const rawSummaryEntries = game.roundSummary?.entries;
+  const normalizedEntries: FlagsRoundEntry[] = Array.isArray(rawSummaryEntries)
+    ? rawSummaryEntries.filter(Boolean)
+    : rawSummaryEntries && typeof rawSummaryEntries === 'object'
+      ? Object.entries(rawSummaryEntries as Record<string, FlagsRoundEntry>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+          .filter(Boolean)
+      : [];
+
+  return {
+    ...game,
+    roundNumber: typeof game.roundNumber === 'number' ? game.roundNumber : 1,
+    totalRounds: clampInt(game.totalRounds, 1, 50, DEFAULT_FLAGS_SETTINGS.totalRounds),
+    questionDurationSec: clampInt(
+      game.questionDurationSec,
+      10,
+      60,
+      DEFAULT_FLAGS_SETTINGS.questionDurationSec,
+    ),
+    speedBonus: typeof game.speedBonus === 'boolean' ? game.speedBonus : true,
+    category: normalizeFlagsCategoryId(game.category),
+    answerMode: normalizeFlagsAnswerMode(game.answerMode),
+    phase:
+      game.phase === 'round-results' || game.phase === 'final-results'
+        ? game.phase
+        : 'question',
+    questionDeck: questionDeck.length > 0 ? questionDeck : [currentQuestion],
+    currentQuestion,
+    questionStartedAt:
+      typeof game.questionStartedAt === 'number' ? game.questionStartedAt : null,
+    questionEndsAt:
+      typeof game.questionEndsAt === 'number' ? game.questionEndsAt : null,
+    answers: game.answers ?? {},
+    roundSummary: game.roundSummary
+      ? {
+          ...game.roundSummary,
+          entries: normalizedEntries,
+        }
+      : null,
+    matchScores: game.matchScores ?? {},
+    correctCounts: game.correctCounts ?? {},
+    streaks: game.streaks ?? {},
+    bestStreaks: game.bestStreaks ?? {},
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+  };
+}
+
+function normalizeProverbsQuestion(
+  q: Partial<ProverbsQuestion> | undefined,
+): ProverbsQuestion {
+  const fb = PROVERBS_BANK[0];
+  const rawOptions = Array.isArray(q?.options)
+    ? q.options
+    : q?.options && typeof q.options === 'object'
+      ? Object.entries(q.options as Record<string, string>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  const options: [string, string, string, string] = [
+    rawOptions[0] ?? q?.missingPart ?? fb.missingPart,
+    rawOptions[1] ?? fb.distractors[0],
+    rawOptions[2] ?? fb.distractors[1],
+    rawOptions[3] ?? fb.distractors[2],
+  ];
+  const correctIndex =
+    typeof q?.correctIndex === 'number' && q.correctIndex >= 0 && q.correctIndex <= 3
+      ? q.correctIndex
+      : 0;
+
+  return {
+    id: q?.id ?? fb.id,
+    categoryId:
+      q?.categoryId === 'popular' ||
+      q?.categoryId === 'wisdom' ||
+      q?.categoryId === 'poetry' ||
+      q?.categoryId === 'funny-life'
+        ? q.categoryId
+        : fb.categoryId,
+    category: q?.category ?? fb.category,
+    promptPart: q?.promptPart ?? fb.promptPart,
+    missingPart: q?.missingPart ?? fb.missingPart,
+    fullText: q?.fullText ?? fb.fullText,
+    acceptedAnswers: normalizeStringArray(q?.acceptedAnswers),
+    meaning: q?.meaning ?? fb.meaning,
+    difficulty:
+      q?.difficulty === 'easy' || q?.difficulty === 'hard' ? q.difficulty : 'medium',
+    roundMode: q?.roundMode === 'typing' ? 'typing' : 'choices',
+    options,
+    correctIndex,
+  };
+}
+
+function normalizeProverbsGame(
+  game: ProverbsGameState | null | undefined,
+): ProverbsGameState | null {
+  if (!game) return null;
+
+  const rawDeck = Array.isArray(game.questionDeck)
+    ? game.questionDeck
+    : game.questionDeck && typeof game.questionDeck === 'object'
+      ? Object.entries(game.questionDeck as Record<string, ProverbsQuestion>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+      : [];
+  const questionDeck = rawDeck.filter(Boolean).map(normalizeProverbsQuestion);
+  const currentQuestion = normalizeProverbsQuestion(
+    game.currentQuestion ?? questionDeck[0],
+  );
+
+  const rawSummaryEntries = game.roundSummary?.entries;
+  const normalizedEntries: ProverbsRoundEntry[] = Array.isArray(rawSummaryEntries)
+    ? rawSummaryEntries.filter(Boolean)
+    : rawSummaryEntries && typeof rawSummaryEntries === 'object'
+      ? Object.entries(rawSummaryEntries as Record<string, ProverbsRoundEntry>)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, v]) => v)
+          .filter(Boolean)
+      : [];
+
+  return {
+    ...game,
+    roundNumber: typeof game.roundNumber === 'number' ? game.roundNumber : 1,
+    totalRounds: clampInt(
+      game.totalRounds,
+      1,
+      50,
+      DEFAULT_PROVERBS_SETTINGS.totalRounds,
+    ),
+    questionDurationSec: clampInt(
+      game.questionDurationSec,
+      10,
+      60,
+      DEFAULT_PROVERBS_SETTINGS.questionDurationSec,
+    ),
+    speedBonus: typeof game.speedBonus === 'boolean' ? game.speedBonus : true,
+    category: normalizeProverbsCategoryId(game.category),
+    answerMode: normalizeProverbsAnswerMode(game.answerMode),
+    phase:
+      game.phase === 'round-results' || game.phase === 'final-results'
+        ? game.phase
+        : 'question',
+    questionDeck: questionDeck.length > 0 ? questionDeck : [currentQuestion],
+    currentQuestion,
+    questionStartedAt:
+      typeof game.questionStartedAt === 'number' ? game.questionStartedAt : null,
+    questionEndsAt:
+      typeof game.questionEndsAt === 'number' ? game.questionEndsAt : null,
+    answers: game.answers ?? {},
+    roundSummary: game.roundSummary
+      ? {
+          ...game.roundSummary,
+          entries: normalizedEntries,
+        }
+      : null,
+    matchScores: game.matchScores ?? {},
+    correctCounts: game.correctCounts ?? {},
+    streaks: game.streaks ?? {},
+    bestStreaks: game.bestStreaks ?? {},
     startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
   };
 }
@@ -2073,6 +2449,60 @@ function normalizeRoom(data: RoomState): RoomState {
       ),
     },
     buzzerGame: normalizeBuzzerGame(data.buzzerGame),
+    flagsSettings: {
+      ...DEFAULT_FLAGS_SETTINGS,
+      ...(data.flagsSettings ?? {}),
+      totalRounds: clampInt(
+        data.flagsSettings?.totalRounds,
+        5,
+        50,
+        DEFAULT_FLAGS_SETTINGS.totalRounds,
+      ),
+      questionDurationSec: clampInt(
+        data.flagsSettings?.questionDurationSec,
+        10,
+        60,
+        DEFAULT_FLAGS_SETTINGS.questionDurationSec,
+      ),
+      speedBonus:
+        typeof data.flagsSettings?.speedBonus === 'boolean'
+          ? data.flagsSettings.speedBonus
+          : true,
+      category: normalizeFlagsCategoryId(
+        data.flagsSettings?.category ?? DEFAULT_FLAGS_SETTINGS.category,
+      ),
+      answerMode: normalizeFlagsAnswerMode(
+        data.flagsSettings?.answerMode ?? DEFAULT_FLAGS_SETTINGS.answerMode,
+      ),
+    },
+    flagsGame: normalizeFlagsGame(data.flagsGame),
+    proverbsSettings: {
+      ...DEFAULT_PROVERBS_SETTINGS,
+      ...(data.proverbsSettings ?? {}),
+      totalRounds: clampInt(
+        data.proverbsSettings?.totalRounds,
+        5,
+        50,
+        DEFAULT_PROVERBS_SETTINGS.totalRounds,
+      ),
+      questionDurationSec: clampInt(
+        data.proverbsSettings?.questionDurationSec,
+        10,
+        60,
+        DEFAULT_PROVERBS_SETTINGS.questionDurationSec,
+      ),
+      speedBonus:
+        typeof data.proverbsSettings?.speedBonus === 'boolean'
+          ? data.proverbsSettings.speedBonus
+          : true,
+      category: normalizeProverbsCategoryId(
+        data.proverbsSettings?.category ?? DEFAULT_PROVERBS_SETTINGS.category,
+      ),
+      answerMode: normalizeProverbsAnswerMode(
+        data.proverbsSettings?.answerMode ?? DEFAULT_PROVERBS_SETTINGS.answerMode,
+      ),
+    },
+    proverbsGame: normalizeProverbsGame(data.proverbsGame),
     scores: data.scores ?? {},
     usedBaraWords: data.usedBaraWords ?? [],
     usedMeenQuestionIds: data.usedMeenQuestionIds ?? [],
@@ -2086,6 +2516,8 @@ function normalizeRoom(data: RoomState): RoomState {
     usedMazadPromptIds: normalizeStringArray(data.usedMazadPromptIds),
     usedTriviaQuestionIds: normalizeStringArray(data.usedTriviaQuestionIds),
     usedBuzzerQuestionIds: normalizeStringArray(data.usedBuzzerQuestionIds),
+    usedFlagIds: normalizeStringArray(data.usedFlagIds),
+    usedProverbIds: normalizeStringArray(data.usedProverbIds),
   };
 }
 
@@ -2127,10 +2559,42 @@ class FirebaseRoomService implements RoomService {
   readonly mode = 'firebase' as const;
   private db: Database;
   private presenceCleanups = new Map<string, () => void>();
+  private presenceMeta = new Map<
+    string,
+    { code: string; playerId: string; status: 'lobby' | 'playing'; name: string }
+  >();
   private lastSyncedStrokes = new Map<string, { count: number; lastId: string | null }>();
+  private lastCleanupAt = 0;
 
   constructor(db: Database) {
     this.db = db;
+  }
+
+  private async cleanupStaleRooms(skipCode?: string): Promise<void> {
+    const now = Date.now();
+    if (now - this.lastCleanupAt < STALE_CLEANUP_THROTTLE_MS) return;
+    this.lastCleanupAt = now;
+
+    try {
+      const snap = await get(ref(this.db, 'rooms'));
+      if (!snap.exists()) return;
+      const allRooms = snap.val() as Record<string, unknown> | null;
+      if (!allRooms || typeof allRooms !== 'object') return;
+
+      const staleCodes: string[] = [];
+      for (const [roomCode, roomRaw] of Object.entries(allRooms)) {
+        if (skipCode && roomCode === skipCode) continue;
+        if (isRoomStale(roomRaw, now)) {
+          staleCodes.push(roomCode);
+          if (staleCodes.length >= MAX_STALE_CLEANUP_BATCH) break;
+        }
+      }
+
+      if (staleCodes.length === 0) return;
+      await Promise.allSettled(staleCodes.map((c) => remove(this.roomRef(c))));
+    } catch {
+      // Non-critical background cleanup
+    }
   }
 
   private roomRef(code: string) {
@@ -2145,20 +2609,57 @@ class FirebaseRoomService implements RoomService {
     await update(this.roomRef(code), stripUndefined(payload));
   }
 
+  private armOnDisconnectForKey(key: string) {
+    const meta = this.presenceMeta.get(key);
+    if (!meta) return;
+    const pRef = this.playerRef(meta.code, meta.playerId);
+    void onDisconnect(pRef)
+      .cancel()
+      .catch(() => {})
+      .finally(() => {
+        const latest = this.presenceMeta.get(key);
+        if (!latest) return;
+        if (latest.status === 'playing') {
+          const baseName = stripTempBotSuffix(latest.name) || 'لاعب';
+          void onDisconnect(pRef).update(
+            stripUndefined({
+              originalName: baseName,
+              name: formatTempBotName(baseName),
+              isBot: true,
+              isTemporaryBot: true,
+              botDifficulty: 'medium',
+              disconnectedAt: Date.now(),
+            }),
+          );
+        } else {
+          void onDisconnect(pRef).remove();
+        }
+      });
+  }
+
   /**
    * Keeps `onDisconnect` registered across transient mobile network drops
    * by re-attaching whenever `.info/connected` transitions to `true`.
    */
-  private registerPresence(code: string, playerId: string) {
+  private registerPresence(
+    code: string,
+    playerId: string,
+    status: 'lobby' | 'playing' = 'lobby',
+    playerName = 'لاعب',
+  ) {
     const key = `${code}:${playerId}`;
     this.cleanupPresence(code, playerId);
+    this.presenceMeta.set(key, {
+      code,
+      playerId,
+      status,
+      name: stripTempBotSuffix(playerName) || 'لاعب',
+    });
 
-    const pRef = this.playerRef(code, playerId);
     const connectedRef = ref(this.db, '.info/connected');
-
     const unsub = onValue(connectedRef, (snap) => {
       if (snap.val() === true) {
-        void onDisconnect(pRef).remove();
+        this.armOnDisconnectForKey(key);
       }
     });
 
@@ -2167,8 +2668,23 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  private syncPresenceModeForRoom(room: RoomState) {
+    for (const [key, meta] of this.presenceMeta.entries()) {
+      if (meta.code !== room.code) continue;
+      const p = room.players?.[meta.playerId];
+      if (!p || p.isTemporaryBot) continue;
+      const cleanName = stripTempBotSuffix(p.name) || meta.name;
+      if (meta.status !== room.status || meta.name !== cleanName) {
+        meta.status = room.status;
+        meta.name = cleanName;
+        this.armOnDisconnectForKey(key);
+      }
+    }
+  }
+
   private cleanupPresence(code: string, playerId: string) {
     const key = `${code}:${playerId}`;
+    this.presenceMeta.delete(key);
     const prev = this.presenceCleanups.get(key);
     if (prev) {
       prev();
@@ -2178,6 +2694,7 @@ class FirebaseRoomService implements RoomService {
 
   async createRoom(player: Player): Promise<RoomState> {
     try {
+      const now = Date.now();
       let code = generateRoomCode();
 
       for (let attempt = 0; attempt < 6; attempt++) {
@@ -2185,11 +2702,9 @@ class FirebaseRoomService implements RoomService {
         if (!snap.exists()) break;
         const val = snap.val() as RoomState;
         const activeCount = Object.keys(val?.players ?? {}).length;
-        if (activeCount === 0) break;
+        if (activeCount === 0 || isRoomStale(val, now)) break;
         code = generateRoomCode();
       }
-
-      const now = Date.now();
       const room: RoomState = {
         code,
         hostId: player.id,
@@ -2241,6 +2756,10 @@ class FirebaseRoomService implements RoomService {
         triviaGame: null,
         buzzerSettings: { ...DEFAULT_BUZZER_SETTINGS },
         buzzerGame: null,
+        flagsSettings: { ...DEFAULT_FLAGS_SETTINGS },
+        flagsGame: null,
+        proverbsSettings: { ...DEFAULT_PROVERBS_SETTINGS },
+        proverbsGame: null,
         scores: { [player.id]: 0 },
         usedBaraWords: [],
         usedMeenQuestionIds: [],
@@ -2254,10 +2773,13 @@ class FirebaseRoomService implements RoomService {
         usedMazadPromptIds: [],
         usedTriviaQuestionIds: [],
         usedBuzzerQuestionIds: [],
+        usedFlagIds: [],
+        usedProverbIds: [],
       };
 
       await set(this.roomRef(code), stripUndefined(room));
-      this.registerPresence(code, player.id);
+      this.registerPresence(code, player.id, 'lobby', player.name);
+      void this.cleanupStaleRooms(code);
       return room;
     } catch (err) {
       throw translateFirebaseError(err, 'تعذر إنشاء الغرفة على الخادم، حاول مرة أخرى.');
@@ -2278,38 +2800,71 @@ class FirebaseRoomService implements RoomService {
 
       const existing = normalizeRoom(snap.val() as RoomState);
       const activePlayerCount = Object.keys(existing.players).length;
-      if (activePlayerCount === 0) {
+      if (activePlayerCount === 0 || isRoomStale(existing, Date.now())) {
         await remove(this.roomRef(code));
         throw new Error('انتهت صلاحية هذه الغرفة أو غادرها جميع اللاعبين.');
       }
 
-      if (!existing.players[player.id] && activePlayerCount >= MEEN_ELAQRAB_MAX_PLAYERS) {
+      const { targetPlayerId, existingSeat, cleanName } = validateAndResolveJoinTarget(
+        existing,
+        player,
+      );
+
+      if (!existingSeat && activePlayerCount >= MEEN_ELAQRAB_MAX_PLAYERS) {
         throw new Error('الغرفة ممتلئة حالياً (الحد الأقصى ١٦ لاعباً).');
       }
 
       const now = Date.now();
-      const playerData: Player = {
-        ...player,
-        joinedAt: existing.players[player.id]?.joinedAt ?? now,
-      };
+      const playerData: Player = existingSeat
+        ? restorePlayerFromTemporaryBot(existingSeat, { ...player, name: cleanName })
+        : {
+            ...player,
+            name: cleanName,
+            joinedAt: now,
+          };
 
-      await set(this.playerRef(code, player.id), stripUndefined(playerData));
+      await set(this.playerRef(code, targetPlayerId), stripUndefined(playerData));
       await this.safeUpdate(code, {
         updatedAt: now,
-        [`scores/${player.id}`]: existing.scores?.[player.id] ?? 0,
+        [`scores/${targetPlayerId}`]: existing.scores?.[targetPlayerId] ?? 0,
       });
-      this.registerPresence(code, player.id);
+      this.registerPresence(code, targetPlayerId, existing.status, playerData.name);
+      void this.cleanupStaleRooms(code);
 
       return {
         ...existing,
         updatedAt: now,
         players: {
           ...existing.players,
-          [player.id]: playerData,
+          [targetPlayerId]: playerData,
         },
       };
     } catch (err) {
       throw translateFirebaseError(err, 'تعذر الانضمام للغرفة، تأكد من الكود وحاول تاني.');
+    }
+  }
+
+  async reclaimDisconnectedPlayer(code: string, player: Player): Promise<void> {
+    try {
+      await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+        if (!currentRaw) return currentRaw;
+        const room = normalizeRoom(currentRaw);
+        const seat = room.players?.[player.id];
+        if (!seat || !seat.isTemporaryBot) return currentRaw;
+
+        const restored = restorePlayerFromTemporaryBot(seat, player);
+        return stripUndefined({
+          ...room,
+          updatedAt: Date.now(),
+          players: {
+            ...room.players,
+            [player.id]: restored,
+          },
+        });
+      });
+      this.registerPresence(code, player.id, 'playing', player.name);
+    } catch {
+      // Best-effort reclaim
     }
   }
 
@@ -2330,14 +2885,24 @@ class FirebaseRoomService implements RoomService {
     const room = normalizeRoom(snap.val() as RoomState);
     const players = room.players;
 
-    await remove(pRef);
-
     const nextHost = getNextHostId(players, playerId);
     if (!nextHost) {
       await remove(this.roomRef(code));
       return;
     }
 
+    const leavingPlayer = players[playerId];
+    if (room.status === 'playing' && leavingPlayer && !leavingPlayer.isBot) {
+      const tempBot = buildTemporaryBotRecord(leavingPlayer, Date.now());
+      await set(pRef, stripUndefined(tempBot));
+      await this.safeUpdate(code, {
+        ...(room.hostId === playerId ? { hostId: nextHost } : {}),
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    await remove(pRef);
     const remainingPlayers = { ...players };
     delete remainingPlayers[playerId];
     const nextHostId = room.hostId === playerId ? nextHost : room.hostId;
@@ -2637,6 +3202,38 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  async updateFlagsSettings(
+    code: string,
+    hostId: string,
+    settings: FlagsSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      flagsSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateProverbsSettings(
+    code: string,
+    hostId: string,
+    settings: ProverbsSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      proverbsSettings: settings,
+      updatedAt: Date.now(),
+    });
+  }
+
   async startGame(code: string, hostId: string): Promise<void> {
     const snap = await get(this.roomRef(code));
     if (!snap.exists()) return;
@@ -2664,6 +3261,8 @@ class FirebaseRoomService implements RoomService {
       mazadGame: null,
       triviaGame: null,
       buzzerGame: null,
+      flagsGame: null,
+      proverbsGame: null,
     };
 
     if (room.selectedGameId === 'bara-elsalfa') {
@@ -2920,6 +3519,34 @@ class FirebaseRoomService implements RoomService {
         buzzerGame: buzzerPatch.buzzerGame,
         usedBuzzerQuestionIds: buzzerPatch.usedBuzzerQuestionIds,
         scores: buzzerPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'flags') {
+      const flagsPatch = createFlagsGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        flagsSettings: flagsPatch.flagsSettings,
+        flagsGame: flagsPatch.flagsGame,
+        usedFlagIds: flagsPatch.usedFlagIds,
+        scores: flagsPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'proverbs') {
+      const proverbsPatch = createProverbsGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        proverbsSettings: proverbsPatch.proverbsSettings,
+        proverbsGame: proverbsPatch.proverbsGame,
+        usedProverbIds: proverbsPatch.usedProverbIds,
+        scores: proverbsPatch.scores,
         updatedAt: Date.now(),
       });
       return;
@@ -5298,6 +5925,150 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  // ---------- Flags (أعلام) ----------
+
+  async submitFlagsAnswer(
+    code: string,
+    playerId: string,
+    payload: { optionIndex?: number | null; text?: string },
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.flagsGame;
+      if (!game || game.phase !== 'question') return currentRaw;
+      const resolved = applyFlagsAnswer(room, game, playerId, payload);
+      if (resolved.flagsGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        flagsGame: resolved.flagsGame,
+        scores: resolved.scores ?? room.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async revealFlagsRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.flagsGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'question') {
+        return currentRaw;
+      }
+      const resolved = resolveFlagsRound(room, game);
+      return stripUndefined({
+        ...room,
+        flagsGame: resolved.flagsGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextFlagsRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.flagsGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = applyNextFlagsRound(game);
+    await this.safeUpdate(code, {
+      flagsGame: nextGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartFlagsGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createFlagsGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      flagsSettings: patch.flagsSettings,
+      flagsGame: patch.flagsGame,
+      usedFlagIds: patch.usedFlagIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Proverbs (أكمل المثل) ----------
+
+  async submitProverbsAnswer(
+    code: string,
+    playerId: string,
+    payload: { optionIndex?: number | null; text?: string },
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.proverbsGame;
+      if (!game || game.phase !== 'question') return currentRaw;
+      const resolved = applyProverbsAnswer(room, game, playerId, payload);
+      if (resolved.proverbsGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        proverbsGame: resolved.proverbsGame,
+        scores: resolved.scores ?? room.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async revealProverbsRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.proverbsGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'question') {
+        return currentRaw;
+      }
+      const resolved = resolveProverbsRound(room, game);
+      return stripUndefined({
+        ...room,
+        proverbsGame: resolved.proverbsGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextProverbsRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.proverbsGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = applyNextProverbsRound(game);
+    await this.safeUpdate(code, {
+      proverbsGame: nextGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartProverbsGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createProverbsGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      proverbsSettings: patch.proverbsSettings,
+      proverbsGame: patch.proverbsGame,
+      usedProverbIds: patch.usedProverbIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
   // ---------- Lobby & Moderation ----------
 
   async returnToLobby(code: string, hostId: string): Promise<void> {
@@ -5307,8 +6078,10 @@ class FirebaseRoomService implements RoomService {
     if (room.hostId !== hostId) return;
 
     this.lastSyncedStrokes.delete(code);
+    const cleanedPlayers = stripTemporaryBots(room.players);
     await this.safeUpdate(code, {
       status: 'lobby',
+      players: cleanedPlayers,
       baraGame: null,
       meenGame: null,
       codenamesGame: null,
@@ -5329,6 +6102,8 @@ class FirebaseRoomService implements RoomService {
       mazadGame: null,
       triviaGame: null,
       buzzerGame: null,
+      flagsGame: null,
+      proverbsGame: null,
       updatedAt: Date.now(),
     });
   }
@@ -5415,17 +6190,24 @@ class FirebaseRoomService implements RoomService {
           return;
         }
 
+        this.syncPresenceModeForRoom(data);
+
         // Atomic host failover if the current host disconnected unexpectedly
-        if (!data.hostId || !players[data.hostId]) {
+        if (!data.hostId || !players[data.hostId] || isAutomatedPlayer(players[data.hostId])) {
           const fallbackHost = getNextHostId(players, '');
           if (fallbackHost) {
             void runTransaction(ref(this.db, `rooms/${code}/hostId`), (curHost) => {
-              if (!curHost || !players[curHost as string]) {
+              if (!curHost || !players[curHost as string] || isAutomatedPlayer(players[curHost as string])) {
                 return fallbackHost;
               }
               return curHost;
             });
             onUpdate({ ...data, hostId: fallbackHost });
+            return;
+          }
+          if (data.status === 'lobby') {
+            void remove(this.roomRef(code));
+            onUpdate(null);
             return;
           }
         }
@@ -5480,7 +6262,25 @@ class LocalRoomService implements RoomService {
     try {
       const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (!raw) return {};
-      return JSON.parse(raw) as Record<string, RoomState>;
+      const parsed = JSON.parse(raw) as Record<string, RoomState>;
+      const now = Date.now();
+      let pruned = false;
+      const fresh: Record<string, RoomState> = {};
+      for (const [code, roomRaw] of Object.entries(parsed)) {
+        if (isRoomStale(roomRaw, now)) {
+          pruned = true;
+        } else {
+          fresh[code] = roomRaw;
+        }
+      }
+      if (pruned) {
+        try {
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(fresh));
+        } catch {
+          // Ignore quota errors
+        }
+      }
+      return fresh;
     } catch {
       return {};
     }
@@ -5501,18 +6301,58 @@ class LocalRoomService implements RoomService {
     if (!subs || subs.size === 0) return;
     const rooms = this.readAllRooms();
     const raw = rooms[code];
-    const room = raw ? normalizeRoom(raw) : null;
+    if (!raw) {
+      subs.forEach((cb) => cb(null));
+      return;
+    }
+
+    let room = normalizeRoom(raw);
+    const players = room.players;
+    const playerCount = Object.keys(players).length;
+
+    if (playerCount === 0) {
+      delete rooms[code];
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(rooms));
+      } catch {
+        // Ignore quota errors
+      }
+      subs.forEach((cb) => cb(null));
+      return;
+    }
+
+    if (!room.hostId || !players[room.hostId] || isAutomatedPlayer(players[room.hostId])) {
+      const fallbackHost = getNextHostId(players, '');
+      if (fallbackHost) {
+        room = { ...room, hostId: fallbackHost };
+        rooms[code] = room;
+        try {
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(rooms));
+        } catch {
+          // Ignore quota errors
+        }
+      } else if (room.status === 'lobby') {
+        delete rooms[code];
+        try {
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(rooms));
+        } catch {
+          // Ignore quota errors
+        }
+        subs.forEach((cb) => cb(null));
+        return;
+      }
+    }
+
     subs.forEach((cb) => cb(room));
   }
 
   async createRoom(player: Player): Promise<RoomState> {
     const rooms = this.readAllRooms();
+    const now = Date.now();
     let code = generateRoomCode();
-    while (rooms[code]) {
+    while (rooms[code] && !isRoomStale(rooms[code], now)) {
       code = generateRoomCode();
     }
-
-    const now = Date.now();
     const room: RoomState = {
       code,
       hostId: player.id,
@@ -5564,6 +6404,10 @@ class LocalRoomService implements RoomService {
       triviaGame: null,
       buzzerSettings: { ...DEFAULT_BUZZER_SETTINGS },
       buzzerGame: null,
+      flagsSettings: { ...DEFAULT_FLAGS_SETTINGS },
+      flagsGame: null,
+      proverbsSettings: { ...DEFAULT_PROVERBS_SETTINGS },
+      proverbsGame: null,
       scores: { [player.id]: 0 },
       usedBaraWords: [],
       usedMeenQuestionIds: [],
@@ -5577,6 +6421,8 @@ class LocalRoomService implements RoomService {
       usedMazadPromptIds: [],
       usedTriviaQuestionIds: [],
       usedBuzzerQuestionIds: [],
+      usedFlagIds: [],
+      usedProverbIds: [],
     };
 
     rooms[code] = room;
@@ -5593,21 +6439,45 @@ class LocalRoomService implements RoomService {
     const rooms = this.readAllRooms();
     const existingRaw = rooms[code];
     if (!existingRaw) {
-      throw new Error('ما لقيناش غرفة بالكود ده. جرّب تنشئ غرفة أو افتح نفس الرابط في تبويب تاني.');
+      throw new Error('ما لقيناش غرفة بالكود ده. تأكد من الكود وحاول تاني.');
     }
 
     const existing = normalizeRoom(existingRaw);
+    const activePlayerCount = Object.keys(existing.players).length;
+    if (activePlayerCount === 0 || isRoomStale(existing, Date.now())) {
+      delete rooms[code];
+      this.writeAllRooms(rooms, code);
+      throw new Error('انتهت صلاحية هذه الغرفة أو غادرها جميع اللاعبين.');
+    }
+
+    const { targetPlayerId, existingSeat, cleanName } = validateAndResolveJoinTarget(
+      existing,
+      player,
+    );
+
+    if (!existingSeat && activePlayerCount >= MEEN_ELAQRAB_MAX_PLAYERS) {
+      throw new Error('الغرفة ممتلئة حالياً (الحد الأقصى ١٦ لاعباً).');
+    }
+
     const now = Date.now();
+    const playerData: Player = existingSeat
+      ? restorePlayerFromTemporaryBot(existingSeat, { ...player, name: cleanName })
+      : {
+          ...player,
+          name: cleanName,
+          joinedAt: now,
+        };
+
     const updated: RoomState = {
       ...existing,
       updatedAt: now,
       players: {
         ...existing.players,
-        [player.id]: { ...player, joinedAt: existing.players[player.id]?.joinedAt ?? now },
+        [targetPlayerId]: playerData,
       },
       scores: {
         ...existing.scores,
-        [player.id]: existing.scores?.[player.id] ?? 0,
+        [targetPlayerId]: existing.scores?.[targetPlayerId] ?? 0,
       },
     };
 
@@ -5616,30 +6486,61 @@ class LocalRoomService implements RoomService {
     return updated;
   }
 
+  async reclaimDisconnectedPlayer(code: string, player: Player): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const seat = existing.players?.[player.id];
+    if (!seat || !seat.isTemporaryBot) return;
+
+    const restored = restorePlayerFromTemporaryBot(seat, player);
+    rooms[code] = {
+      ...existing,
+      updatedAt: Date.now(),
+      players: {
+        ...existing.players,
+        [player.id]: restored,
+      },
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   async leaveRoom(code: string, playerId: string): Promise<void> {
     const rooms = this.readAllRooms();
     const existingRaw = rooms[code];
     if (!existingRaw) return;
     const existing = normalizeRoom(existingRaw);
 
-    const updatedPlayers = { ...existing.players };
-    delete updatedPlayers[playerId];
-
-    const realPlayers = Object.values(updatedPlayers).filter((p) => !isAutomatedPlayer(p));
-    if (Object.keys(updatedPlayers).length === 0 || realPlayers.length === 0) {
+    const nextHost = getNextHostId(existing.players, playerId);
+    if (!nextHost) {
       delete rooms[code];
       this.writeAllRooms(rooms, code);
       return;
     }
 
-    const nextHost =
-      existing.hostId === playerId
-        ? realPlayers.sort((a, b) => a.joinedAt - b.joinedAt)[0]?.id ?? existing.hostId
-        : existing.hostId;
+    const leavingPlayer = existing.players[playerId];
+    if (existing.status === 'playing' && leavingPlayer && !leavingPlayer.isBot) {
+      const tempBot = buildTemporaryBotRecord(leavingPlayer, Date.now());
+      rooms[code] = {
+        ...existing,
+        hostId: existing.hostId === playerId ? nextHost : existing.hostId,
+        updatedAt: Date.now(),
+        players: {
+          ...existing.players,
+          [playerId]: tempBot,
+        },
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    const updatedPlayers = { ...existing.players };
+    delete updatedPlayers[playerId];
 
     const nextRoomBase: RoomState = {
       ...existing,
-      hostId: nextHost,
+      hostId: existing.hostId === playerId ? nextHost : existing.hostId,
       updatedAt: Date.now(),
       players: updatedPlayers,
     };
@@ -5991,6 +6892,44 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  async updateFlagsSettings(
+    code: string,
+    hostId: string,
+    settings: FlagsSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      flagsSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateProverbsSettings(
+    code: string,
+    hostId: string,
+    settings: ProverbsSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      proverbsSettings: settings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   async startGame(code: string, hostId: string): Promise<void> {
     const rooms = this.readAllRooms();
     const existingRaw = rooms[code];
@@ -6019,6 +6958,8 @@ class LocalRoomService implements RoomService {
       mazadGame: null,
       triviaGame: null,
       buzzerGame: null,
+      flagsGame: null,
+      proverbsGame: null,
     };
 
     if (existing.selectedGameId === 'bara-elsalfa') {
@@ -6314,6 +7255,38 @@ class LocalRoomService implements RoomService {
         buzzerGame: buzzerPatch.buzzerGame,
         usedBuzzerQuestionIds: buzzerPatch.usedBuzzerQuestionIds,
         scores: buzzerPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'flags') {
+      const flagsPatch = createFlagsGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        flagsSettings: flagsPatch.flagsSettings,
+        flagsGame: flagsPatch.flagsGame,
+        usedFlagIds: flagsPatch.usedFlagIds,
+        scores: flagsPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'proverbs') {
+      const proverbsPatch = createProverbsGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        proverbsSettings: proverbsPatch.proverbsSettings,
+        proverbsGame: proverbsPatch.proverbsGame,
+        usedProverbIds: proverbsPatch.usedProverbIds,
+        scores: proverbsPatch.scores,
         updatedAt: Date.now(),
       };
       this.writeAllRooms(rooms, code);
@@ -9115,6 +10088,166 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  // ---------- Flags (أعلام) ----------
+
+  async submitFlagsAnswer(
+    code: string,
+    playerId: string,
+    payload: { optionIndex?: number | null; text?: string },
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.flagsGame;
+    if (!game || game.phase !== 'question') return;
+
+    const resolved = applyFlagsAnswer(existing, game, playerId, payload);
+    if (resolved.flagsGame === game) return;
+    rooms[code] = {
+      ...existing,
+      flagsGame: resolved.flagsGame,
+      scores: resolved.scores ?? existing.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async revealFlagsRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.flagsGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'question') return;
+
+    const resolved = resolveFlagsRound(existing, game);
+    rooms[code] = {
+      ...existing,
+      flagsGame: resolved.flagsGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextFlagsRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.flagsGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = applyNextFlagsRound(game);
+    rooms[code] = {
+      ...existing,
+      flagsGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartFlagsGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createFlagsGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      flagsSettings: patch.flagsSettings,
+      flagsGame: patch.flagsGame,
+      usedFlagIds: patch.usedFlagIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Proverbs (أكمل المثل) ----------
+
+  async submitProverbsAnswer(
+    code: string,
+    playerId: string,
+    payload: { optionIndex?: number | null; text?: string },
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.proverbsGame;
+    if (!game || game.phase !== 'question') return;
+
+    const resolved = applyProverbsAnswer(existing, game, playerId, payload);
+    if (resolved.proverbsGame === game) return;
+    rooms[code] = {
+      ...existing,
+      proverbsGame: resolved.proverbsGame,
+      scores: resolved.scores ?? existing.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async revealProverbsRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.proverbsGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'question') return;
+
+    const resolved = resolveProverbsRound(existing, game);
+    rooms[code] = {
+      ...existing,
+      proverbsGame: resolved.proverbsGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextProverbsRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.proverbsGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = applyNextProverbsRound(game);
+    rooms[code] = {
+      ...existing,
+      proverbsGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartProverbsGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createProverbsGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      proverbsSettings: patch.proverbsSettings,
+      proverbsGame: patch.proverbsGame,
+      usedProverbIds: patch.usedProverbIds,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   // ---------- Lobby & Moderation ----------
 
   async returnToLobby(code: string, hostId: string): Promise<void> {
@@ -9127,6 +10260,7 @@ class LocalRoomService implements RoomService {
     rooms[code] = {
       ...existing,
       status: 'lobby',
+      players: stripTemporaryBots(existing.players),
       baraGame: null,
       meenGame: null,
       codenamesGame: null,
@@ -9147,6 +10281,8 @@ class LocalRoomService implements RoomService {
       mazadGame: null,
       triviaGame: null,
       buzzerGame: null,
+      flagsGame: null,
+      proverbsGame: null,
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);

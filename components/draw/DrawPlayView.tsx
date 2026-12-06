@@ -10,7 +10,9 @@ import {
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getDrawConcreteCategoryLabel } from '../../data/drawWords';
+import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { buildMaskedWordHint, countWordLetters } from '../../lib/drawEngine';
+import { sound } from '../../lib/sound';
 import type {
   ConnectionMode,
   DrawGameState,
@@ -73,6 +75,8 @@ export function DrawPlayView({
   const guessedCount = Object.keys(game.guessedPlayerIds).length;
   const isUrgent = remainingSec <= 15;
 
+  useCountdownSound(remainingSec, Boolean(game.turnEndsAt));
+
   // Synced countdown ticker
   useEffect(() => {
     if (!game.turnEndsAt) return;
@@ -105,7 +109,12 @@ export function DrawPlayView({
     const trimmed = guessInput.trim();
     if (!trimmed || isDrawer) return;
     setGuessInput('');
-    await onSubmitGuess(trimmed);
+    const result = await onSubmitGuess(trimmed);
+    if (result === 'correct') {
+      sound.correct();
+    } else if (result === 'close') {
+      sound.reveal();
+    }
   };
 
   const sortedPlayers = [...players].sort(

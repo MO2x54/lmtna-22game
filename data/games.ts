@@ -18,6 +18,8 @@ import gameTelephoneImg from '../assets/images/game_telephone_1796443225077.jpg'
 import gameTriviaImg from '../assets/images/game_trivia_1796578205111.jpg';
 import gameWhoAmIImg from '../assets/images/game_who_am_i_1796526566302.jpg';
 import gameWyrImg from '../assets/images/game_would_you_rather_1796513840015.jpg';
+import gameFlagsImg from '../assets/images/game_flags_1796585173336.jpg';
+import gameProverbsImg from '../assets/images/game_proverbs_1796585174149.jpg';
 import type { GameDefinition, GameId } from '../types/game';
 
 export const GAMES: GameDefinition[] = [
@@ -359,6 +361,40 @@ export const GAMES: GameDefinition[] = [
       'اقرأ السؤال سريعاً واضغط على زر الجرس المركزي (أو مسافة Space) قبل أي لاعب آخر.',
       'أول من يضغط الجرس يحصل على وقت محدد (٨–١٢ ثانية) لاختيار الإجابة الصحيحة وحصد نقاط السؤال.',
       'إذا أخطأ أو انتهى وقته يُخصم من رصيده وتُفتح الفرصة فوراً لباقي اللاعبين لضغط الجرس وخطف السؤال بنقاط مضاعفة!',
+    ],
+  },
+  {
+    id: 'flags',
+    title: 'أعلام',
+    tagline: 'تعرّف على أعلام الدول بسرعة ودقة واجمع أعلى النقاط',
+    description:
+      'سباق سرعة ومعرفة جغرافية من ٢ إلى ١٦ لاعباً: يظهر علم دولة عربية أو عالمية وعليك معرفته عبر الاختيارات أو الكتابة السريعة قبل انتهاء المؤقت!',
+    minPlayers: 2,
+    maxPlayers: 16,
+    durationLabel: '٧ دقائق',
+    categoryLabel: 'جغرافيا وسرعة',
+    imageUrl: gameFlagsImg,
+    howToPlay: [
+      'يختار صاحب الغرفة النطاق (أعلام عربية، عالمية، متشابهة وصعبة، أو الكل) ونمط الإجابة (اختيارات أو كتابة سريعة أو متنوع).',
+      'يُعرض علم دولة في منتصف الشاشة؛ تعرّف عليه بأسرع ما يمكن لكسب نقاط الدقة ومكافأة السرعة وسلسلة الإجابات.',
+      'بعد إجابة الجميع أو انتهاء الوقت يُكشف اسم الدولة وعاصمتها ومعلومة سريعة مع تحديث الترتيب لحظياً.',
+    ],
+  },
+  {
+    id: 'proverbs',
+    title: 'أكمل المثل',
+    tagline: 'أكمل المثل الشعبي أو الحكمة قبل انتهاء الوقت واثبت ثقافتك',
+    description:
+      'تحدي التراث والثقافة العربية: يظهر بداية المثل الشعبي أو الحكمة وعليك إكمال الجزء الناقص بالاختيارات الذكية أو الكتابة السريعة قبل خصومك!',
+    minPlayers: 2,
+    maxPlayers: 16,
+    durationLabel: '٨ دقائق',
+    categoryLabel: 'أمثال وثقافة',
+    imageUrl: gameProverbsImg,
+    howToPlay: [
+      'يحدد صاحب الغرفة الفئة (أمثال شعبية، حكم، أشعار وفصحى، أمثال الحياة أو متنوع) وطريقة الإجابة.',
+      'اقرأ بداية المثل وأكمل الجزء الناقص بسرعة قبل انتهاء العداد الزمني لتحصل على نقاط الدقة والسرعة.',
+      'تُكشف الإجابة الكاملة مع معنى المثل ومناسبته وتُحدّث لوحة الترتيب فوراً بعد كل جولة.',
     ],
   },
 ];

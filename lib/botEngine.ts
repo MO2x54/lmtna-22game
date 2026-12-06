@@ -120,6 +120,14 @@ import {
   chooseBuzzerBotAnswer,
   shouldBuzzerBotPressNow,
 } from './buzzerEngine';
+import {
+  applyFlagsAnswer,
+  chooseFlagsBotAnswer,
+} from './flagsEngine';
+import {
+  applyProverbsAnswer,
+  chooseProverbsBotAnswer,
+} from './proverbsEngine';
 
 export interface BotDifficultyOption {
   id: BotDifficulty;
@@ -992,6 +1000,22 @@ export function hasPendingBotAction(room: RoomState | null): boolean {
       return Boolean(
         game.activeBuzzerId && isAutomatedPlayer(players[game.activeBuzzerId]),
       );
+    }
+    return false;
+  }
+
+  if (room.selectedGameId === 'flags' && room.flagsGame) {
+    const game = room.flagsGame;
+    if (game.phase === 'question') {
+      return bots.some((b) => !game.answers?.[b.id]);
+    }
+    return false;
+  }
+
+  if (room.selectedGameId === 'proverbs' && room.proverbsGame) {
+    const game = room.proverbsGame;
+    if (game.phase === 'question') {
+      return bots.some((b) => !game.answers?.[b.id]);
     }
     return false;
   }
@@ -2197,6 +2221,80 @@ export function applySingleBotTick(room: RoomState): {
     }
 
     return { changed: false, nextRoom: room };
+  }
+
+  // ---------------- 20) FLAGS (أعلام) ----------------
+  if (room.selectedGameId === 'flags' && room.flagsGame) {
+    const game = room.flagsGame;
+    if (game.phase !== 'question') return { changed: false, nextRoom: room };
+
+    const pendingBots = bots.filter((b) => !game.answers?.[b.id]);
+    if (pendingBots.length === 0) return { changed: false, nextRoom: room };
+
+    const priorityOrder = (d: BotDifficulty) =>
+      d === 'hard' ? 0 : d === 'medium' ? 1 : 2;
+    const sorted = [...pendingBots].sort((a, b) => {
+      const diff =
+        priorityOrder(getEffectiveBotDifficulty(a)) -
+        priorityOrder(getEffectiveBotDifficulty(b));
+      return diff !== 0 ? diff : Math.random() - 0.5;
+    });
+    const bot =
+      Math.random() < 0.7
+        ? sorted[0]
+        : pendingBots[Math.floor(Math.random() * pendingBots.length)];
+
+    const difficulty = getEffectiveBotDifficulty(bot);
+    const payload = chooseFlagsBotAnswer(game.currentQuestion, difficulty);
+    const resolved = applyFlagsAnswer(room, game, bot.id, payload);
+    if (resolved.flagsGame === game) return { changed: false, nextRoom: room };
+
+    return {
+      changed: true,
+      nextRoom: {
+        ...room,
+        flagsGame: resolved.flagsGame,
+        scores: resolved.scores ?? room.scores,
+        updatedAt: Date.now(),
+      },
+    };
+  }
+
+  // ---------------- 21) PROVERBS (أكمل المثل) ----------------
+  if (room.selectedGameId === 'proverbs' && room.proverbsGame) {
+    const game = room.proverbsGame;
+    if (game.phase !== 'question') return { changed: false, nextRoom: room };
+
+    const pendingBots = bots.filter((b) => !game.answers?.[b.id]);
+    if (pendingBots.length === 0) return { changed: false, nextRoom: room };
+
+    const priorityOrder = (d: BotDifficulty) =>
+      d === 'hard' ? 0 : d === 'medium' ? 1 : 2;
+    const sorted = [...pendingBots].sort((a, b) => {
+      const diff =
+        priorityOrder(getEffectiveBotDifficulty(a)) -
+        priorityOrder(getEffectiveBotDifficulty(b));
+      return diff !== 0 ? diff : Math.random() - 0.5;
+    });
+    const bot =
+      Math.random() < 0.7
+        ? sorted[0]
+        : pendingBots[Math.floor(Math.random() * pendingBots.length)];
+
+    const difficulty = getEffectiveBotDifficulty(bot);
+    const payload = chooseProverbsBotAnswer(game.currentQuestion, difficulty);
+    const resolved = applyProverbsAnswer(room, game, bot.id, payload);
+    if (resolved.proverbsGame === game) return { changed: false, nextRoom: room };
+
+    return {
+      changed: true,
+      nextRoom: {
+        ...room,
+        proverbsGame: resolved.proverbsGame,
+        scores: resolved.scores ?? room.scores,
+        updatedAt: Date.now(),
+      },
+    };
   }
 
   return { changed: false, nextRoom: room };

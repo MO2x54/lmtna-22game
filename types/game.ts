@@ -18,7 +18,9 @@ export type GameId =
   | 'who-am-i'
   | 'mazad'
   | 'trivia'
-  | 'buzzer';
+  | 'buzzer'
+  | 'flags'
+  | 'proverbs';
 
 export type RoomStatus = 'lobby' | 'playing';
 
@@ -1360,6 +1362,178 @@ export interface BuzzerGameState {
   startedAt: number;
 }
 
+// ---------- Flags (أعلام) Types ----------
+
+export type FlagsCategoryId = 'all' | 'arab' | 'world' | 'challenging';
+
+export type FlagsAnswerMode = 'choices' | 'typing' | 'mixed';
+
+export type FlagsPhase = 'question' | 'round-results' | 'final-results';
+
+export interface FlagsSettings {
+  totalRounds: number;
+  questionDurationSec: number;
+  category: FlagsCategoryId;
+  answerMode: FlagsAnswerMode;
+  speedBonus?: boolean;
+}
+
+export interface FlagsQuestion {
+  id: string;
+  code: string;
+  nameAr: string;
+  acceptedAliases: string[];
+  region: 'arab' | 'world';
+  continent: string;
+  capital: string;
+  difficulty: 'easy' | 'medium' | 'hard';
+  roundMode: 'choices' | 'typing';
+  options: [string, string, string, string];
+  correctIndex: number;
+  fact?: string;
+}
+
+export interface FlagsPlayerAnswer {
+  optionIndex: number | null;
+  text?: string;
+  isCorrect?: boolean;
+  answeredAt: number;
+}
+
+export interface FlagsRoundEntry {
+  playerId: string;
+  optionIndex: number | null;
+  text?: string;
+  isCorrect: boolean;
+  responseMs: number | null;
+  pointsEarned: number;
+  streakAfter: number;
+}
+
+export interface FlagsRoundSummary {
+  roundNumber: number;
+  correctName: string;
+  correctCode: string;
+  correctIndex: number;
+  capital: string;
+  continent: string;
+  fact?: string;
+  roundMode: 'choices' | 'typing';
+  entries: FlagsRoundEntry[];
+  fastestCorrectId: string | null;
+  correctCount: number;
+}
+
+export interface FlagsGameState {
+  roundNumber: number;
+  totalRounds: number;
+  questionDurationSec: number;
+  category: FlagsCategoryId;
+  answerMode: FlagsAnswerMode;
+  speedBonus?: boolean;
+  phase: FlagsPhase;
+  questionDeck: FlagsQuestion[];
+  currentQuestion: FlagsQuestion;
+  questionStartedAt: number | null;
+  questionEndsAt: number | null;
+  answers: Record<string, FlagsPlayerAnswer>;
+  roundSummary: FlagsRoundSummary | null;
+  matchScores: Record<string, number>;
+  correctCounts: Record<string, number>;
+  streaks: Record<string, number>;
+  bestStreaks: Record<string, number>;
+  startedAt: number;
+}
+
+// ---------- Proverbs (أكمل المثل) Types ----------
+
+export type ProverbsCategoryId =
+  | 'mixed'
+  | 'popular'
+  | 'wisdom'
+  | 'poetry'
+  | 'funny-life';
+
+export type ProverbsConcreteCategoryId = Exclude<ProverbsCategoryId, 'mixed'>;
+
+export type ProverbsAnswerMode = 'mixed' | 'choices' | 'typing';
+
+export type ProverbsPhase = 'question' | 'round-results' | 'final-results';
+
+export interface ProverbsSettings {
+  totalRounds: number;
+  questionDurationSec: number;
+  category: ProverbsCategoryId;
+  answerMode: ProverbsAnswerMode;
+  speedBonus?: boolean;
+}
+
+export interface ProverbsQuestion {
+  id: string;
+  categoryId: ProverbsConcreteCategoryId;
+  category: string;
+  promptPart: string;
+  missingPart: string;
+  fullText: string;
+  acceptedAnswers: string[];
+  meaning: string;
+  difficulty: 'easy' | 'medium' | 'hard';
+  roundMode: 'choices' | 'typing';
+  options: [string, string, string, string];
+  correctIndex: number;
+}
+
+export interface ProverbsPlayerAnswer {
+  optionIndex: number | null;
+  text?: string;
+  isCorrect?: boolean;
+  answeredAt: number;
+}
+
+export interface ProverbsRoundEntry {
+  playerId: string;
+  optionIndex: number | null;
+  text?: string;
+  isCorrect: boolean;
+  responseMs: number | null;
+  pointsEarned: number;
+  streakAfter: number;
+}
+
+export interface ProverbsRoundSummary {
+  roundNumber: number;
+  promptPart: string;
+  missingPart: string;
+  fullText: string;
+  meaning: string;
+  correctIndex: number;
+  roundMode: 'choices' | 'typing';
+  entries: ProverbsRoundEntry[];
+  fastestCorrectId: string | null;
+  correctCount: number;
+}
+
+export interface ProverbsGameState {
+  roundNumber: number;
+  totalRounds: number;
+  questionDurationSec: number;
+  category: ProverbsCategoryId;
+  answerMode: ProverbsAnswerMode;
+  speedBonus?: boolean;
+  phase: ProverbsPhase;
+  questionDeck: ProverbsQuestion[];
+  currentQuestion: ProverbsQuestion;
+  questionStartedAt: number | null;
+  questionEndsAt: number | null;
+  answers: Record<string, ProverbsPlayerAnswer>;
+  roundSummary: ProverbsRoundSummary | null;
+  matchScores: Record<string, number>;
+  correctCounts: Record<string, number>;
+  streaks: Record<string, number>;
+  bestStreaks: Record<string, number>;
+  startedAt: number;
+}
+
 // ---------- Core Room & Player Types ----------
 
 export interface AvatarOption {
@@ -1376,6 +1550,9 @@ export interface Player {
   joinedAt: number;
   isDemo?: boolean;
   isBot?: boolean;
+  isTemporaryBot?: boolean;
+  originalName?: string;
+  disconnectedAt?: number;
   botDifficulty?: BotDifficulty;
 }
 
@@ -1425,6 +1602,10 @@ export interface RoomState {
   triviaGame?: TriviaGameState | null;
   buzzerSettings?: BuzzerSettings;
   buzzerGame?: BuzzerGameState | null;
+  flagsSettings?: FlagsSettings;
+  flagsGame?: FlagsGameState | null;
+  proverbsSettings?: ProverbsSettings;
+  proverbsGame?: ProverbsGameState | null;
   scores?: Record<string, number>;
   usedBaraWords?: string[];
   usedMeenQuestionIds?: string[];
@@ -1438,6 +1619,8 @@ export interface RoomState {
   usedMazadPromptIds?: string[];
   usedTriviaQuestionIds?: string[];
   usedBuzzerQuestionIds?: string[];
+  usedFlagIds?: string[];
+  usedProverbIds?: string[];
 }
 
 export interface GameDefinition {
@@ -1463,6 +1646,7 @@ export interface RoomService {
   readonly mode: ConnectionMode;
   createRoom(player: Player): Promise<RoomState>;
   joinRoom(code: string, player: Player): Promise<RoomState>;
+  reclaimDisconnectedPlayer?(code: string, player: Player): Promise<void>;
   leaveRoom(code: string, playerId: string): Promise<void>;
   selectGame(code: string, hostId: string, gameId: GameId): Promise<void>;
   updateBaraSettings(code: string, hostId: string, settings: BaraSettings): Promise<void>;
@@ -1537,6 +1721,16 @@ export interface RoomService {
     code: string,
     hostId: string,
     settings: BuzzerSettings,
+  ): Promise<void>;
+  updateFlagsSettings(
+    code: string,
+    hostId: string,
+    settings: FlagsSettings,
+  ): Promise<void>;
+  updateProverbsSettings(
+    code: string,
+    hostId: string,
+    settings: ProverbsSettings,
   ): Promise<void>;
   startGame(code: string, hostId: string): Promise<void>;
   // Bara El Salfa actions
@@ -1797,6 +1991,24 @@ export interface RoomService {
   resolveBuzzerTimeout(code: string, actorId: string): Promise<void>;
   nextBuzzerRound(code: string, hostId: string): Promise<void>;
   restartBuzzerGame(code: string, hostId: string): Promise<void>;
+  // Flags (أعلام) actions
+  submitFlagsAnswer(
+    code: string,
+    playerId: string,
+    payload: { optionIndex?: number | null; text?: string },
+  ): Promise<void>;
+  revealFlagsRound(code: string, hostId: string): Promise<void>;
+  nextFlagsRound(code: string, hostId: string): Promise<void>;
+  restartFlagsGame(code: string, hostId: string): Promise<void>;
+  // Proverbs (أكمل المثل) actions
+  submitProverbsAnswer(
+    code: string,
+    playerId: string,
+    payload: { optionIndex?: number | null; text?: string },
+  ): Promise<void>;
+  revealProverbsRound(code: string, hostId: string): Promise<void>;
+  nextProverbsRound(code: string, hostId: string): Promise<void>;
+  restartProverbsGame(code: string, hostId: string): Promise<void>;
   // Room lifecycle & Bot actions
   returnToLobby(code: string, hostId: string): Promise<void>;
   kickPlayer(code: string, hostId: string, targetPlayerId: string): Promise<void>;

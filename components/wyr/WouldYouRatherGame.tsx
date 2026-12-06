@@ -10,14 +10,13 @@ import {
   Pause,
   Play,
   PlusCircle,
-  RotateCcw,
   Scale,
-  Trophy,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getWyrCategoryLabel } from '../../data/wyrQuestions';
+import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { sound } from '../../lib/sound';
 import {
   haveAllActiveWyrPlayersVoted,
@@ -25,6 +24,7 @@ import {
   WYR_TIE_POINTS,
 } from '../../lib/wyrEngine';
 import type { Player, RoomState, WyrChoice } from '../../types/game';
+import { WinnerPodium } from '../WinnerPodium';
 import { WyrCustomQuestionForm } from './WyrCustomQuestionForm';
 
 interface WouldYouRatherGameProps {
@@ -77,13 +77,13 @@ export function WouldYouRatherGame({
       setIsDiscussionPaused(false);
       setAutoNextSec(10);
     } else if (game.phase === 'round-results') {
-      sound.reveal();
+      sound.roundEnd();
       setIsDiscussionPaused(false);
       setAutoNextSec(10);
-    } else if (game.phase === 'final-results') {
-      sound.victory();
     }
   }, [game?.phase, game?.roundNumber]);
+
+  useCountdownSound(remainingSec, game?.phase === 'voting' && Boolean(game?.votingEndsAt));
 
   // Synced voting timer
   useEffect(() => {
@@ -644,118 +644,34 @@ export function WouldYouRatherGame({
 
         {/* ==================== PHASE 3: FINAL RESULTS ==================== */}
         {game.phase === 'final-results' && (
-          <motion.div
+          <WinnerPodium
             key="wyr-final-results"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.24 }}
-            className="space-y-6"
-          >
-            <section className="rounded-3xl bg-[#161F33] border border-amber-400/35 p-6 sm:p-8 text-center space-y-3">
-              <div className="w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center mx-auto">
-                <Trophy className="w-7 h-7" />
-              </div>
-              <p className="text-xs font-semibold text-amber-300 tabular-nums">
-                انتهت جميع الأسئلة ({game.totalRounds} جولات)
-              </p>
-              <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
-                {rankedPlayers[0]
-                  ? `بطل الأغلبية: ${rankedPlayers[0].name}!`
-                  : 'النتائج النهائية'}
-              </h2>
-              <p className="text-sm text-slate-400">
-                أكثر لاعب قرأ دماغ أصحابه ووافق اختيار الأغلبية طول القعدة.
-              </p>
-            </section>
-
-            {/* Ranked Scoreboard */}
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">
-              <h3 className="font-display font-bold text-lg text-white">ترتيب اللاعبين</h3>
-
-              <ul className="divide-y divide-white/[0.06]">
-                {rankedPlayers.map((p, index) => {
-                  const av = getAvatarById(p.avatarId);
-                  const pts = game.matchScores[p.id] ?? 0;
-                  const matches = game.majorityMatches[p.id] ?? 0;
-                  const roomTotal = room.scores?.[p.id] ?? pts;
-                  return (
-                    <li
-                      key={p.id}
-                      className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className={`w-7 text-center font-mono font-bold text-sm tabular-nums ${
-                            index === 0 ? 'text-amber-300' : 'text-slate-400'
-                          }`}
-                        >
-                          #{index + 1}
-                        </span>
-                        <div
-                          className={`w-10 h-10 rounded-xl ${av.bgClass} flex items-center justify-center text-lg shrink-0`}
-                          aria-hidden="true"
-                        >
-                          {av.emoji}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-semibold text-white text-sm sm:text-base truncate">
-                              {p.name}
-                            </span>
-                            {p.isBot && (
-                              <Bot
-                                className="w-3.5 h-3.5 text-amber-300 shrink-0"
-                                aria-label="بوت"
-                              />
-                            )}
-                          </div>
-                          <p className="text-xs text-slate-400 tabular-nums">
-                            وافق الأغلبية {matches} من {game.totalRounds} · رصيد الغرفة:{' '}
-                            {roomTotal}
-                          </p>
-                        </div>
-                      </div>
-
-                      <span className="font-mono font-bold text-base text-amber-300 tabular-nums shrink-0">
-                        {pts} نقطة
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-
-            {/* Final Action Bar */}
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              {isHost ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={onReturnToLobby}
-                    className="min-h-[48px] px-5 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-white/25 text-slate-200 font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <ArrowRight className="w-4 h-4" />
-                    <span>الرجوع للوبي</span>
-                  </button>
-
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.97 }}
-                    onClick={onRestartGame}
-                    className="min-h-[50px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>العب مرة أخرى</span>
-                  </motion.button>
-                </>
-              ) : (
-                <p className="text-sm text-slate-300 text-center w-full">
-                  بانتظار صاحب الغرفة لبدء جولة جديدة أو الرجوع للوبي...
-                </p>
-              )}
-            </section>
-          </motion.div>
+            title={
+              rankedPlayers[0]
+                ? `بطل الأغلبية: ${rankedPlayers[0].name}`
+                : 'النتائج النهائية'
+            }
+            subtitle={`انتهت جميع الأسئلة (${game.totalRounds} جولات)`}
+            entries={rankedPlayers.map((p) => {
+              const pts = game.matchScores[p.id] ?? 0;
+              const matches = game.majorityMatches[p.id] ?? 0;
+              return {
+                id: p.id,
+                name: p.name,
+                avatarId: p.avatarId,
+                isBot: p.isBot,
+                score: pts,
+                subtitle: `وافق الأغلبية ${matches} من ${game.totalRounds}`,
+              };
+            })}
+            currentPlayerId={currentPlayerId}
+            isHost={isHost}
+            playAgainLabel="العب مرة أخرى"
+            lobbyLabel="الرجوع للوبي"
+            waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو الرجوع للوبي..."
+            onPlayAgain={onRestartGame}
+            onReturnToLobby={onReturnToLobby}
+          />
         )}
       </AnimatePresence>
     </motion.div>

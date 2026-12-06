@@ -11,6 +11,7 @@ import {
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { pickRandomTelephonePrompt } from '../../data/telephonePrompts';
+import { useCountdownSound } from '../../hooks/useCountdownSound';
 import {
   getAssignedChainOwnerId,
   getTelephoneStepType,
@@ -95,6 +96,8 @@ export function TelephoneStepView({
     const interval = window.setInterval(updateRemaining, 250);
     return () => window.clearInterval(interval);
   }, [game.stepEndsAt]);
+
+  useCountdownSound(remainingSec, game.phase === 'playing-step' && Boolean(game.stepEndsAt));
 
   const assignedChainOwnerId = useMemo(
     () => getAssignedChainOwnerId(game.seatOrder, currentPlayerId, stepIndex),

@@ -6,11 +6,9 @@ import {
   Crown,
   Dices,
   Flame,
-  RotateCcw,
   Sparkles,
   TrendingDown,
   Trophy,
-  XCircle,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
@@ -26,6 +24,7 @@ import { getBotDifficultyLabel } from '../../lib/botEngine';
 import { getActiveSnakesTurnPlayerId } from '../../lib/snakesLaddersEngine';
 import { sound } from '../../lib/sound';
 import type { Player, RoomState } from '../../types/game';
+import { WinnerPodium, type PodiumEntry } from '../WinnerPodium';
 
 interface SnakesLaddersGameProps {
   room: RoomState;
@@ -225,7 +224,6 @@ export function SnakesLaddersGame({
 
   const seenMoveIdRef = useRef<string | null>(game?.lastMove?.id ?? null);
   const timersRef = useRef<number[]>([]);
-  const playedVictoryRef = useRef(false);
 
   const clearAnimTimers = () => {
     for (const id of timersRef.current) {
@@ -245,7 +243,6 @@ export function SnakesLaddersGame({
       setIsAnimatingMove(false);
       setActiveJumpHighlight(null);
       setEventBanner(null);
-      playedVictoryRef.current = false;
       return;
     }
 
@@ -342,7 +339,7 @@ export function SnakesLaddersGame({
               tone: 'ladder',
             });
           } else {
-            sound.click();
+            sound.wrong();
             setEventBanner({
               text: `لدغ ثعبان ${movingPlayerName}! نزل من ${move.landedSquare} إلى ${move.finalSquare}`,
               tone: 'snake',
@@ -358,10 +355,6 @@ export function SnakesLaddersGame({
         timersRef.current.push(tJump);
       } else if (move.effect === 'win') {
         const tWin = window.setTimeout(() => {
-          if (!playedVictoryRef.current) {
-            playedVictoryRef.current = true;
-            sound.victory();
-          }
           setEventBanner({
             text: `وصل ${movingPlayerName} إلى القمة 100 وفاز بالجولة!`,
             tone: 'win',
@@ -444,6 +437,20 @@ export function SnakesLaddersGame({
   });
 
   const winnerPlayer = game.winnerId ? room.players[game.winnerId] : standings[0];
+  const podiumEntries: PodiumEntry[] = standings.map((p) => {
+    const sq = game.positions[p.id] ?? 0;
+    const rolls = game.rollCounts[p.id] ?? 0;
+    const isWin = game.winnerId === p.id;
+    return {
+      id: p.id,
+      name: p.name,
+      avatarId: p.avatarId,
+      isBot: p.isBot,
+      score: isWin ? 1000 + sq : sq,
+      scoreText: isWin ? 'القمة 100' : `مربع ${sq}`,
+      subtitle: `${rolls} رمية`,
+    };
+  });
 
   return (
     <motion.div
@@ -490,6 +497,20 @@ export function SnakesLaddersGame({
           </button>
         )}
       </header>
+
+      {game.phase === 'finished' && (
+        <WinnerPodium
+          title={`الفائز: ${winnerPlayer?.name ?? 'البطل'}!`}
+          subtitle={`وصل إلى المربع 100 في ${game.rollCounts[winnerPlayer?.id ?? ''] ?? 0} رمية`}
+          entries={podiumEntries}
+          currentPlayerId={currentPlayerId}
+          isHost={isHost}
+          playAgainLabel="جولة جديدة"
+          lobbyLabel="العودة للّوبي"
+          onPlayAgain={() => void onRestartGame()}
+          onReturnToLobby={() => void onReturnToLobby()}
+        />
+      )}
 
       {/* Main 2-Column Stage: 10x10 Board + Controls/Standings Sidebar */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
@@ -791,57 +812,7 @@ export function SnakesLaddersGame({
 
         {/* RIGHT SIDEBAR: Dice Arena, Turn Control & Live Standings */}
         <aside className="lg:col-span-4 space-y-5">
-          {/* Victory Card OR Active Turn & Dice Control */}
-          {game.phase === 'finished' ? (
-            <motion.section
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="rounded-3xl bg-[#161F33] border border-amber-400/40 p-6 text-center space-y-5"
-            >
-              <div className="w-16 h-16 mx-auto rounded-3xl bg-amber-400/15 border border-amber-400/40 text-amber-300 flex items-center justify-center shadow-lg shadow-amber-500/15">
-                <Trophy className="w-8 h-8" />
-              </div>
-
-              <div className="space-y-1.5">
-                <p className="text-xs font-bold text-amber-300">نهاية السباق · القمة 100</p>
-                <h2 className="font-display font-black text-2xl text-white">
-                  الفائز: {winnerPlayer?.name ?? 'البطل'}!
-                </h2>
-                <p className="text-sm text-slate-300 tabular-nums">
-                  وصل إلى المربع 100 في{' '}
-                  <strong className="text-amber-300">
-                    {game.rollCounts[winnerPlayer?.id ?? ''] ?? 0} رمية
-                  </strong>
-                </p>
-              </div>
-
-              {isHost ? (
-                <div className="flex flex-col gap-2.5 pt-1">
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.97 }}
-                    onClick={() => void onRestartGame()}
-                    className="w-full min-h-[50px] px-5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4 stroke-[2.5]" />
-                    <span>العب مرة أخرى</span>
-                  </motion.button>
-                  <button
-                    type="button"
-                    onClick={() => void onReturnToLobby()}
-                    className="w-full min-h-[46px] px-5 rounded-2xl bg-[#0E1525] border border-white/15 hover:border-white/30 text-slate-200 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <XCircle className="w-4 h-4 text-slate-400" />
-                    <span>الرجوع للوبي</span>
-                  </button>
-                </div>
-              ) : (
-                <p className="text-xs text-slate-400">
-                  يمكن لصاحب الغرفة بدء جولة جديدة أو العودة للوبي.
-                </p>
-              )}
-            </motion.section>
-          ) : (
+          {game.phase !== 'finished' && (
             <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-5">
               {/* Active Turn Indicator */}
               <div className="flex items-center justify-between gap-3">

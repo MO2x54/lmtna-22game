@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bot,
-  Crown,
   Hand,
   Layers,
   Play,
@@ -31,6 +30,7 @@ import type {
   Player,
   RoomState,
 } from '../../types/game';
+import { WinnerPodium, type PodiumEntry } from '../WinnerPodium';
 
 interface DominoGameProps {
   room: RoomState;
@@ -307,11 +307,11 @@ export function DominoGame({
     }
   };
 
-  // Sound feedback when round finishes
+  // Sound feedback when round finishes (WinnerPodium handles final victory SFX)
   const prevPhaseRef = useRef(game.phase);
   useEffect(() => {
-    if (prevPhaseRef.current === 'playing' && game.phase !== 'playing') {
-      sound.victory();
+    if (prevPhaseRef.current === 'playing' && game.phase === 'round-results') {
+      sound.roundEnd();
     }
     prevPhaseRef.current = game.phase;
   }, [game.phase]);
@@ -353,6 +353,36 @@ export function DominoGame({
     game.lastMove?.effect === 'play' ||
     game.lastMove?.effect === 'open' ||
     game.lastMove?.effect === 'domino-win';
+
+  const podiumEntries: PodiumEntry[] = useMemo(() => {
+    return game.turnOrder.map((pid) => {
+      const p = playersMap[pid];
+      const teamIdx = getPlayerTeamIndex(pid);
+      if (teamIdx !== null) {
+        const teamScore = game.teamScores[teamIdx] ?? 0;
+        const isWinTeam = teamIdx === game.winnerTeamIndex;
+        return {
+          id: pid,
+          name: p?.name ?? 'لاعب',
+          avatarId: p?.avatarId,
+          isBot: p?.isBot,
+          score: (isWinTeam ? 10000 : 0) + teamScore,
+          scoreText: `${teamScore} نقطة`,
+          subtitle: teamIdx === 0 ? 'الفريق أ' : 'الفريق ب',
+        };
+      }
+      const pts = game.scores[pid] ?? 0;
+      const isWinner = pid === game.winnerId;
+      return {
+        id: pid,
+        name: p?.name ?? 'لاعب',
+        avatarId: p?.avatarId,
+        isBot: p?.isBot,
+        score: (isWinner ? 10000 : 0) + pts,
+        scoreText: `${pts} نقطة`,
+      };
+    });
+  }, [game.turnOrder, game.mode, game.teamScores, game.winnerTeamIndex, game.scores, game.winnerId, playersMap]);
 
   return (
     <motion.div
@@ -570,8 +600,78 @@ export function DominoGame({
           )}
         </div>
 
-        {/* Round / Match End Summary OR Active Domino Chain */}
-        {game.phase !== 'playing' && game.roundSummary ? (
+        {/* Match Finish Podium OR Round End Summary OR Active Domino Chain */}
+        {game.phase === 'finished' ? (
+          <WinnerPodium
+            title={
+              game.mode === 'teams'
+                ? `فاز ${game.winnerTeamIndex === 0 ? 'الفريق أ' : 'الفريق ب'} بالمباراة!`
+                : `فاز ${playersMap[game.winnerId ?? '']?.name ?? 'البطل'} بالمباراة!`
+            }
+            subtitle={
+              game.roundSummary && game.roundSummary.winnerIds.length > 0
+                ? game.mode === 'teams'
+                  ? `${game.roundSummary.winnerTeamIndex === 0 ? 'الفريق أ' : 'الفريق ب'} كسب +${game.roundSummary.pointsEarned} نقطة في الجولة الحاسمة`
+                  : `${playersMap[game.roundSummary.winnerIds[0]]?.name ?? 'الفائز'} حسم المباراة (+${game.roundSummary.pointsEarned} نقطة)`
+                : 'الترتيب النهائي لنقاط المباراة'
+            }
+            entries={podiumEntries}
+            currentPlayerId={currentPlayerId}
+            isHost={isHost}
+            playAgainLabel="مباراة جديدة"
+            lobbyLabel="العودة للّوبي"
+            onPlayAgain={onRestartGame}
+            onReturnToLobby={onReturnToLobby}
+            extraContent={
+              game.roundSummary ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+                  {game.turnOrder.map((pid) => {
+                    const p = playersMap[pid];
+                    const remHand = game.roundSummary?.remainingHandsByPlayer[pid] ?? [];
+                    const remPips = game.roundSummary?.remainingPipsByPlayer[pid] ?? 0;
+                    const isRoundWinner = game.roundSummary?.winnerIds.includes(pid);
+                    return (
+                      <div
+                        key={pid}
+                        className={`rounded-2xl p-3 border space-y-2 ${
+                          isRoundWinner
+                            ? 'bg-emerald-500/10 border-emerald-400/40'
+                            : 'bg-[#0D1321]/75 border-white/[0.07]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-white truncate">
+                            {p?.name ?? 'لاعب'}
+                          </span>
+                          <span className="text-xs font-mono font-bold text-amber-300 tabular-nums">
+                            {remPips} نقطة
+                          </span>
+                        </div>
+                        {remHand.length === 0 ? (
+                          <p className="text-[11px] text-emerald-300 font-semibold">
+                            يد فارغة (صفر)
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5" dir="ltr">
+                            {remHand.map((t) => (
+                              <DominoTileGraphic
+                                key={t.id}
+                                first={t.a}
+                                second={t.b}
+                                orientation="horizontal"
+                                compact
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : undefined
+            }
+          />
+        ) : game.phase !== 'playing' && game.roundSummary ? (
           <motion.div
             initial={{ opacity: 0, scale: 0.97 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -579,20 +679,12 @@ export function DominoGame({
           >
             <div className="text-center space-y-2">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center">
-                {game.phase === 'finished' ? (
-                  <Crown className="w-7 h-7 text-amber-300" />
-                ) : (
-                  <Trophy className="w-7 h-7 text-amber-300" />
-                )}
+                <Trophy className="w-7 h-7 text-amber-300" />
               </div>
               <h2 className="font-display font-extrabold text-2xl text-white">
-                {game.phase === 'finished'
-                  ? game.mode === 'teams'
-                    ? `فاز ${game.winnerTeamIndex === 0 ? 'الفريق أ' : 'الفريق ب'} بالمباراة!`
-                    : `فاز ${playersMap[game.winnerId ?? '']?.name ?? 'البطل'} بالمباراة!`
-                  : game.roundSummary.reason === 'domino'
-                    ? 'دومينو! انتهت الجولة'
-                    : 'قفلة! انتهت الجولة بأقل مجموع'}
+                {game.roundSummary.reason === 'domino'
+                  ? 'دومينو! انتهت الجولة'
+                  : 'قفلة! انتهت الجولة بأقل مجموع'}
               </h2>
               <p className="text-sm text-amber-300 font-semibold tabular-nums">
                 {game.roundSummary.winnerIds.length > 0
@@ -649,41 +741,20 @@ export function DominoGame({
               })}
             </div>
 
-            {/* Next Round / Match Restart Controls */}
+            {/* Next Round Control */}
             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
               {isHost ? (
-                game.phase === 'round-results' ? (
-                  <button
-                    type="button"
-                    onClick={onNextRound}
-                    className="min-h-[48px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <Play className="w-4 h-4 fill-current" />
-                    <span>الجولة التالية</span>
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={onRestartGame}
-                      className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-                    >
-                      <RotateCcw className="w-4 h-4" />
-                      <span>مباراة جديدة</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onReturnToLobby}
-                      className="min-h-[48px] px-6 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] text-white font-display font-bold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-                    >
-                      <ArrowRight className="w-4 h-4" />
-                      <span>رجوع للغرفة</span>
-                    </button>
-                  </>
-                )
+                <button
+                  type="button"
+                  onClick={onNextRound}
+                  className="min-h-[48px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>الجولة التالية</span>
+                </button>
               ) : (
                 <p className="text-xs text-slate-400">
-                  بانتظار صاحب الغرفة لبدء {game.phase === 'round-results' ? 'الجولة التالية' : 'مباراة جديدة'}...
+                  بانتظار صاحب الغرفة لبدء الجولة التالية...
                 </p>
               )}
             </div>

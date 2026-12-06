@@ -1,7 +1,9 @@
+import { useEffect } from 'react';
 import { ArrowLeft, CheckCircle2, Paintbrush, Sparkles, Trophy } from 'lucide-react';
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getDrawConcreteCategoryLabel } from '../../data/drawWords';
+import { sound } from '../../lib/sound';
 import type { DrawGameState, Player } from '../../types/game';
 import { DrawCanvas } from './DrawCanvas';
 
@@ -18,6 +20,10 @@ export function DrawTurnSummary({
   isHost,
   onNextTurn,
 }: DrawTurnSummaryProps) {
+  useEffect(() => {
+    sound.roundEnd();
+  }, []);
+
   const drawer = players.find((p) => p.id === game.drawerId);
   const secretWord = game.currentWord?.word ?? '—';
   const categoryLabel = game.currentWord

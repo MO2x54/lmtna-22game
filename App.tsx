@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { AnimatePresence } from 'motion/react';
-import { FirebaseSetupModal } from './components/FirebaseSetupModal';
 import { GameGuideModal } from './components/GameGuideModal';
 import { GameStageScreen } from './components/GameStageScreen';
 import { Header } from './components/Header';
@@ -44,6 +43,8 @@ export default function App() {
     updateMazadSettings,
     updateTriviaSettings,
     updateBuzzerSettings,
+    updateFlagsSettings,
+    updateProverbsSettings,
     startGame,
     startNextBaraRound,
     markBaraReady,
@@ -163,14 +164,20 @@ export default function App() {
     resolveBuzzerTimeout,
     nextBuzzerRound,
     restartBuzzerGame,
+    submitFlagsAnswer,
+    revealFlagsRound,
+    nextFlagsRound,
+    restartFlagsGame,
+    submitProverbsAnswer,
+    revealProverbsRound,
+    nextProverbsRound,
+    restartProverbsGame,
     returnToLobby,
     kickPlayer,
     addBotPlayer,
-    addDemoPlayer,
   } = useRoom();
 
   const [isMuted, setIsMuted] = useState(() => sound.isMuted());
-  const [showFirebaseGuide, setShowFirebaseGuide] = useState(false);
   const [guideGameId, setGuideGameId] = useState<GameId | null>(null);
 
   const handleToggleMute = () => {
@@ -190,7 +197,6 @@ export default function App() {
         activeGameId={room?.selectedGameId ?? null}
         isMuted={isMuted}
         connectionStatus={connectionStatus}
-        onOpenConnectionInfo={() => setShowFirebaseGuide(true)}
         onOpenGameGuide={(id) => setGuideGameId(id)}
         onToggleMute={handleToggleMute}
         onLeaveRoom={leaveRoom}
@@ -219,7 +225,6 @@ export default function App() {
               players={playersList}
               currentPlayerId={profile.id}
               isHost={isHost}
-              mode={mode}
               error={error}
               onSelectGame={selectGame}
               onOpenGameGuide={(id) => setGuideGameId(id)}
@@ -240,11 +245,12 @@ export default function App() {
               onUpdateMazadSettings={updateMazadSettings}
               onUpdateTriviaSettings={updateTriviaSettings}
               onUpdateBuzzerSettings={updateBuzzerSettings}
+              onUpdateFlagsSettings={updateFlagsSettings}
+              onUpdateProverbsSettings={updateProverbsSettings}
               onAddCustomWyrQuestion={addCustomWyrQuestion}
               onStartGame={startGame}
               onKickPlayer={kickPlayer}
               onAddBot={addBotPlayer}
-              onAddDemoPlayer={addDemoPlayer}
             />
           )}
 
@@ -375,6 +381,14 @@ export default function App() {
               onResolveBuzzerTimeout={resolveBuzzerTimeout}
               onNextBuzzerRound={nextBuzzerRound}
               onRestartBuzzerGame={restartBuzzerGame}
+              onSubmitFlagsAnswer={submitFlagsAnswer}
+              onRevealFlagsRound={revealFlagsRound}
+              onNextFlagsRound={nextFlagsRound}
+              onRestartFlagsGame={restartFlagsGame}
+              onSubmitProverbsAnswer={submitProverbsAnswer}
+              onRevealProverbsRound={revealProverbsRound}
+              onNextProverbsRound={nextProverbsRound}
+              onRestartProverbsGame={restartProverbsGame}
               onReturnToLobby={returnToLobby}
             />
           )}
@@ -382,15 +396,8 @@ export default function App() {
       </main>
 
       <footer className="border-t border-white/[0.06] mt-10">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex items-center justify-center text-xs text-slate-400">
           <span>لمّتنا — ألعاب جماعية عربية أونلاين</span>
-          <button
-            type="button"
-            onClick={() => setShowFirebaseGuide(true)}
-            className="text-slate-400 hover:text-amber-300 transition-colors underline-offset-4 hover:underline cursor-pointer"
-          >
-            إعدادات الربط بـ Firebase Realtime Database
-          </button>
         </div>
       </footer>
 
@@ -398,13 +405,6 @@ export default function App() {
         gameId={guideGameId}
         onSelectGuideGame={(id) => setGuideGameId(id)}
         onClose={() => setGuideGameId(null)}
-      />
-
-      <FirebaseSetupModal
-        isOpen={showFirebaseGuide}
-        mode={mode}
-        connectionStatus={connectionStatus}
-        onClose={() => setShowFirebaseGuide(false)}
       />
     </div>
   );

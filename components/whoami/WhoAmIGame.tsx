@@ -5,14 +5,12 @@ import {
   Bot,
   CheckCircle2,
   Clock,
-  Crown,
   Eye,
   EyeOff,
   HelpCircle,
   Lightbulb,
   Lock,
   MessageCircleQuestion,
-  RotateCcw,
   Send,
   SkipForward,
   Sparkles,
@@ -25,6 +23,7 @@ import {
   getWhoAmIConcreteCategoryLabel,
   WHO_AM_I_QUICK_QUESTIONS,
 } from '../../data/whoAmICharacters';
+import { useCountdownSound } from '../../hooks/useCountdownSound';
 import {
   WHO_AM_I_MAX_GUESSES,
   WHO_AM_I_MAX_HINTS,
@@ -36,6 +35,7 @@ import type {
   WhoAmIAnswerValue,
   WhoAmIGameState,
 } from '../../types/game';
+import { WinnerPodium } from '../WinnerPodium';
 
 interface WhoAmIGameProps {
   room: RoomState;
@@ -105,11 +105,15 @@ export function WhoAmIGame({
     if (game.phase === 'playing-turn') {
       autoEndedTurnRef.current = null;
     } else if (game.phase === 'turn-summary') {
-      sound.reveal();
-    } else if (game.phase === 'final-results') {
-      sound.victory();
+      if (game.turnSummary?.solved) {
+        sound.correct();
+      } else {
+        sound.roundEnd();
+      }
     }
-  }, [game.phase, game.turnIndex]);
+  }, [game.phase, game.turnIndex, game.turnSummary]);
+
+  useCountdownSound(remainingSec, game.phase === 'playing-turn');
 
   useEffect(() => {
     if (game.phase !== 'playing-turn' || !game.turnEndsAt) {
@@ -213,7 +217,10 @@ export function WhoAmIGame({
     try {
       const outcome = await onSubmitGuess(trimmed);
       setGuessInput('');
-      if (outcome === 'wrong') {
+      if (outcome === 'correct') {
+        sound.correct();
+      } else if (outcome === 'wrong') {
+        sound.wrong();
         const leftAfter = Math.max(0, remainingGuesses - 1);
         setGuessFeedback(
           leftAfter > 0
@@ -911,100 +918,30 @@ export function WhoAmIGame({
 
         {/* ================= PHASE 3: FINAL RESULTS ================= */}
         {game.phase === 'final-results' && (
-          <motion.section
+          <WinnerPodium
             key="final-results"
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0 }}
-            className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 space-y-6"
-          >
-            <div className="text-center space-y-2">
-              <div className="w-16 h-16 mx-auto rounded-3xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300">
-                <Trophy className="w-8 h-8" />
-              </div>
-              <h2 className="font-display font-extrabold text-3xl text-white">
-                نهاية جولة «من أنا؟»
-              </h2>
-              {leaderboard[0] && (
-                <p className="text-base text-amber-300 font-bold flex items-center justify-center gap-1.5">
-                  <Crown className="w-4 h-4" />
-                  <span>
-                    الفائز: {leaderboard[0].name} برصيد{' '}
-                    {game.matchScores[leaderboard[0].id] ?? 0} نقطة!
-                  </span>
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-2.5 max-w-2xl mx-auto">
-              {leaderboard.map((p, idx) => {
-                const av = getAvatarById(p.avatarId);
-                return (
-                  <div
-                    key={p.id}
-                    className={`flex items-center justify-between gap-3 p-4 rounded-2xl border ${
-                      idx === 0
-                        ? 'bg-amber-400/12 border-amber-400/35'
-                        : 'bg-[#0E1525] border-white/[0.07]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="font-mono font-extrabold text-base text-amber-300 w-7 tabular-nums">
-                        #{idx + 1}
-                      </span>
-                      <div
-                        className={`w-11 h-11 rounded-2xl ${av.bgClass} flex items-center justify-center text-xl shrink-0`}
-                        aria-hidden="true"
-                      >
-                        {av.emoji}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-display font-bold text-base text-white truncate">
-                            {p.name}
-                          </span>
-                          {idx === 0 && (
-                            <Crown className="w-4 h-4 text-amber-400 shrink-0" />
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-400 tabular-nums">
-                          اكتشف {game.solvedCountByPlayer[p.id] ?? 0} شخصية
-                        </p>
-                      </div>
-                    </div>
-                    <span className="font-mono font-extrabold text-xl text-amber-300 tabular-nums">
-                      {game.matchScores[p.id] ?? 0} ن
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            {isHost ? (
-              <div className="pt-4 border-t border-white/[0.07] flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => void onRestartGame()}
-                  className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>لعب جولة جديدة</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onReturnToLobby}
-                  className="min-h-[48px] px-6 rounded-2xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.1] text-white font-display font-bold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <ArrowRight className="w-4 h-4" />
-                  <span>رجوع للغرفة</span>
-                </button>
-              </div>
-            ) : (
-              <p className="text-center text-xs text-slate-400">
-                بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للغرفة...
-              </p>
-            )}
-          </motion.section>
+            title={
+              leaderboard[0]
+                ? `بطل «من أنا؟»: ${leaderboard[0].name}`
+                : 'نهاية جولة «من أنا؟»'
+            }
+            subtitle={`نهاية التحدي · ${game.turnOrder.length} أدوار`}
+            entries={leaderboard.map((p) => ({
+              id: p.id,
+              name: p.name,
+              avatarId: p.avatarId,
+              isBot: p.isBot,
+              score: game.matchScores[p.id] ?? 0,
+              subtitle: `اكتشف ${game.solvedCountByPlayer[p.id] ?? 0} شخصية`,
+            }))}
+            currentPlayerId={currentPlayerId}
+            isHost={isHost}
+            playAgainLabel="لعب جولة جديدة"
+            lobbyLabel="رجوع للغرفة"
+            waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للغرفة..."
+            onPlayAgain={() => void onRestartGame()}
+            onReturnToLobby={onReturnToLobby}
+          />
         )}
       </AnimatePresence>
     </motion.div>

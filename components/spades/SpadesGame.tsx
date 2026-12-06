@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bot,
@@ -6,7 +6,6 @@ import {
   RotateCcw,
   Spade,
   Sparkles,
-  Trophy,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
@@ -23,6 +22,7 @@ import type {
   SpadesGameState,
   SpadesSuit,
 } from '../../types/game';
+import { WinnerPodium, type PodiumEntry } from '../WinnerPodium';
 
 interface SpadesGameProps {
   room: RoomState;
@@ -136,6 +136,32 @@ export function SpadesGame({
       window.setTimeout(() => setIsBusy(false), 220);
     }
   };
+
+  const prevPhaseRef = useRef(game.phase);
+  useEffect(() => {
+    if (prevPhaseRef.current !== 'round-results' && game.phase === 'round-results') {
+      sound.roundEnd();
+    }
+    prevPhaseRef.current = game.phase;
+  }, [game.phase]);
+
+  const podiumEntries: PodiumEntry[] = useMemo(() => {
+    return game.turnOrder.map((pid) => {
+      const p = playersMap[pid];
+      const teamIdx = getSpadesTeamIndex(game.turnOrder, pid) ?? 0;
+      const teamScore = game.teamScores[teamIdx] ?? 0;
+      const isWinnerTeam = teamIdx === game.winnerTeamIndex;
+      return {
+        id: pid,
+        name: p?.name ?? 'لاعب',
+        avatarId: p?.avatarId,
+        isBot: p?.isBot,
+        score: (isWinnerTeam ? 10000 : 0) + teamScore,
+        scoreText: `${teamScore} نقطة`,
+        subtitle: teamIdx === 0 ? 'الفريق الأول' : 'الفريق الثاني',
+      };
+    });
+  }, [game.turnOrder, game.teamScores, game.winnerTeamIndex, playersMap]);
 
   const handlePlay = async (cardId: string) => {
     if (game.phase !== 'playing' || !isMyTurn || isBusy || !legalCardIds.has(cardId)) return;
@@ -292,18 +318,53 @@ export function SpadesGame({
       </section>
 
       {/* Main Stage */}
-      {(game.phase === 'round-results' || game.phase === 'finished') && game.roundSummary ? (
+      {game.phase === 'finished' && game.roundSummary ? (
+        <WinnerPodium
+          title={`فاز ${game.winnerTeamIndex === 0 ? 'الفريق الأول' : 'الفريق الثاني'} بالمباراة!`}
+          subtitle={`النتيجة النهائية بعد ${game.roundNumber} جولات`}
+          entries={podiumEntries}
+          currentPlayerId={currentPlayerId}
+          isHost={isHost}
+          playAgainLabel="مباراة جديدة"
+          lobbyLabel="العودة للّوبي"
+          onPlayAgain={onRestartGame}
+          onReturnToLobby={onReturnToLobby}
+          extraContent={
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+              {game.roundSummary.teams.map((t) => (
+                <div
+                  key={t.teamIndex}
+                  className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-4 space-y-2 text-sm"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-display font-bold text-white">
+                      {t.teamIndex === 0 ? 'الفريق الأول' : 'الفريق الثاني'}
+                    </span>
+                    <span
+                      dir="ltr"
+                      className={`font-mono font-extrabold ${
+                        t.totalDelta >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                      }`}
+                    >
+                      {t.totalDelta >= 0 ? `+${t.totalDelta}` : t.totalDelta}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 tabular-nums">
+                    العقد: {t.teamBid} · المحقق: {t.teamTricks} · الأكياس: +{t.bagsGained}
+                  </p>
+                  <p className="text-xs text-amber-300 font-bold tabular-nums">
+                    الإجمالي النهائي: {t.newScore} نقطة
+                  </p>
+                </div>
+              ))}
+            </div>
+          }
+        />
+      ) : game.phase === 'round-results' && game.roundSummary ? (
         <section className="rounded-3xl bg-[#161F33] border border-amber-400/30 p-6 space-y-5">
           <div className="text-center space-y-1">
-            {game.phase === 'finished' && (
-              <div className="w-14 h-14 mx-auto mb-2 rounded-2xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center">
-                <Trophy className="w-7 h-7 text-amber-300" />
-              </div>
-            )}
             <h2 className="font-display font-extrabold text-2xl text-white">
-              {game.phase === 'finished'
-                ? `فاز ${game.winnerTeamIndex === 0 ? 'الفريق الأول' : 'الفريق الثاني'} بالمباراة!`
-                : `نتيجة الجولة ${game.roundSummary.roundNumber}`}
+              {`نتيجة الجولة ${game.roundSummary.roundNumber}`}
             </h2>
           </div>
 
@@ -339,25 +400,14 @@ export function SpadesGame({
           <div className="flex justify-center gap-3 pt-2">
             {isHost ? (
               <>
-                {game.phase === 'round-results' ? (
-                  <button
-                    type="button"
-                    onClick={onNextRound}
-                    className="min-h-[46px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>الجولة التالية</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onRestartGame}
-                    className="min-h-[46px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>مباراة جديدة</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={onNextRound}
+                  className="min-h-[46px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>الجولة التالية</span>
+                </button>
                 <button
                   type="button"
                   onClick={onReturnToLobby}

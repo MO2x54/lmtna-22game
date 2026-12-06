@@ -7,19 +7,16 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  Crown,
   Edit3,
   EyeOff,
   PenTool,
-  RotateCcw,
   Send,
-  Sparkles,
-  Trophy,
   Users,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getSharedQuizCategoryLabel } from '../../data/quizCategories';
+import { useCountdownSound } from '../../hooks/useCountdownSound';
 import {
   haveAllActiveIkhdaahomBluffsSubmitted,
   haveAllActiveIkhdaahomVotesCast,
@@ -28,6 +25,7 @@ import {
 } from '../../lib/ikhdaahomEngine';
 import { sound } from '../../lib/sound';
 import type { IkhdaahomGameState, Player, RoomState } from '../../types/game';
+import { WinnerPodium } from '../WinnerPodium';
 
 interface IkhdaahomGameProps {
   room: RoomState;
@@ -120,11 +118,18 @@ export function IkhdaahomGame({
       autoRevealedRoundRef.current = null;
       sound.reveal();
     } else if (game.phase === 'round-results') {
-      sound.reveal();
-    } else if (game.phase === 'final-results') {
-      sound.victory();
+      if (game.roundSummary?.truthFinders.includes(currentPlayerId)) {
+        sound.correct();
+      } else {
+        sound.roundEnd();
+      }
     }
-  }, [game.phase, game.roundNumber]);
+  }, [game.phase, game.roundNumber, currentPlayerId, game.roundSummary]);
+
+  useCountdownSound(
+    remainingSec,
+    game.phase === 'writing-bluff' || game.phase === 'voting',
+  );
 
   // Synced phase countdown timer
   useEffect(() => {
@@ -792,122 +797,34 @@ export function IkhdaahomGame({
 
         {/* ==================== PHASE 4: FINAL RESULTS ==================== */}
         {game.phase === 'final-results' && (
-          <motion.div
+          <WinnerPodium
             key="ikh-final-results"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.24 }}
-            className="space-y-6"
-          >
-            <section className="rounded-3xl bg-[#161F33] border border-amber-400/35 p-6 sm:p-8 text-center space-y-3">
-              <div className="w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center mx-auto">
-                <Trophy className="w-7 h-7" />
-              </div>
-              <p className="text-xs font-bold text-amber-300 tabular-nums">
-                انتهت جميع الجولات ({game.totalRounds} جولات)
-              </p>
-              <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
-                {rankedPlayers[0]
-                  ? `أستاذ الخداع: ${rankedPlayers[0].name}!`
-                  : 'النتائج النهائية'}
-              </h2>
-              <p className="text-sm text-slate-400">
-                مزيج من دهاء التأليف وكشف أكاذيب الأصدقاء طوال المباراة.
-              </p>
-            </section>
-
-            {/* Leaderboard */}
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">
-              <h3 className="font-display font-bold text-lg text-white flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-400" />
-                <span>ترتيب اللاعبين</span>
-              </h3>
-
-              <ul className="divide-y divide-white/[0.06]">
-                {rankedPlayers.map((p, index) => {
-                  const av = getAvatarById(p.avatarId);
-                  const pts = game.matchScores[p.id] ?? 0;
-                  const roomTotal = room.scores?.[p.id] ?? pts;
-                  return (
-                    <li
-                      key={p.id}
-                      className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className={`w-7 text-center font-mono font-bold text-sm tabular-nums ${
-                            index === 0 ? 'text-amber-300' : 'text-slate-400'
-                          }`}
-                        >
-                          #{index + 1}
-                        </span>
-                        <div
-                          className={`w-10 h-10 rounded-xl ${av.bgClass} flex items-center justify-center text-lg shrink-0`}
-                          aria-hidden="true"
-                        >
-                          {av.emoji}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-semibold text-white text-sm sm:text-base truncate">
-                              {p.name}
-                            </span>
-                            {index === 0 && (
-                              <Crown className="w-4 h-4 text-amber-400 shrink-0" />
-                            )}
-                            {p.isBot && (
-                              <Bot
-                                className="w-3.5 h-3.5 text-amber-300 shrink-0"
-                                aria-label="بوت"
-                              />
-                            )}
-                          </div>
-                          <p className="text-xs text-slate-400 tabular-nums">
-                            رصيد الغرفة الكلي: {roomTotal} نقطة
-                          </p>
-                        </div>
-                      </div>
-
-                      <span className="font-mono font-bold text-base text-amber-300 tabular-nums shrink-0">
-                        {pts} نقطة
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-
-            {/* Final Actions */}
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              {isHost ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={onReturnToLobby}
-                    className="min-h-[48px] px-5 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-white/25 text-slate-200 font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <ArrowRight className="w-4 h-4" />
-                    <span>الرجوع للوبي</span>
-                  </button>
-
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.97 }}
-                    onClick={() => void onRestartGame()}
-                    className="min-h-[50px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>العب مرة أخرى</span>
-                  </motion.button>
-                </>
-              ) : (
-                <p className="text-sm text-slate-300 text-center w-full">
-                  بانتظار صاحب الغرفة لبدء جولة جديدة أو الرجوع للوبي...
-                </p>
-              )}
-            </section>
-          </motion.div>
+            title={
+              rankedPlayers[0]
+                ? `أستاذ الخداع: ${rankedPlayers[0].name}`
+                : 'النتائج النهائية'
+            }
+            subtitle={`انتهت جميع الجولات (${game.totalRounds} جولات)`}
+            entries={rankedPlayers.map((p) => {
+              const pts = game.matchScores[p.id] ?? 0;
+              const roomTotal = room.scores?.[p.id] ?? pts;
+              return {
+                id: p.id,
+                name: p.name,
+                avatarId: p.avatarId,
+                isBot: p.isBot,
+                score: pts,
+                subtitle: `رصيد الغرفة الكلي: ${roomTotal} نقطة`,
+              };
+            })}
+            currentPlayerId={currentPlayerId}
+            isHost={isHost}
+            playAgainLabel="العب مرة أخرى"
+            lobbyLabel="الرجوع للوبي"
+            waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو الرجوع للوبي..."
+            onPlayAgain={() => void onRestartGame()}
+            onReturnToLobby={onReturnToLobby}
+          />
         )}
       </AnimatePresence>
     </motion.div>

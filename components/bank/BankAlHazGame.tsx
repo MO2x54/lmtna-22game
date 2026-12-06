@@ -17,12 +17,10 @@ import {
   Landmark,
   Lock,
   Receipt,
-  RotateCcw,
   ScrollText,
   ShieldAlert,
   Sparkles,
   Train,
-  Trophy,
   X,
   Zap,
 } from 'lucide-react';
@@ -55,6 +53,7 @@ import {
 import { getBotDifficultyLabel, isAutomatedPlayer } from '../../lib/botEngine';
 import { sound } from '../../lib/sound';
 import type { BankGameState, Player, RoomState } from '../../types/game';
+import { WinnerPodium, type PodiumEntry } from '../WinnerPodium';
 import { BankTradeModal } from './BankTradeModal';
 
 interface BankAlHazGameProps {
@@ -330,12 +329,6 @@ export function BankAlHazGame({
     };
   }, [game.lastMove, game.positions]);
 
-  useEffect(() => {
-    if (game.phase === 'finished') {
-      sound.victory();
-    }
-  }, [game.phase]);
-
   const activePlayerId = getActiveBankTurnPlayerId(room, game);
   const activePlayer = activePlayerId ? playerMap[activePlayerId] : null;
   const isMyTurn = game.phase === 'playing' && activePlayerId === currentPlayerId;
@@ -444,118 +437,43 @@ export function BankAlHazGame({
   // ---------------- VICTORY VIEW ----------------
   if (game.phase === 'finished') {
     const winner = game.winnerId ? playerMap[game.winnerId] : rankedPlayers[0];
-    const winnerAvatar = winner ? getAvatarById(winner.avatarId) : null;
+    const podiumEntries: PodiumEntry[] = rankedPlayers.map((p) => {
+      const bankrupt = Boolean(game.bankruptIds[p.id]);
+      const worth = computeBankNetWorth(game, p.id);
+      const ownedCount = Object.values(game.properties ?? {}).filter(
+        (pr) => pr.ownerId === p.id,
+      ).length;
+      return {
+        id: p.id,
+        name: p.name,
+        avatarId: p.avatarId,
+        isBot: p.isBot,
+        score: bankrupt ? -100000 : worth,
+        scoreText: bankrupt ? 'إفلاس' : worth.toLocaleString('ar-EG'),
+        subtitle: bankrupt
+          ? 'خارج المنافسة'
+          : `نقداً ${(game.cash[p.id] ?? 0).toLocaleString('ar-EG')} · ${ownedCount} عقار`,
+      };
+    });
 
     return (
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6"
-      >
-        <section className="rounded-3xl bg-[#161F33] border border-amber-400/35 p-6 sm:p-8 text-center space-y-5 shadow-xl shadow-black/30">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-3xl bg-amber-400/15 border border-amber-400/40 text-amber-300 mx-auto">
-            <Trophy className="w-8 h-8" />
-          </div>
-
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold text-amber-300">
-              انتهت جولة بنك الحظ · غرفة {room.code}
-            </p>
-            <h1 className="font-display font-extrabold text-3xl sm:text-4xl text-white">
-              {winner ? `الفائز: ${winner.name}` : 'انتهت الجولة!'}
-            </h1>
-            {winner && (
-              <p className="text-sm text-slate-300 tabular-nums">
-                {winnerAvatar?.emoji} إجمالي الثروة:{' '}
-                <span className="font-bold text-amber-300">
-                  {computeBankNetWorth(game, winner.id).toLocaleString('ar-EG')}
-                </span>
-              </p>
-            )}
-          </div>
-
-          <div className="max-w-xl mx-auto space-y-2.5 pt-2 text-right">
-            {rankedPlayers.map((p, idx) => {
-              const av = getAvatarById(p.avatarId);
-              const bankrupt = Boolean(game.bankruptIds[p.id]);
-              const worth = computeBankNetWorth(game, p.id);
-              const ownedCount = Object.values(game.properties ?? {}).filter(
-                (pr) => pr.ownerId === p.id,
-              ).length;
-              return (
-                <div
-                  key={p.id}
-                  className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border ${
-                    idx === 0 && !bankrupt
-                      ? 'bg-amber-400/12 border-amber-400/45'
-                      : 'bg-[#0E1525] border-white/[0.07]'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="font-mono text-sm font-bold text-amber-300 w-6 text-center tabular-nums">
-                      #{idx + 1}
-                    </span>
-                    <span
-                      className={`w-9 h-9 rounded-xl ${av.bgClass} flex items-center justify-center text-lg shrink-0`}
-                    >
-                      {av.emoji}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-sm text-white truncate">
-                          {p.name}
-                        </span>
-                        {p.isBot && <Bot className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
-                      </div>
-                      <p className="text-xs text-slate-400 tabular-nums">
-                        {bankrupt
-                          ? 'مفلس'
-                          : `نقداً ${(game.cash[p.id] ?? 0).toLocaleString('ar-EG')} · ${ownedCount} عقار`}
-                      </p>
-                    </div>
-                  </div>
-                  <span
-                    className={`font-mono font-bold text-base tabular-nums ${
-                      bankrupt ? 'text-rose-400' : 'text-amber-300'
-                    }`}
-                  >
-                    {bankrupt ? 'إفلاس' : worth.toLocaleString('ar-EG')}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-3">
-            {isHost ? (
-              <>
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  onClick={() => void runSafeAction(onRestartGame)}
-                  className="min-h-[48px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>العب مرة أخرى</span>
-                </motion.button>
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  onClick={onReturnToLobby}
-                  className="min-h-[48px] px-6 rounded-2xl bg-[#0E1525] border border-white/15 hover:border-amber-400/50 text-slate-200 font-display font-bold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <ArrowRight className="w-4 h-4" />
-                  <span>العودة للوبي</span>
-                </motion.button>
-              </>
-            ) : (
-              <p className="text-xs text-slate-400">
-                بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للوبي...
-              </p>
-            )}
-          </div>
-        </section>
-      </motion.div>
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
+        <WinnerPodium
+          title={winner ? `الفائز: ${winner.name}` : 'انتهت جولة بنك الحظ!'}
+          subtitle={
+            winner
+              ? `إجمالي الثروة: ${computeBankNetWorth(game, winner.id).toLocaleString('ar-EG')} عملة`
+              : undefined
+          }
+          entries={podiumEntries}
+          currentPlayerId={currentPlayerId}
+          isHost={isHost}
+          playAgainLabel="جولة جديدة"
+          lobbyLabel="العودة للّوبي"
+          onPlayAgain={() => void runSafeAction(onRestartGame)}
+          onReturnToLobby={onReturnToLobby}
+        />
+      </div>
     );
   }
 

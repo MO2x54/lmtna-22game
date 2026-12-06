@@ -1,10 +1,8 @@
 import {
   ArrowLeft,
-  ArrowRight,
   CheckCircle2,
   Crown,
   KeyRound,
-  RotateCcw,
   Trophy,
   XCircle,
 } from 'lucide-react';
@@ -12,6 +10,7 @@ import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getBaraCategoryLabel } from '../../data/baraWords';
 import type { BaraGameState, Player } from '../../types/game';
+import { WinnerPodium, type PodiumEntry } from '../WinnerPodium';
 
 interface BaraResultsProps {
   game: BaraGameState;
@@ -48,6 +47,40 @@ export function BaraResults({
   const outsiderCaught = Boolean(result?.outsiderCaught);
   const outsiderGuessedCorrectly = Boolean(result?.outsiderGuessedCorrectly);
 
+  const podiumEntries: PodiumEntry[] = leaderboard.map((player) => {
+    const total = scores[player.id] ?? 0;
+    const gained = result?.pointsAwarded[player.id] ?? 0;
+    const isOut = player.id === game.outsiderId;
+    return {
+      id: player.id,
+      name: player.name,
+      avatarId: player.avatarId,
+      isBot: player.isBot,
+      score: total,
+      scoreText: `${total} نقطة`,
+      subtitle:
+        gained > 0
+          ? `+${gained} هذه الجولة`
+          : isOut
+            ? 'برا السالفة'
+            : undefined,
+    };
+  });
+
+  const outcomeTitle = outsiderCaught
+    ? 'كشفتم اللي برا السالفة!'
+    : `${outsider?.name ?? 'اللاعب'} نجح يهرب ومحدش كشفه!`;
+
+  const outcomeSubtitle = outsiderCaught
+    ? outsiderGuessedCorrectly
+      ? `الجولة ${game.roundNumber} (${categoryLabel}) · ${outsider?.name} خمّن الكلمة السرية صح وخطف +١٥٠ نقطة إضافية!`
+      : `الجولة ${game.roundNumber} (${categoryLabel}) · كل من صوّت صح كسب +١٠٠ نقطة.${
+          game.outsiderGuess
+            ? ` (${outsider?.name} خمّن «${game.outsiderGuess}»).`
+            : ''
+        }`
+    : `الجولة ${game.roundNumber} (${categoryLabel}) · برا السالفة خدع المجموعة وكسب +٢٠٠ نقطة!`;
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
@@ -56,64 +89,49 @@ export function BaraResults({
       transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
       className="space-y-6 sm:space-y-8"
     >
-      {/* Hero Outcome Reveal Card */}
-      <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 space-y-6">
-        <div className="text-center space-y-2">
-          <p className="text-xs font-semibold text-amber-300 tabular-nums">
-            نتيجة الجولة {game.roundNumber} · القسم: {categoryLabel}
-          </p>
-
-          <h2 className="font-display font-extrabold text-2xl sm:text-4xl text-white [text-wrap:balance]">
-            {outsiderCaught
-              ? 'كشفتم اللي برا السالفة!'
-              : `${outsider?.name ?? 'اللاعب'} نجح يهرب ومحدش كشفه!`}
-          </h2>
-
-          <p className="text-sm sm:text-base text-slate-300 max-w-2xl mx-auto">
-            {outsiderCaught
-              ? outsiderGuessedCorrectly
-                ? `كل من صوّت صح كسب +١٠٠ نقطة، لكن ${outsider?.name} خمّن الكلمة السرية صح وخطف +١٥٠ نقطة إضافية!`
-                : `كل من صوّت صح كسب +١٠٠ نقطة.${
-                    game.outsiderGuess
-                      ? ` (${outsider?.name} خمّن «${game.outsiderGuess}» وكانت خاطئة).`
-                      : ''
-                  }`
-              : `برا السالفة خدع المجموعة وكسب +٢٠٠ نقطة كاملة في هذه الجولة!`}
-          </p>
-        </div>
-
-        {/* Outsider + Secret Word Reveal Split */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-white/[0.08] rounded-2xl bg-[#0E1525] border border-white/[0.07]">
-          <div className="p-5 flex items-center gap-4">
-            {outsiderAvatar && (
-              <div
-                className={`w-14 h-14 rounded-2xl ${outsiderAvatar.bgClass} border border-rose-400/30 flex items-center justify-center text-3xl shrink-0`}
-                aria-hidden="true"
-              >
-                {outsiderAvatar.emoji}
+      {/* Winner Podium + Outsider & Secret Word Reveal */}
+      <WinnerPodium
+        title={outcomeTitle}
+        subtitle={outcomeSubtitle}
+        entries={podiumEntries}
+        isHost={isHost}
+        playAgainLabel="جولة جديدة"
+        lobbyLabel="العودة للّوبي"
+        onPlayAgain={onNextRound}
+        onReturnToLobby={onReturnToLobby}
+        extraContent={
+          <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-white/[0.08] rounded-2xl bg-[#0E1525] border border-white/[0.07]">
+            <div className="p-5 flex items-center gap-4">
+              {outsiderAvatar && (
+                <div
+                  className={`w-14 h-14 rounded-2xl ${outsiderAvatar.bgClass} border border-rose-400/30 flex items-center justify-center text-3xl shrink-0`}
+                  aria-hidden="true"
+                >
+                  {outsiderAvatar.emoji}
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="text-xs text-slate-400">اللي كان برا السالفة</p>
+                <p className="font-display font-extrabold text-xl sm:text-2xl text-rose-300 truncate">
+                  {outsider?.name ?? '—'}
+                </p>
               </div>
-            )}
-            <div className="min-w-0">
-              <p className="text-xs text-slate-400">اللي كان برا السالفة</p>
-              <p className="font-display font-extrabold text-xl sm:text-2xl text-rose-300 truncate">
-                {outsider?.name ?? '—'}
-              </p>
             </div>
-          </div>
 
-          <div className="p-5 flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
-              <KeyRound className="w-7 h-7" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs text-slate-400">الكلمة السرية الصحيحة</p>
-              <p className="font-display font-extrabold text-xl sm:text-2xl text-amber-300 truncate">
-                {game.secretWord}
-              </p>
+            <div className="p-5 flex items-center gap-4">
+              <div className="w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
+                <KeyRound className="w-7 h-7" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs text-slate-400">الكلمة السرية الصحيحة</p>
+                <p className="font-display font-extrabold text-xl sm:text-2xl text-amber-300 truncate">
+                  {game.secretWord}
+                </p>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        }
+      />
 
       {/* Two-Column Breakdown: Votes + Cumulative Leaderboard */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
@@ -251,42 +269,6 @@ export function BaraResults({
           </ol>
         </section>
       </div>
-
-      {/* Bottom Action Bar */}
-      <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
-        {isHost ? (
-          <>
-            <p className="text-sm text-slate-300">
-              هل أنتم مستعدون لجولة جديدة بكلمة سرية جديدة؟
-            </p>
-            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.97 }}
-                onClick={onNextRound}
-                className="flex-1 sm:flex-initial min-h-[50px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>جولة جديدة</span>
-              </motion.button>
-
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.97 }}
-                onClick={onReturnToLobby}
-                className="flex-1 sm:flex-initial min-h-[50px] px-5 rounded-2xl bg-[#0E1525] border border-white/15 hover:border-white/30 text-slate-100 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <ArrowRight className="w-4 h-4" />
-                <span>الرجوع للوبي</span>
-              </motion.button>
-            </div>
-          </>
-        ) : (
-          <p className="text-sm text-slate-400 text-center w-full">
-            بانتظار صاحب الغرفة لبدء جولة جديدة أو الرجوع للوبي...
-          </p>
-        )}
-      </section>
     </motion.div>
   );
 }

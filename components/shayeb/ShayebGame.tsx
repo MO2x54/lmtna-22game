@@ -7,8 +7,6 @@ import {
   Hand,
   RotateCcw,
   Skull,
-  Sparkles,
-  Trophy,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
@@ -24,6 +22,7 @@ import type {
   ShayebGameState,
   ShayebSuit,
 } from '../../types/game';
+import { WinnerPodium, type PodiumEntry } from '../WinnerPodium';
 
 interface ShayebGameProps {
   room: RoomState;
@@ -110,6 +109,34 @@ export function ShayebGame({
   const donorCardCount = donorId ? (game.hands[donorId]?.length ?? 0) : 0;
   const myHand = game.hands[currentPlayerId] ?? [];
   const loserPlayer = game.loserId ? playersMap[game.loserId] : undefined;
+
+  const podiumEntries: PodiumEntry[] = useMemo(() => {
+    const entries: PodiumEntry[] = game.winnersOrder.map((wid, idx) => {
+      const wp = playersMap[wid];
+      return {
+        id: wid,
+        name: wp?.name ?? 'لاعب',
+        avatarId: wp?.avatarId,
+        isBot: wp?.isBot,
+        score: (game.turnOrder.length - idx) * 100,
+        scoreText: `ناجٍ #${idx + 1}`,
+        subtitle: 'تخلص من أوراقه بأمان',
+      };
+    });
+    if (game.loserId && !game.winnersOrder.includes(game.loserId)) {
+      const lp = playersMap[game.loserId];
+      entries.push({
+        id: game.loserId,
+        name: lp?.name ?? 'لاعب',
+        avatarId: lp?.avatarId,
+        isBot: lp?.isBot,
+        score: 0,
+        scoreText: 'معه الشايب',
+        subtitle: 'خاسر الجولة',
+      });
+    }
+    return entries;
+  }, [game.winnersOrder, game.loserId, game.turnOrder.length, playersMap]);
 
   const handlePickCard = async (idx: number) => {
     if (!isMyTurn || isBusy) return;
@@ -240,67 +267,17 @@ export function ShayebGame({
       </section>
 
       {game.phase === 'finished' ? (
-        <section className="rounded-3xl bg-[#161F33] border border-amber-400/35 p-6 sm:p-8 text-center space-y-5">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center">
-            <Skull className="w-8 h-8 text-rose-300" />
-          </div>
-          <div className="space-y-1">
-            <p className="text-xs font-bold text-rose-300">انتهت الجولة!</p>
-            <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
-              بقي الشايب مع: {loserPlayer?.name ?? '—'}
-            </h2>
-            <p className="text-sm text-slate-400">
-              حصل الناجون على نقاط الترتيب في رصيد الغرفة!
-            </p>
-          </div>
-
-          {game.winnersOrder.length > 0 && (
-            <div className="max-w-md mx-auto space-y-2 text-right">
-              {game.winnersOrder.map((wid, idx) => {
-                const wp = playersMap[wid];
-                const avatar = getAvatarById(wp?.avatarId ?? 'fox');
-                return (
-                  <div
-                    key={wid}
-                    className="flex items-center justify-between p-3 rounded-2xl bg-[#0E1525] border border-white/[0.06]"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Trophy className="w-4 h-4 text-emerald-400" />
-                      <span className={`w-8 h-8 rounded-xl ${avatar.bgClass} flex items-center justify-center`}>
-                        {avatar.emoji}
-                      </span>
-                      <span className="font-bold text-sm text-white">{wp?.name ?? 'لاعب'}</span>
-                    </div>
-                    <span className="text-xs font-bold text-emerald-300">
-                      ناجٍ #{idx + 1}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {isHost && (
-            <div className="flex justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={onRestartGame}
-                className="min-h-[46px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>جولة جديدة</span>
-              </button>
-              <button
-                type="button"
-                onClick={onReturnToLobby}
-                className="min-h-[46px] px-6 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] text-white font-display font-bold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>رجوع للغرفة</span>
-              </button>
-            </div>
-          )}
-        </section>
+        <WinnerPodium
+          title={`بقي الشايب مع: ${loserPlayer?.name ?? '—'}`}
+          subtitle="تم منح نقاط الترتيب للناجين في رصيد الغرفة!"
+          entries={podiumEntries}
+          currentPlayerId={currentPlayerId}
+          isHost={isHost}
+          playAgainLabel="جولة جديدة"
+          lobbyLabel="العودة للّوبي"
+          onPlayAgain={onRestartGame}
+          onReturnToLobby={onReturnToLobby}
+        />
       ) : (
         <div className="space-y-5">
           {/* Draw Zone */}

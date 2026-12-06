@@ -5,6 +5,7 @@ import {
   subscribeToFirebaseConnection,
   type RealtimeConnectionStatus,
 } from '../lib/firebaseConfig';
+import { normalizePlayerName } from '../lib/playerName';
 import { sound } from '../lib/sound';
 import { getRoomService, normalizeRoomCode } from '../services/roomService';
 import type {
@@ -18,6 +19,7 @@ import type {
   DominoSide,
   DrawSettings,
   DrawStroke,
+  FlagsSettings,
   GameId,
   IkhdaahomSettings,
   LetterSettings,
@@ -27,6 +29,7 @@ import type {
   MeenSettings,
   Player,
   PlayerProfile,
+  ProverbsSettings,
   RoomState,
   SnakesLaddersSettings,
   SpadesSettings,
@@ -39,6 +42,8 @@ import type {
 } from '../types/game';
 
 const PROFILE_STORAGE_KEY = 'lametna_player_profile_v1';
+const TAB_PLAYER_ID_KEY = 'lametna_tab_player_id';
+const TAB_PLAYER_NAME_KEY = 'lametna_tab_player_name';
 
 function generatePlayerId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -47,39 +52,8 @@ function generatePlayerId(): string {
   return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function loadInitialProfile(): PlayerProfile {
-  try {
-    let tabPlayerId = sessionStorage.getItem('lametna_tab_player_id');
-    if (!tabPlayerId) {
-      tabPlayerId = generatePlayerId();
-      sessionStorage.setItem('lametna_tab_player_id', tabPlayerId);
-    }
-
-    const savedRaw = localStorage.getItem(PROFILE_STORAGE_KEY);
-    if (savedRaw) {
-      const saved = JSON.parse(savedRaw) as Partial<PlayerProfile>;
-      return {
-        id: tabPlayerId,
-        name: typeof saved.name === 'string' ? saved.name : '',
-        avatarId:
-          typeof saved.avatarId === 'string' && AVATARS.some((a) => a.id === saved.avatarId)
-            ? saved.avatarId
-            : AVATARS[0].id,
-      };
-    }
-
-    return {
-      id: tabPlayerId,
-      name: '',
-      avatarId: AVATARS[Math.floor(Math.random() * AVATARS.length)].id,
-    };
-  } catch {
-    return {
-      id: generatePlayerId(),
-      name: '',
-      avatarId: AVATARS[0].id,
-    };
-  }
+function pickRandomAvatarId(): string {
+  return AVATARS[Math.floor(Math.random() * AVATARS.length)].id;
 }
 
 function getInviteCodeFromUrl(): string {
@@ -90,6 +64,58 @@ function getInviteCodeFromUrl(): string {
   }
   const params = new URLSearchParams(window.location.search);
   return normalizeRoomCode(params.get('room') || '');
+}
+
+function loadInitialProfile(): PlayerProfile {
+  try {
+    let tabPlayerId = sessionStorage.getItem(TAB_PLAYER_ID_KEY);
+    if (!tabPlayerId) {
+      tabPlayerId = generatePlayerId();
+      sessionStorage.setItem(TAB_PLAYER_ID_KEY, tabPlayerId);
+    }
+
+    const tabPlayerName = sessionStorage.getItem(TAB_PLAYER_NAME_KEY);
+    const hasInviteLink = getInviteCodeFromUrl().length === 4;
+
+    // Never pre-fill another user's saved localStorage name when arriving via an invite link
+    if (hasInviteLink) {
+      return {
+        id: tabPlayerId,
+        name: typeof tabPlayerName === 'string' ? tabPlayerName : '',
+        avatarId: pickRandomAvatarId(),
+      };
+    }
+
+    const savedRaw = localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (savedRaw) {
+      const saved = JSON.parse(savedRaw) as Partial<PlayerProfile>;
+      return {
+        id: tabPlayerId,
+        name:
+          typeof tabPlayerName === 'string'
+            ? tabPlayerName
+            : typeof saved.name === 'string'
+              ? saved.name
+              : '',
+        avatarId:
+          typeof saved.avatarId === 'string' && AVATARS.some((a) => a.id === saved.avatarId)
+            ? saved.avatarId
+            : AVATARS[0].id,
+      };
+    }
+
+    return {
+      id: tabPlayerId,
+      name: typeof tabPlayerName === 'string' ? tabPlayerName : '',
+      avatarId: pickRandomAvatarId(),
+    };
+  } catch {
+    return {
+      id: generatePlayerId(),
+      name: '',
+      avatarId: AVATARS[0].id,
+    };
+  }
 }
 
 function syncRoomParamInUrl(code: string | null) {
@@ -117,7 +143,8 @@ export function useRoom() {
   );
 
   const prevPlayerCountRef = useRef<number>(0);
-  const autoJoinedInviteRef = useRef<boolean>(false);
+  const reclaimInFlightRef = useRef<boolean>(false);
+  const intentionallyLeavingRef = useRef<boolean>(false);
 
   useEffect(() => {
     const unsubscribe = subscribeToFirebaseConnection((status) => {
@@ -131,8 +158,18 @@ export function useRoom() {
     const onHashChange = () => {
       const code = getInviteCodeFromUrl();
       if (code.length === 4 && !activeRoomCode) {
-        autoJoinedInviteRef.current = false;
         setInviteCode(code);
+        try {
+          if (!sessionStorage.getItem(TAB_PLAYER_NAME_KEY)) {
+            setProfile((prev) => ({
+              ...prev,
+              name: '',
+              avatarId: pickRandomAvatarId(),
+            }));
+          }
+        } catch {
+          // Ignore storage restrictions
+        }
       }
     };
     window.addEventListener('hashchange', onHashChange);
@@ -141,19 +178,24 @@ export function useRoom() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(
-        PROFILE_STORAGE_KEY,
-        JSON.stringify({ name: profile.name, avatarId: profile.avatarId }),
-      );
+      sessionStorage.setItem(TAB_PLAYER_NAME_KEY, profile.name);
+      // Do not overwrite host's saved localStorage profile from an invite-link screen until joining
+      if (!inviteCode || activeRoomCode) {
+        localStorage.setItem(
+          PROFILE_STORAGE_KEY,
+          JSON.stringify({ name: profile.name, avatarId: profile.avatarId }),
+        );
+      }
     } catch {
       // Ignore storage failures
     }
-  }, [profile.name, profile.avatarId]);
+  }, [profile.name, profile.avatarId, inviteCode, activeRoomCode]);
 
   useEffect(() => {
     if (!activeRoomCode) {
       setRoom(null);
       prevPlayerCountRef.current = 0;
+      reclaimInFlightRef.current = false;
       return;
     }
 
@@ -164,16 +206,41 @@ export function useRoom() {
           setRoom(null);
           setActiveRoomCode(null);
           syncRoomParamInUrl(null);
-          setError('تم إغلاق الغرفة أو انتهت الجلسة.');
+          if (!intentionallyLeavingRef.current) {
+            setError('تم إغلاق الغرفة أو انتهت الجلسة.');
+          }
           return;
         }
 
-        if (!updatedRoom.players?.[profile.id]) {
+        const mySeat = updatedRoom.players?.[profile.id];
+        if (!mySeat) {
           setRoom(null);
           setActiveRoomCode(null);
           syncRoomParamInUrl(null);
-          setError('تم إخراجك من الغرفة بواسطة صاحب الغرفة.');
+          if (!intentionallyLeavingRef.current) {
+            setError('تم إخراجك من الغرفة بواسطة صاحب الغرفة.');
+          }
           return;
+        }
+
+        // If connection temporarily dropped and replaced this live tab with a temp bot, reclaim immediately
+        if (
+          mySeat.isTemporaryBot &&
+          !intentionallyLeavingRef.current &&
+          !reclaimInFlightRef.current &&
+          service.reclaimDisconnectedPlayer
+        ) {
+          reclaimInFlightRef.current = true;
+          void service
+            .reclaimDisconnectedPlayer(activeRoomCode, {
+              id: profile.id,
+              name: mySeat.originalName || profile.name,
+              avatarId: profile.avatarId,
+              joinedAt: mySeat.joinedAt || Date.now(),
+            })
+            .finally(() => {
+              reclaimInFlightRef.current = false;
+            });
         }
 
         const nextCount = Object.keys(updatedRoom.players).length;
@@ -192,7 +259,25 @@ export function useRoom() {
     return () => {
       unsubscribe();
     };
-  }, [activeRoomCode, profile.id, service]);
+  }, [activeRoomCode, profile.id, profile.name, profile.avatarId, service]);
+
+  // In local multi-tab mode, trigger graceful host failover / temporary bot on tab close
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      service.mode !== 'local' ||
+      !activeRoomCode ||
+      !room
+    ) {
+      return;
+    }
+    const handleTabClose = () => {
+      intentionallyLeavingRef.current = true;
+      void service.leaveRoom(activeRoomCode, profile.id);
+    };
+    window.addEventListener('beforeunload', handleTabClose);
+    return () => window.removeEventListener('beforeunload', handleTabClose);
+  }, [service, activeRoomCode, room, profile.id]);
 
   const setPlayerName = useCallback((name: string) => {
     setError(null);
@@ -239,12 +324,37 @@ export function useRoom() {
     async (rawCode: string) => {
       setError(null);
       setIsBusy(true);
+      intentionallyLeavingRef.current = false;
       try {
         const player = buildPlayer();
         const joined = await service.joinRoom(rawCode, player);
+
+        // If the player reclaimed an existing temporary-bot seat by matching name, adopt that seat ID
+        let resolvedId = player.id;
+        if (!joined.players?.[player.id]) {
+          const targetNorm = normalizePlayerName(player.name);
+          const reclaimed = Object.values(joined.players).find(
+            (p) => !p.isBot && normalizePlayerName(p.name) === targetNorm,
+          );
+          if (reclaimed) {
+            resolvedId = reclaimed.id;
+            try {
+              sessionStorage.setItem(TAB_PLAYER_ID_KEY, resolvedId);
+            } catch {
+              // Ignore storage errors
+            }
+            setProfile((prev) => ({
+              ...prev,
+              id: resolvedId,
+              name: reclaimed.name,
+            }));
+          }
+        }
+
         sound.join();
         setRoom(joined);
         setActiveRoomCode(joined.code);
+        setInviteCode('');
         syncRoomParamInUrl(joined.code);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'تعذر الانضمام للغرفة، تأكد من الكود.');
@@ -255,24 +365,10 @@ export function useRoom() {
     [buildPlayer, service],
   );
 
-  // Auto-join directly when opening a shared invite link (?room=XXXX) if the player already has a saved name
-  useEffect(() => {
-    if (
-      autoJoinedInviteRef.current ||
-      !inviteCode ||
-      inviteCode.length !== 4 ||
-      activeRoomCode ||
-      profile.name.trim().length < 2
-    ) {
-      return;
-    }
-    autoJoinedInviteRef.current = true;
-    void joinRoom(inviteCode);
-  }, [inviteCode, activeRoomCode, profile.name, joinRoom]);
-
   const leaveRoom = useCallback(async () => {
     if (!activeRoomCode) return;
     sound.click();
+    intentionallyLeavingRef.current = true;
     const codeToLeave = activeRoomCode;
     setActiveRoomCode(null);
     setRoom(null);
@@ -283,6 +379,8 @@ export function useRoom() {
       await service.leaveRoom(codeToLeave, profile.id);
     } catch {
       // Ignore cleanup errors
+    } finally {
+      intentionallyLeavingRef.current = false;
     }
   }, [activeRoomCode, profile.id, service]);
 
@@ -1511,6 +1609,92 @@ export function useRoom() {
     }
   }, [activeRoomCode, profile.id, service]);
 
+  // ---------- Flags (أعلام) Actions ----------
+
+  const updateFlagsSettings = useCallback(
+    async (settings: FlagsSettings) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.updateFlagsSettings(activeRoomCode, profile.id, settings);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const submitFlagsAnswer = useCallback(
+    async (payload: { optionIndex?: number | null; text?: string }) => {
+      if (!activeRoomCode) return;
+      sound.vote();
+      await service.submitFlagsAnswer(activeRoomCode, profile.id, payload);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const revealFlagsRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.reveal();
+    await service.revealFlagsRound(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const nextFlagsRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.startGame();
+    await service.nextFlagsRound(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const restartFlagsGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.restartFlagsGame(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء جولة جديدة.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
+  // ---------- Proverbs (أكمل المثل) Actions ----------
+
+  const updateProverbsSettings = useCallback(
+    async (settings: ProverbsSettings) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.updateProverbsSettings(activeRoomCode, profile.id, settings);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const submitProverbsAnswer = useCallback(
+    async (payload: { optionIndex?: number | null; text?: string }) => {
+      if (!activeRoomCode) return;
+      sound.vote();
+      await service.submitProverbsAnswer(activeRoomCode, profile.id, payload);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const revealProverbsRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.reveal();
+    await service.revealProverbsRound(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const nextProverbsRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.startGame();
+    await service.nextProverbsRound(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const restartProverbsGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.restartProverbsGame(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء جولة جديدة.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
   // ---------- Lobby & Moderation ----------
 
   const returnToLobby = useCallback(async () => {
@@ -1586,6 +1770,8 @@ export function useRoom() {
     const isMazad = room.selectedGameId === 'mazad';
     const isTrivia = room.selectedGameId === 'trivia';
     const isBuzzer = room.selectedGameId === 'buzzer';
+    const isFlags = room.selectedGameId === 'flags';
+    const isProverbs = room.selectedGameId === 'proverbs';
     let baseDelay = 2000;
     let jitterMax = 1400;
     if (isProgressiveDraw) {
@@ -1629,8 +1815,8 @@ export function useRoom() {
     } else if (isMazad) {
       baseDelay = room.mazadGame?.phase === 'proving' ? 1150 : 950;
       jitterMax = 550;
-    } else if (isTrivia) {
-      baseDelay = 800;
+    } else if (isTrivia || isFlags || isProverbs) {
+      baseDelay = 850;
       jitterMax = 550;
     } else if (isBuzzer) {
       if (room.buzzerGame?.phase === 'answering') {
@@ -1706,6 +1892,8 @@ export function useRoom() {
     updateMazadSettings,
     updateTriviaSettings,
     updateBuzzerSettings,
+    updateFlagsSettings,
+    updateProverbsSettings,
     startGame,
     startNextBaraRound,
     markBaraReady,
@@ -1835,6 +2023,14 @@ export function useRoom() {
     resolveBuzzerTimeout,
     nextBuzzerRound,
     restartBuzzerGame,
+    submitFlagsAnswer,
+    revealFlagsRound,
+    nextFlagsRound,
+    restartFlagsGame,
+    submitProverbsAnswer,
+    revealProverbsRound,
+    nextProverbsRound,
+    restartProverbsGame,
     returnToLobby,
     kickPlayer,
     addBotPlayer,

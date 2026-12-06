@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, DoorOpen, Plus, Sparkles } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Dices, DoorOpen, Plus, Sparkles } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AVATARS, getAvatarById } from '../data/avatars';
 import { GAMES } from '../data/games';
+import { pickRandomArabicPlayerName } from '../lib/playerName';
 import { normalizeRoomCode } from '../services/roomService';
 import type { PlayerProfile } from '../types/game';
 import { GameArtwork } from './GameArtwork';
@@ -30,18 +31,32 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const [showJoinInput, setShowJoinInput] = useState(Boolean(inviteCode));
   const [roomCode, setRoomCode] = useState(inviteCode);
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const codeInputRef = useRef<HTMLInputElement>(null);
 
   const selectedAvatar = getAvatarById(profile.avatarId);
 
   useEffect(() => {
-    if (showJoinInput) {
-      // Focus code input cleanly when user chooses Join Room (unless name is empty)
+    if (inviteCode.length === 4) {
+      setRoomCode(inviteCode);
+      setShowJoinInput(true);
+      if (profile.name.trim().length < 2) {
+        nameInputRef.current?.focus();
+      }
+    }
+  }, [inviteCode, profile.name]);
+
+  useEffect(() => {
+    if (showJoinInput && !inviteCode) {
       if (profile.name.trim().length >= 2) {
         codeInputRef.current?.focus();
       }
     }
-  }, [showJoinInput, profile.name]);
+  }, [showJoinInput, inviteCode, profile.name]);
+
+  const handleRandomName = () => {
+    onNameChange(pickRandomArabicPlayerName(profile.name));
+  };
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,7 +94,7 @@ export function HomeScreen({
                     تمت دعوتك للانضمام إلى غرفة!
                   </p>
                   <p className="text-xs text-slate-300">
-                    اكتب اسمك واختر شخصيتك ثم اضغط للدخول مباشرة.
+                    أدخل اسمك المستقل واختر شخصيتك ثم اضغط للانضمام للغرفة.
                   </p>
                 </div>
                 <span
@@ -92,12 +107,22 @@ export function HomeScreen({
             )}
             {/* Player Name + Live Avatar Preview */}
             <div className="space-y-2.5">
-              <label
-                htmlFor="player-name-input"
-                className="block text-sm font-semibold text-slate-200"
-              >
-                اسمك في اللعبة
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="player-name-input"
+                  className="block text-sm font-semibold text-slate-200"
+                >
+                  اسمك في اللعبة
+                </label>
+                <button
+                  type="button"
+                  onClick={handleRandomName}
+                  className="min-h-[32px] px-2.5 rounded-xl bg-[#0E1525] border border-white/10 hover:border-amber-400/40 text-xs font-semibold text-amber-300 hover:text-amber-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Dices className="w-3.5 h-3.5" />
+                  <span>اسم عشوائي</span>
+                </button>
+              </div>
               <div className="flex items-center gap-3">
                 <div
                   className={`w-13 h-13 rounded-2xl ${selectedAvatar.bgClass} border border-white/10 flex items-center justify-center text-2xl shrink-0 select-none`}
@@ -107,6 +132,7 @@ export function HomeScreen({
                   {selectedAvatar.emoji}
                 </div>
                 <input
+                  ref={nameInputRef}
                   id="player-name-input"
                   type="text"
                   value={profile.name}

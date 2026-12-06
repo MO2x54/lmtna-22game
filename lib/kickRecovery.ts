@@ -45,7 +45,9 @@ import {
 } from './telephoneEngine';
 import { finalizeWhoAmITurn } from './whoAmIEngine';
 import { recoverBuzzerAfterPlayerRemoval } from './buzzerEngine';
+import { recoverFlagsAfterPlayerRemoval } from './flagsEngine';
 import { recoverMazadAfterPlayerRemoval } from './mazadEngine';
+import { recoverProverbsAfterPlayerRemoval } from './proverbsEngine';
 import { recoverTriviaAfterPlayerRemoval } from './triviaEngine';
 import {
   haveAllActiveWyrPlayersVoted,
@@ -336,6 +338,34 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
     );
     if (res) {
       patch.buzzerGame = res.buzzerGame;
+      if (res.scores) {
+        currentScores = res.scores;
+      }
+    }
+  }
+
+  // 11e) Flags (أعلام)
+  if (roomAfterRemoval.selectedGameId === 'flags' && roomAfterRemoval.flagsGame) {
+    const res = recoverFlagsAfterPlayerRemoval(
+      roomAfterRemoval,
+      roomAfterRemoval.flagsGame,
+    );
+    if (res) {
+      patch.flagsGame = res.flagsGame;
+      if (res.scores) {
+        currentScores = res.scores;
+      }
+    }
+  }
+
+  // 11f) Proverbs (أكمل المثل)
+  if (roomAfterRemoval.selectedGameId === 'proverbs' && roomAfterRemoval.proverbsGame) {
+    const res = recoverProverbsAfterPlayerRemoval(
+      roomAfterRemoval,
+      roomAfterRemoval.proverbsGame,
+    );
+    if (res) {
+      patch.proverbsGame = res.proverbsGame;
       if (res.scores) {
         currentScores = res.scores;
       }

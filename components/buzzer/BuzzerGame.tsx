@@ -6,16 +6,15 @@ import {
   Bell,
   CheckCircle2,
   Clock,
-  Crown,
   Lightbulb,
   Lock,
-  RotateCcw,
   Trophy,
   XCircle,
   Zap,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
+import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { getBotDifficultyLabel } from '../../lib/botEngine';
 import {
   BUZZER_CORRECT_BASE_POINTS,
@@ -24,7 +23,9 @@ import {
   BUZZER_STEAL_OPEN_DURATION_SEC,
   BUZZER_WRONG_PENALTY,
 } from '../../lib/buzzerEngine';
+import { sound } from '../../lib/sound';
 import type { BuzzerGameState, Player, RoomState } from '../../types/game';
+import { WinnerPodium } from '../WinnerPodium';
 
 interface BuzzerGameProps {
   room: RoomState;
@@ -58,6 +59,8 @@ export function BuzzerGame({
   const [now, setNow] = useState(() => Date.now());
   const [isPressing, setIsPressing] = useState(false);
   const timeoutGuardRef = useRef<string | null>(null);
+  const lastAttemptSoundRef = useRef<string | null>(null);
+  const roundResultsSoundRef = useRef<string | null>(null);
 
   const playerMap = useMemo(() => {
     const map: Record<string, Player> = {};
@@ -100,6 +103,11 @@ export function BuzzerGame({
     ? Math.max(0, Math.min(1, remainingMs / Math.max(1000, totalWindowSec * 1000)))
     : 0;
 
+  useCountdownSound(
+    remainingSec,
+    game.phase === 'open-buzz' || game.phase === 'answering',
+  );
+
   // Auto-resolve timeout on deadline expiry (Host or active buzzer holder)
   useEffect(() => {
     if (!activeDeadline || remainingMs > 0) return;
@@ -123,7 +131,10 @@ export function BuzzerGame({
     if (game.phase !== 'open-buzz' || isLockedOut || isPressing) return;
     setIsPressing(true);
     try {
-      await onPressBuzzer();
+      const won = await onPressBuzzer();
+      if (won !== false) {
+        sound.buzz();
+      }
     } finally {
       setIsPressing(false);
     }
@@ -164,132 +175,58 @@ export function BuzzerGame({
       ? game.attempts[game.attempts.length - 1]
       : null;
 
+  useEffect(() => {
+    if (!lastAttempt || lastAttempt.id === lastAttemptSoundRef.current) return;
+    lastAttemptSoundRef.current = lastAttempt.id;
+    if (lastAttempt.outcome === 'correct') {
+      sound.correct();
+    } else if (lastAttempt.outcome === 'wrong' || lastAttempt.outcome === 'timeout') {
+      sound.wrong();
+    }
+  }, [lastAttempt]);
+
+  useEffect(() => {
+    if (game.phase !== 'round-results' || !game.roundSummary) return;
+    const key = `${game.roundNumber}:round-results`;
+    if (roundResultsSoundRef.current === key) return;
+    roundResultsSoundRef.current = key;
+    if (!game.roundSummary.winnerId) {
+      sound.roundEnd();
+    }
+  }, [game.phase, game.roundNumber, game.roundSummary]);
+
   // =========================================================================
   // FINAL RESULTS VIEW
   // =========================================================================
   if (game.phase === 'final-results') {
     const champion = leaderboard[0];
-    const championAvatar = champion ? getAvatarById(champion.avatarId) : null;
 
     return (
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-        className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6"
-      >
-        <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 text-center space-y-5">
-          <div className="flex items-center justify-center gap-2 text-xs font-semibold text-amber-300 tabular-nums">
-            <span>الجرس</span>
-            <span aria-hidden="true">·</span>
-            <span>نهاية التحدي ({game.totalRounds} جولات)</span>
-          </div>
-
-          {champion && championAvatar && (
-            <div className="flex flex-col items-center gap-3">
-              <div className="relative">
-                <div
-                  className={`w-20 h-20 rounded-2xl ${championAvatar.bgClass} flex items-center justify-center text-4xl ring-2 ring-amber-400/70`}
-                  aria-hidden="true"
-                >
-                  {championAvatar.emoji}
-                </div>
-                <div className="w-8 h-8 rounded-xl bg-amber-400 text-[#0D1321] flex items-center justify-center absolute -top-2.5 -right-2.5 shadow-lg">
-                  <Crown className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
-                  أسرع جرس: {champion.name}
-                </h1>
-                <p className="text-sm text-amber-300 font-semibold tabular-nums">
-                  {game.matchScores?.[champion.id] ?? 0} نقطة ·{' '}
-                  {game.correctBuzzes?.[champion.id] ?? 0} إجابات صحيحة
-                  {(game.stealsCount?.[champion.id] ?? 0) > 0
-                    ? ` · ${game.stealsCount[champion.id]} خطف`
-                    : ''}
-                </p>
-              </div>
-            </div>
-          )}
-
-          <div className="pt-4 border-t border-white/[0.08] space-y-2.5 text-right">
-            {leaderboard.map((p, idx) => {
-              const avatar = getAvatarById(p.avatarId);
-              const score = game.matchScores?.[p.id] ?? 0;
-              const correct = game.correctBuzzes?.[p.id] ?? 0;
-              const steals = game.stealsCount?.[p.id] ?? 0;
-              const isMe = p.id === currentPlayerId;
-              return (
-                <div
-                  key={p.id}
-                  className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl border ${
-                    idx === 0
-                      ? 'bg-amber-400/10 border-amber-400/35'
-                      : isMe
-                        ? 'bg-white/[0.05] border-white/15'
-                        : 'bg-[#0E1525] border-white/[0.06]'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="font-mono text-sm font-bold text-slate-400 w-6 text-center tabular-nums shrink-0">
-                      #{idx + 1}
-                    </span>
-                    <div
-                      className={`w-10 h-10 rounded-xl ${avatar.bgClass} flex items-center justify-center text-lg shrink-0`}
-                      aria-hidden="true"
-                    >
-                      {avatar.emoji}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-white truncate">
-                        {p.name}
-                        {isMe ? ' (أنت)' : ''}
-                      </div>
-                      <div className="text-xs text-slate-400 tabular-nums">
-                        {correct} إجابات صحيحة
-                        {steals > 0 ? ` · ${steals} خطف` : ''}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="font-display font-extrabold text-lg text-amber-300 tabular-nums shrink-0">
-                    {score}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
-            {isHost ? (
-              <>
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  onClick={() => void onRestartGame()}
-                  className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>العب مرة أخرى</span>
-                </motion.button>
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  onClick={onReturnToLobby}
-                  className="min-h-[48px] px-6 rounded-2xl bg-[#0E1525] hover:bg-white/[0.08] text-slate-200 border border-white/10 font-display font-bold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <ArrowRight className="w-4 h-4" />
-                  <span>رجوع للغرفة</span>
-                </motion.button>
-              </>
-            ) : (
-              <p className="text-xs text-slate-400">
-                بانتظار صاحب الغرفة لبدء تحدٍ جديد أو العودة للغرفة
-              </p>
-            )}
-          </div>
-        </section>
-      </motion.div>
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
+        <WinnerPodium
+          title={champion ? `أسرع جرس: ${champion.name}` : 'منصة تتويج الجرس'}
+          subtitle={`نهاية التحدي (${game.totalRounds} جولات)`}
+          entries={leaderboard.map((p) => {
+            const correct = game.correctBuzzes?.[p.id] ?? 0;
+            const steals = game.stealsCount?.[p.id] ?? 0;
+            return {
+              id: p.id,
+              name: p.name,
+              avatarId: p.avatarId,
+              isBot: p.isBot,
+              score: game.matchScores?.[p.id] ?? 0,
+              subtitle: `${correct} إجابات صحيحة${steals > 0 ? ` · ${steals} خطف` : ''}`,
+            };
+          })}
+          currentPlayerId={currentPlayerId}
+          isHost={isHost}
+          playAgainLabel="العب مرة أخرى"
+          lobbyLabel="رجوع للغرفة"
+          waitingMessage="بانتظار صاحب الغرفة لبدء تحدٍ جديد أو العودة للغرفة"
+          onPlayAgain={() => void onRestartGame()}
+          onReturnToLobby={onReturnToLobby}
+        />
+      </div>
     );
   }
 

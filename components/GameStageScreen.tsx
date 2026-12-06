@@ -19,6 +19,7 @@ import { BuzzerGame } from './buzzer/BuzzerGame';
 import { CodenamesGame } from './codenames/CodenamesGame';
 import { DominoGame } from './domino/DominoGame';
 import { DrawGuessGame } from './draw/DrawGuessGame';
+import { FlagsGame } from './flags/FlagsGame';
 import { GameArtwork } from './GameArtwork';
 import { IkhdaahomGame } from './ikhdaahom/IkhdaahomGame';
 import { LetterChallengeGame } from './letter/LetterChallengeGame';
@@ -27,6 +28,7 @@ import { MafiaGame } from './mafia/MafiaGame';
 import { MazadGame } from './mazad/MazadGame';
 import { MeenElaqrabGame } from './meenaqrab/MeenElaqrabGame';
 import { MeenFeenaGame } from './meen/MeenFeenaGame';
+import { ProverbsGame } from './proverbs/ProverbsGame';
 import { ShayebGame } from './shayeb/ShayebGame';
 import { SnakesLaddersGame } from './snakes/SnakesLaddersGame';
 import { SpadesGame } from './spades/SpadesGame';
@@ -179,6 +181,20 @@ interface GameStageScreenProps {
   onResolveBuzzerTimeout: () => Promise<void> | void;
   onNextBuzzerRound: () => Promise<void> | void;
   onRestartBuzzerGame: () => Promise<void> | void;
+  onSubmitFlagsAnswer: (payload: {
+    optionIndex?: number | null;
+    text?: string;
+  }) => Promise<void> | void;
+  onRevealFlagsRound: () => Promise<void> | void;
+  onNextFlagsRound: () => Promise<void> | void;
+  onRestartFlagsGame: () => Promise<void> | void;
+  onSubmitProverbsAnswer: (payload: {
+    optionIndex?: number | null;
+    text?: string;
+  }) => Promise<void> | void;
+  onRevealProverbsRound: () => Promise<void> | void;
+  onNextProverbsRound: () => Promise<void> | void;
+  onRestartProverbsGame: () => Promise<void> | void;
   onReturnToLobby: () => void;
 }
 
@@ -307,6 +323,14 @@ export function GameStageScreen({
   onResolveBuzzerTimeout,
   onNextBuzzerRound,
   onRestartBuzzerGame,
+  onSubmitFlagsAnswer,
+  onRevealFlagsRound,
+  onNextFlagsRound,
+  onRestartFlagsGame,
+  onSubmitProverbsAnswer,
+  onRevealProverbsRound,
+  onNextProverbsRound,
+  onRestartProverbsGame,
   onReturnToLobby,
 }: GameStageScreenProps) {
   if (room.selectedGameId === 'bara-elsalfa' && room.baraGame) {
@@ -685,6 +709,40 @@ export function GameStageScreen({
     );
   }
 
+  if (room.selectedGameId === 'flags' && room.flagsGame) {
+    return (
+      <FlagsGame
+        room={room}
+        game={room.flagsGame}
+        players={players}
+        currentPlayerId={currentPlayerId}
+        isHost={isHost}
+        onSubmitAnswer={onSubmitFlagsAnswer}
+        onRevealRound={onRevealFlagsRound}
+        onNextRound={onNextFlagsRound}
+        onRestartGame={onRestartFlagsGame}
+        onReturnToLobby={onReturnToLobby}
+      />
+    );
+  }
+
+  if (room.selectedGameId === 'proverbs' && room.proverbsGame) {
+    return (
+      <ProverbsGame
+        room={room}
+        game={room.proverbsGame}
+        players={players}
+        currentPlayerId={currentPlayerId}
+        isHost={isHost}
+        onSubmitAnswer={onSubmitProverbsAnswer}
+        onRevealRound={onRevealProverbsRound}
+        onNextRound={onNextProverbsRound}
+        onRestartGame={onRestartProverbsGame}
+        onReturnToLobby={onReturnToLobby}
+      />
+    );
+  }
+
   const game = getGameById(room.selectedGameId);
 
   return (
@@ -744,7 +802,7 @@ export function GameStageScreen({
             {/* Action Bar */}
             <div className="pt-4 border-t border-white/[0.07] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <p className="text-xs sm:text-sm text-slate-400">
-                هذه شاشة البداية المبدئية للعبة — جاهزة لإضافة جولات ومنطق «{game.title}» في المرحلة القادمة.
+                هذه اللعبة غير متاحة حالياً — يمكن لصاحب الغرفة العودة لاختيار لعبة أخرى.
               </p>
 
               {isHost ? (

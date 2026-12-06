@@ -8,6 +8,7 @@ import {
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getMeenConcreteCategoryLabel } from '../../data/meenQuestions';
+import { useCountdownSound } from '../../hooks/useCountdownSound';
 import type { ConnectionMode, MeenGameState, Player } from '../../types/game';
 
 interface MeenVotingProps {
@@ -36,6 +37,8 @@ export function MeenVoting({
     return Math.max(0, Math.ceil((game.votingEndsAt - Date.now()) / 1000));
   });
   const autoRevealedRef = useRef(false);
+
+  useCountdownSound(remainingSeconds, Boolean(game.votingEndsAt));
 
   useEffect(() => {
     autoRevealedRef.current = false;

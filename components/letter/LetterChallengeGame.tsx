@@ -11,14 +11,13 @@ import {
   Clock,
   Crown,
   Flag,
-  RotateCcw,
   Send,
   Sparkles,
-  Trophy,
   XCircle,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
+import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { getBotDifficultyLabel } from '../../lib/botEngine';
 import {
   computeAllRoundPoints,
@@ -31,6 +30,7 @@ import {
 } from '../../lib/letterEngine';
 import { sound } from '../../lib/sound';
 import type { Player, RoomState } from '../../types/game';
+import { WinnerPodium } from '../WinnerPodium';
 
 interface LetterChallengeGameProps {
   room: RoomState;
@@ -120,7 +120,7 @@ export function LetterChallengeGame({
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const autoSavedRoundRef = useRef<string | null>(null);
   const hostAutoEndedRoundRef = useRef<string | null>(null);
-  const playedVictoryRef = useRef<boolean>(false);
+  const phaseSoundRef = useRef<string | null>(null);
 
   draftsRef.current = drafts;
 
@@ -160,20 +160,23 @@ export function LetterChallengeGame({
     return () => window.clearInterval(id);
   }, [game?.phase, game?.writingEndsAt]);
 
-  // Victory fanfare on final results
+  // Phase audio cues for review & round-results
   useEffect(() => {
-    if (game?.phase === 'final-results') {
-      if (!playedVictoryRef.current) {
-        playedVictoryRef.current = true;
-        sound.victory();
+    if (!game) return;
+    if (game.phase === 'review' || game.phase === 'round-results') {
+      const key = `${roundKey}:${game.phase}`;
+      if (phaseSoundRef.current !== key) {
+        phaseSoundRef.current = key;
+        sound.roundEnd();
       }
-    } else {
-      playedVictoryRef.current = false;
     }
-  }, [game?.phase]);
+  }, [game?.phase, roundKey]);
 
   const remainingMs =
     game?.phase === 'writing' && game.writingEndsAt ? game.writingEndsAt - now : 0;
+  const remainingSec = Math.max(0, Math.ceil(remainingMs / 1000));
+
+  useCountdownSound(remainingSec, game?.phase === 'writing' && Boolean(game.writingEndsAt));
 
   const hasSubmitted = Boolean(game?.submittedPlayerIds?.[currentPlayerId]);
 
@@ -999,128 +1002,34 @@ export function LetterChallengeGame({
 
         {/* ======================== PHASE 4: FINAL RESULTS ======================== */}
         {game.phase === 'final-results' && (
-          <motion.section
+          <WinnerPodium
             key="final-results"
-            initial={{ opacity: 0, scale: 0.97 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.97 }}
-            transition={{ duration: 0.25 }}
-            className="space-y-6"
-          >
-            <div className="rounded-3xl bg-[#161F33] border border-amber-400/30 p-6 sm:p-8 text-center space-y-6">
-              <div className="space-y-3">
-                <div className="w-16 h-16 mx-auto rounded-3xl bg-amber-400/15 border border-amber-400/40 text-amber-300 flex items-center justify-center shadow-lg shadow-amber-500/15">
-                  <Trophy className="w-8 h-8" />
-                </div>
-                <p className="text-xs font-bold text-amber-300">
-                  انتهى التحدي · {game.totalRounds} جولات ({game.usedLetters.join(' · ')})
-                </p>
-                {rankedPlayers[0] ? (
-                  <>
-                    <h2 className="font-display font-black text-2xl sm:text-4xl text-white">
-                      بطل أتوبيس كومبليت: {rankedPlayers[0].name}!
-                    </h2>
-                    <p className="text-sm sm:text-base text-slate-300 tabular-nums">
-                      تصدّر الترتيب بـ{' '}
-                      <strong className="text-amber-300">
-                        {game.matchScores[rankedPlayers[0].id] ?? 0} نقطة
-                      </strong>
-                    </p>
-                  </>
-                ) : (
-                  <h2 className="font-display font-black text-2xl sm:text-3xl text-white">
-                    النتائج النهائية
-                  </h2>
-                )}
-              </div>
-
-              <div className="space-y-2.5 max-w-2xl mx-auto text-right">
-                {rankedPlayers.map((player, index) => {
-                  const avatar = getAvatarById(player.avatarId);
-                  const matchPts = game.matchScores[player.id] ?? 0;
-                  const roomPts = room.scores?.[player.id] ?? matchPts;
-                  const isChampion = index === 0;
-
-                  return (
-                    <div
-                      key={player.id}
-                      className={`rounded-2xl p-3.5 sm:p-4 border flex items-center justify-between gap-3 ${
-                        isChampion
-                          ? 'bg-amber-400/15 border-amber-400/50'
-                          : 'bg-[#0E1525] border-white/[0.07]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className={`w-8 h-8 rounded-xl flex items-center justify-center font-mono text-sm font-extrabold tabular-nums shrink-0 ${
-                            isChampion
-                              ? 'bg-amber-400 text-[#0D1321]'
-                              : 'bg-white/[0.06] text-slate-300'
-                          }`}
-                        >
-                          {index + 1}
-                        </span>
-                        <div
-                          className={`w-11 h-11 rounded-2xl ${avatar.bgClass} flex items-center justify-center text-xl shrink-0`}
-                          aria-hidden="true"
-                        >
-                          {avatar.emoji}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-display font-bold text-base text-white truncate">
-                              {player.name}
-                            </span>
-                            {isChampion && <Crown className="w-4 h-4 text-amber-400 shrink-0" />}
-                            {player.isBot && <Bot className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
-                          </div>
-                          <span className="text-xs text-slate-400 tabular-nums">
-                            رصيد الغرفة الكلي: {roomPts} نقطة
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="text-left shrink-0 tabular-nums">
-                        <span className="font-display font-black text-2xl text-amber-300">
-                          {matchPts}
-                        </span>
-                        <span className="text-xs text-slate-400 block">نقطة</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-                {isHost ? (
-                  <>
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.97 }}
-                      onClick={() => void onRestartGame()}
-                      className="min-h-[52px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 cursor-pointer"
-                    >
-                      <RotateCcw className="w-4 h-4 stroke-[2.5]" />
-                      <span>العب مرة أخرى</span>
-                    </motion.button>
-
-                    <button
-                      type="button"
-                      onClick={() => void onReturnToLobby()}
-                      className="min-h-[52px] px-6 rounded-2xl bg-[#0E1525] border border-white/15 hover:border-white/30 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                    >
-                      <XCircle className="w-4 h-4 text-slate-400" />
-                      <span>الرجوع للوبي</span>
-                    </button>
-                  </>
-                ) : (
-                  <p className="text-sm text-slate-400">
-                    يمكن لصاحب الغرفة بدء تحدٍ جديد أو إعادتكم للوبي في أي وقت.
-                  </p>
-                )}
-              </div>
-            </div>
-          </motion.section>
+            title={
+              rankedPlayers[0]
+                ? `بطل أتوبيس كومبليت: ${rankedPlayers[0].name}`
+                : 'النتائج النهائية'
+            }
+            subtitle={`انتهى التحدي · ${game.totalRounds} جولات (${game.usedLetters.join(' · ')})`}
+            entries={rankedPlayers.map((player) => {
+              const matchPts = game.matchScores[player.id] ?? 0;
+              const roomPts = room.scores?.[player.id] ?? matchPts;
+              return {
+                id: player.id,
+                name: player.name,
+                avatarId: player.avatarId,
+                isBot: player.isBot,
+                score: matchPts,
+                subtitle: `رصيد الغرفة الكلي: ${roomPts} نقطة`,
+              };
+            })}
+            currentPlayerId={currentPlayerId}
+            isHost={isHost}
+            playAgainLabel="العب مرة أخرى"
+            lobbyLabel="الرجوع للوبي"
+            waitingMessage="يمكن لصاحب الغرفة بدء تحدٍ جديد أو إعادتكم للوبي في أي وقت."
+            onPlayAgain={() => void onRestartGame()}
+            onReturnToLobby={() => void onReturnToLobby()}
+          />
         )}
       </AnimatePresence>
     </motion.div>

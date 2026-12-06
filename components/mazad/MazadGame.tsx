@@ -7,20 +7,18 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  Crown,
   Gavel,
   LogOut,
   Plus,
-  RotateCcw,
   Send,
   ShieldCheck,
-  Sparkles,
   Trophy,
   XCircle,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getSharedQuizCategoryLabel } from '../../data/quizCategories';
+import { useCountdownSound } from '../../hooks/useCountdownSound';
 import {
   MAZAD_FAIL_BIDDER_PENALTY,
   MAZAD_FAIL_OTHERS_BONUS,
@@ -30,6 +28,7 @@ import {
 } from '../../lib/mazadEngine';
 import { sound } from '../../lib/sound';
 import type { MazadGameState, Player, RoomState } from '../../types/game';
+import { WinnerPodium } from '../WinnerPodium';
 
 interface MazadGameProps {
   room: RoomState;
@@ -144,11 +143,18 @@ export function MazadGame({
     } else if (game.phase === 'review') {
       sound.reveal();
     } else if (game.phase === 'round-results') {
-      sound.reveal();
-    } else if (game.phase === 'final-results') {
-      sound.victory();
+      if (game.roundSummary?.succeeded) {
+        sound.correct();
+      } else {
+        sound.wrong();
+      }
     }
-  }, [game.phase, game.roundNumber, game.highestBidderId, currentPlayerId]);
+  }, [game.phase, game.roundNumber, game.highestBidderId, currentPlayerId, game.roundSummary]);
+
+  useCountdownSound(
+    remainingSec,
+    game.phase === 'bidding' || game.phase === 'proving' || game.phase === 'review',
+  );
 
   // Countdown display ticker
   useEffect(() => {
@@ -1179,103 +1185,30 @@ export function MazadGame({
 
         {/* ================= PHASE 5: FINAL RESULTS ================= */}
         {game.phase === 'final-results' && (
-          <motion.section
+          <WinnerPodium
             key="final-results"
-            initial={{ opacity: 0, scale: 0.985 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.985 }}
-            className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 space-y-6"
-          >
-            {leaderboard[0] && (
-              <div className="text-center space-y-3 pb-5 border-b border-white/[0.08]">
-                <div className="inline-flex items-center justify-center w-16 h-16 rounded-3xl bg-amber-400/15 border border-amber-400/35 text-amber-300">
-                  <Crown className="w-8 h-8" />
-                </div>
-                <div className="space-y-1">
-                  <p className="text-xs font-bold text-amber-300">بطل لعبة مزاد</p>
-                  <h2 className="font-display font-extrabold text-3xl text-white">
-                    {leaderboard[0].name}
-                  </h2>
-                  <p className="text-sm text-slate-300 font-mono tabular-nums">
-                    {game.matchScores[leaderboard[0].id] ?? 0} نقطة ·{' '}
-                    {game.successfulBidsByPlayer[leaderboard[0].id] ?? 0} مزاد ناجح
-                  </p>
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-2.5 max-w-2xl mx-auto">
-              {leaderboard.map((p, index) => {
-                const av = getAvatarById(p.avatarId);
-                return (
-                  <div
-                    key={p.id}
-                    className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border ${
-                      index === 0
-                        ? 'bg-amber-400/12 border-amber-400/40'
-                        : 'bg-[#0E1525] border-white/[0.06]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="font-mono font-extrabold text-sm text-amber-300 w-6 text-center tabular-nums">
-                        #{index + 1}
-                      </span>
-                      <div
-                        className={`w-10 h-10 rounded-xl ${av.bgClass} flex items-center justify-center text-lg shrink-0`}
-                        aria-hidden="true"
-                      >
-                        {av.emoji}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-white truncate flex items-center gap-1.5">
-                          <span>{p.name}</span>
-                          {p.id === room.hostId && (
-                            <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          )}
-                        </p>
-                        <p className="text-xs text-slate-400 tabular-nums">
-                          مزادات ناجحة: {game.successfulBidsByPlayer[p.id] ?? 0} من{' '}
-                          {game.wonAuctionsByPlayer[p.id] ?? 0}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="font-mono font-extrabold text-lg text-amber-300 tabular-nums shrink-0">
-                      {game.matchScores[p.id] ?? 0}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="pt-4 border-t border-white/[0.08] flex flex-wrap items-center justify-center gap-3">
-              {isHost ? (
-                <>
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.97 }}
-                    onClick={() => void onRestartGame()}
-                    className="min-h-[48px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>العب مرة أخرى</span>
-                  </motion.button>
-                  <button
-                    type="button"
-                    onClick={onReturnToLobby}
-                    className="min-h-[48px] px-6 rounded-2xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.08] text-white font-display font-bold text-sm inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
-                  >
-                    <Sparkles className="w-4 h-4 text-amber-300" />
-                    <span>تغيير اللعبة</span>
-                  </button>
-                </>
-              ) : (
-                <p className="text-sm text-slate-400">
-                  بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للغرفة...
-                </p>
-              )}
-            </div>
-          </motion.section>
+            title={
+              leaderboard[0]
+                ? `بطل لعبة مزاد: ${leaderboard[0].name}`
+                : 'النتائج النهائية'
+            }
+            subtitle={`نهاية المزاد · ${game.totalRounds} جولات`}
+            entries={leaderboard.map((p) => ({
+              id: p.id,
+              name: p.name,
+              avatarId: p.avatarId,
+              isBot: p.isBot,
+              score: game.matchScores[p.id] ?? 0,
+              subtitle: `مزادات ناجحة: ${game.successfulBidsByPlayer[p.id] ?? 0} من ${game.wonAuctionsByPlayer[p.id] ?? 0}`,
+            }))}
+            currentPlayerId={currentPlayerId}
+            isHost={isHost}
+            playAgainLabel="العب مرة أخرى"
+            lobbyLabel="تغيير اللعبة"
+            waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للغرفة..."
+            onPlayAgain={() => void onRestartGame()}
+            onReturnToLobby={onReturnToLobby}
+          />
         )}
       </AnimatePresence>
     </motion.div>

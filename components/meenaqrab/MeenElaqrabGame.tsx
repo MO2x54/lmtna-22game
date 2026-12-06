@@ -5,17 +5,14 @@ import {
   Bot,
   CheckCircle2,
   Clock,
-  Crown,
   Hash,
-  RotateCcw,
   Send,
-  Sparkles,
   Target,
-  Trophy,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getSharedQuizCategoryLabel } from '../../data/quizCategories';
+import { useCountdownSound } from '../../hooks/useCountdownSound';
 import {
   formatMeenElaqrabNumber,
   haveAllActiveMeenElaqrabPlayersGuessed,
@@ -25,6 +22,7 @@ import {
 } from '../../lib/meenElaqrabEngine';
 import { sound } from '../../lib/sound';
 import type { MeenElaqrabGameState, Player, RoomState } from '../../types/game';
+import { WinnerPodium } from '../WinnerPodium';
 
 interface MeenElaqrabGameProps {
   room: RoomState;
@@ -84,11 +82,15 @@ export function MeenElaqrabGame({
           : '',
       );
     } else if (game.phase === 'round-results') {
-      sound.reveal();
-    } else if (game.phase === 'final-results') {
-      sound.victory();
+      if (game.roundSummary?.winnerIds.includes(currentPlayerId)) {
+        sound.correct();
+      } else {
+        sound.roundEnd();
+      }
     }
-  }, [game.phase, game.roundNumber]);
+  }, [game.phase, game.roundNumber, currentPlayerId, game.roundSummary]);
+
+  useCountdownSound(remainingSec, game.phase === 'guessing');
 
   useEffect(() => {
     if (game.phase !== 'guessing' || !game.phaseEndsAt) {
@@ -501,85 +503,29 @@ export function MeenElaqrabGame({
         )}
 
         {game.phase === 'final-results' && (
-          <motion.section
+          <WinnerPodium
             key="final-results"
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="rounded-3xl bg-[#161F33] border border-amber-400/30 p-6 sm:p-8 space-y-6 text-center"
-          >
-            <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center">
-              <Trophy className="w-8 h-8 text-amber-300" />
-            </div>
-
-            <div className="space-y-1">
-              <p className="text-xs font-bold text-amber-300">الترتيب النهائي</p>
-              <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
-                بطل مين الأقرب: {leaderboard[0]?.name ?? '—'}
-              </h2>
-            </div>
-
-            <div className="max-w-xl mx-auto space-y-2.5 text-right">
-              {leaderboard.map((p, idx) => {
-                const avatar = getAvatarById(p.avatarId);
-                return (
-                  <div
-                    key={p.id}
-                    className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl border ${
-                      idx === 0
-                        ? 'bg-amber-400/12 border-amber-400/40'
-                        : 'bg-[#0E1525] border-white/[0.06]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      {idx === 0 ? (
-                        <Crown className="w-5 h-5 text-amber-300 shrink-0" />
-                      ) : (
-                        <span className="w-5 text-center font-mono text-sm font-bold text-slate-400">
-                          {idx + 1}
-                        </span>
-                      )}
-                      <span
-                        className={`w-10 h-10 rounded-xl ${avatar.bgClass} flex items-center justify-center text-lg shrink-0`}
-                      >
-                        {avatar.emoji}
-                      </span>
-                      <span className="font-display font-bold text-white truncate">
-                        {p.name}
-                      </span>
-                    </div>
-                    <span className="font-mono font-extrabold text-amber-300 tabular-nums">
-                      {game.matchScores[p.id] ?? 0} نقطة
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            {isHost ? (
-              <div className="flex flex-col sm:flex-row justify-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={onRestartGame}
-                  className="min-h-[46px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>لعب مرة أخرى</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onReturnToLobby}
-                  className="min-h-[46px] px-6 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  <span>العودة للغرفة</span>
-                </button>
-              </div>
-            ) : (
-              <p className="text-xs text-slate-400">
-                بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للغرفة.
-              </p>
-            )}
-          </motion.section>
+            title={
+              leaderboard[0]
+                ? `بطل مين الأقرب: ${leaderboard[0].name}`
+                : 'الترتيب النهائي'
+            }
+            subtitle={`نهاية التحدي · ${game.totalRounds} أسئلة`}
+            entries={leaderboard.map((p) => ({
+              id: p.id,
+              name: p.name,
+              avatarId: p.avatarId,
+              isBot: p.isBot,
+              score: game.matchScores[p.id] ?? 0,
+            }))}
+            currentPlayerId={currentPlayerId}
+            isHost={isHost}
+            playAgainLabel="لعب مرة أخرى"
+            lobbyLabel="العودة للغرفة"
+            waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للغرفة."
+            onPlayAgain={() => void onRestartGame()}
+            onReturnToLobby={onReturnToLobby}
+          />
         )}
       </AnimatePresence>
     </motion.div>

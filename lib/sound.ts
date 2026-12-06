@@ -1,6 +1,7 @@
 /**
- * Subtle tactile Web Audio chimes for buttons, player joins, copy actions, and game start.
- * Silently no-ops if audio is muted or unavailable.
+ * Subtle tactile Web Audio synthesizer for UI interactions, buzzer presses,
+ * countdown warnings, answer feedback, round completion, and podium victory.
+ * Silently no-ops if muted or AudioContext is unavailable.
  */
 
 class SoundManager {
@@ -52,6 +53,7 @@ class SoundManager {
     type: OscillatorType = 'sine',
     volume = 0.06,
     delaySec = 0,
+    endFreq?: number,
   ) {
     const ctx = this.getContext();
     if (!ctx) return;
@@ -62,6 +64,9 @@ class SoundManager {
 
       osc.type = type;
       osc.frequency.setValueAtTime(freq, now);
+      if (typeof endFreq === 'number' && endFreq > 0) {
+        osc.frequency.exponentialRampToValueAtTime(endFreq, now + durationSec);
+      }
 
       gain.gain.setValueAtTime(0.0001, now);
       gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
@@ -71,7 +76,7 @@ class SoundManager {
       gain.connect(ctx.destination);
 
       osc.start(now);
-      osc.stop(now + durationSec + 0.02);
+      osc.stop(now + durationSec + 0.025);
     } catch {
       // Ignore Web Audio autoplay blocks
     }
@@ -107,11 +112,43 @@ class SoundManager {
     this.playTone(739.99, 0.1, 'triangle', 0.045, 0.05);
   }
 
+  buzz() {
+    this.playTone(740, 0.11, 'sawtooth', 0.04, 0, 987.77);
+    this.playTone(987.77, 0.14, 'triangle', 0.06, 0.04);
+  }
+
+  countdown(urgent = false) {
+    if (urgent) {
+      this.playTone(987.77, 0.07, 'triangle', 0.05, 0);
+      this.playTone(1174.66, 0.06, 'sine', 0.035, 0.05);
+    } else {
+      this.playTone(783.99, 0.055, 'sine', 0.038, 0);
+    }
+  }
+
+  correct() {
+    this.playTone(523.25, 0.08, 'triangle', 0.055, 0);
+    this.playTone(659.25, 0.09, 'triangle', 0.055, 0.07);
+    this.playTone(783.99, 0.16, 'triangle', 0.06, 0.14);
+  }
+
+  wrong() {
+    this.playTone(261.63, 0.12, 'triangle', 0.055, 0, 220);
+    this.playTone(196, 0.18, 'sine', 0.055, 0.11, 164.81);
+  }
+
+  roundEnd() {
+    this.playTone(440, 0.08, 'sine', 0.045, 0);
+    this.playTone(554.37, 0.09, 'sine', 0.045, 0.07);
+    this.playTone(659.25, 0.15, 'triangle', 0.05, 0.14);
+  }
+
   victory() {
     this.playTone(523.25, 0.09, 'triangle', 0.055, 0);
     this.playTone(659.25, 0.09, 'triangle', 0.055, 0.08);
     this.playTone(783.99, 0.1, 'triangle', 0.06, 0.16);
-    this.playTone(1046.5, 0.22, 'triangle', 0.06, 0.25);
+    this.playTone(1046.5, 0.25, 'triangle', 0.065, 0.25);
+    this.playTone(1318.5, 0.22, 'sine', 0.04, 0.34);
   }
 }
 
