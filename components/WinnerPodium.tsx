@@ -25,6 +25,7 @@ interface WinnerPodiumProps {
   lobbyLabel?: string;
   waitingMessage?: string;
   playVictorySound?: boolean;
+  isBusy?: boolean;
   extraContent?: ReactNode;
   onPlayAgain?: () => void;
   onReturnToLobby?: () => void;
@@ -41,6 +42,7 @@ export function WinnerPodium({
   lobbyLabel = 'العودة للّوبي',
   waitingMessage = 'بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للّوبي...',
   playVictorySound = true,
+  isBusy = false,
   extraContent,
   onPlayAgain,
   onReturnToLobby,
@@ -274,14 +276,16 @@ export function WinnerPodium({
               {onPlayAgain && (
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.97 }}
+                  disabled={isBusy}
+                  whileTap={isBusy ? undefined : { scale: 0.97 }}
                   onClick={() => {
+                    if (isBusy) return;
                     sound.click();
                     onPlayAgain();
                   }}
-                  className="min-h-[48px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-lg shadow-amber-500/15"
+                  className="min-h-[48px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed shadow-lg shadow-amber-500/15"
                 >
-                  <RotateCcw className="w-4 h-4" />
+                  <RotateCcw className={`w-4 h-4 ${isBusy ? 'animate-spin' : ''}`} />
                   <span>{playAgainLabel}</span>
                 </motion.button>
               )}

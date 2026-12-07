@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Clock, Layers, Minus, Plus, Zap } from 'lucide-react';
+import { Check, Clock, Layers, Minus, Plus, Zap } from 'lucide-react';
+import {
+  AUTO_ADVANCE_OPTIONS,
+  formatAutoAdvanceSummary,
+  normalizeAutoAdvanceSec,
+} from '../lib/autoAdvance';
 import { sound } from '../lib/sound';
 
 interface SliderControlRowProps {
@@ -223,6 +228,12 @@ export interface QuizRoundSettingsPanelProps {
   speedBonusLabel?: string;
   speedBonusDescription?: string;
   onSpeedBonusChange: (enabled: boolean) => void;
+  /** Auto-advance to next question/round selector */
+  autoAdvance?: {
+    value?: number;
+    label?: string;
+    onChange: (nextSec: number) => void;
+  };
 }
 
 export function QuizRoundSettingsPanel({
@@ -249,6 +260,7 @@ export function QuizRoundSettingsPanel({
   speedBonusLabel = 'نقاط إضافية للأسرع',
   speedBonusDescription = 'من يجيب أسرع يحصل على نقاط أكثر',
   onSpeedBonusChange,
+  autoAdvance,
 }: QuizRoundSettingsPanelProps) {
   const handleToggleSpeedBonus = () => {
     if (!isHost) return;
@@ -354,6 +366,51 @@ export function QuizRoundSettingsPanel({
           )}
         </div>
       </div>
+
+      {autoAdvance && (
+        <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 sm:p-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
+            <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>{autoAdvance.label ?? 'الانتقال للسؤال التالي'}</span>
+          </div>
+          {isHost ? (
+            <div
+              className="flex flex-wrap gap-2"
+              role="radiogroup"
+              aria-label={autoAdvance.label ?? 'طريقة الانتقال للسؤال التالي'}
+            >
+              {AUTO_ADVANCE_OPTIONS.map((opt) => {
+                const current = normalizeAutoAdvanceSec(autoAdvance.value);
+                const active = current === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => {
+                      sound.click();
+                      autoAdvance.onChange(opt.value);
+                    }}
+                    className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                      active
+                        ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold'
+                        : 'bg-[#161F33] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-sm text-amber-300 font-semibold">
+              {formatAutoAdvanceSummary(autoAdvance.value)}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

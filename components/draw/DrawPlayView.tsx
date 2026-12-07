@@ -69,17 +69,22 @@ export function DrawPlayView({
     ? getDrawConcreteCategoryLabel(game.currentWord.category)
     : '';
   const letterCount = countWordLetters(secretWord);
-  const revealFirstLetter = remainingSec <= Math.floor(game.drawDurationSec / 2);
+  const hasTimer = Boolean(game.turnEndsAt);
+  const revealFirstLetter =
+    hasTimer && remainingSec <= Math.floor(game.drawDurationSec / 2);
 
   const guessersTotal = players.filter((p) => p.id !== game.drawerId).length;
   const guessedCount = Object.keys(game.guessedPlayerIds).length;
-  const isUrgent = remainingSec <= 15;
+  const isUrgent = hasTimer && remainingSec <= 15;
 
-  useCountdownSound(remainingSec, Boolean(game.turnEndsAt));
+  useCountdownSound(remainingSec, hasTimer);
 
   // Synced countdown ticker
   useEffect(() => {
-    if (!game.turnEndsAt) return;
+    if (!game.turnEndsAt) {
+      setRemainingSec(0);
+      return;
+    }
 
     const tick = () => {
       const left = Math.max(0, Math.ceil((game.turnEndsAt! - Date.now()) / 1000));
@@ -179,20 +184,27 @@ export function DrawPlayView({
           )}
         </div>
 
-        {/* Countdown Timer */}
-        <div
-          className={`flex items-center gap-2 px-4 py-2 rounded-2xl border tabular-nums shrink-0 ${
-            isUrgent
-              ? 'bg-rose-500/15 border-rose-400/50 text-rose-200'
-              : 'bg-[#0E1525] border-white/10 text-amber-300'
-          }`}
-          aria-live="off"
-        >
-          <Clock className="w-4 h-4 shrink-0" />
-          <span dir="ltr" className="font-mono font-bold text-xl">
-            {formatTimer(remainingSec)}
-          </span>
-        </div>
+        {/* Countdown Timer / Untimed Badge */}
+        {hasTimer ? (
+          <div
+            className={`flex items-center gap-2 px-4 py-2 rounded-2xl border tabular-nums shrink-0 ${
+              isUrgent
+                ? 'bg-rose-500/15 border-rose-400/50 text-rose-200'
+                : 'bg-[#0E1525] border-white/10 text-amber-300'
+            }`}
+            aria-live="off"
+          >
+            <Clock className="w-4 h-4 shrink-0" />
+            <span dir="ltr" className="font-mono font-bold text-xl">
+              {formatTimer(remainingSec)}
+            </span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 px-4 py-2 rounded-2xl border bg-[#0E1525] border-white/10 text-slate-300 shrink-0">
+            <Clock className="w-4 h-4 shrink-0 text-slate-400" />
+            <span className="font-display font-bold text-xs">بدون مؤقت</span>
+          </div>
+        )}
       </section>
 
       {/* Main 2-Column Stage: Canvas (8 cols) + Live Chat & Scores (4 cols) */}
@@ -213,7 +225,7 @@ export function DrawPlayView({
             </span>
 
             <div className="flex items-center gap-2 flex-wrap">
-              {isDrawer && (
+              {(isDrawer || (isHost && !hasTimer)) && (
                 <button
                   type="button"
                   onClick={onEndTurn}
@@ -335,7 +347,7 @@ export function DrawPlayView({
                         ? 'أحسنت! يمكنك الدردشة بدون كشف الكلمة...'
                         : 'اكتب تخمينك هنا...'
                     }
-                    className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl bg-[#161F33] border border-white/10 focus:border-amber-400 focus:outline-none text-sm text-white placeholder:text-slate-500"
+                    className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl bg-[#161F33] border border-white/10 focus:border-amber-400 focus:outline-none text-base sm:text-sm text-white placeholder:text-slate-500"
                   />
                   <motion.button
                     type="submit"

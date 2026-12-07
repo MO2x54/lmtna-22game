@@ -43,7 +43,10 @@ import {
   finalizeCurrentTelephoneStep,
   haveAllActivePlayersSubmitted,
 } from './telephoneEngine';
-import { finalizeWhoAmITurn } from './whoAmIEngine';
+import {
+  finalizeWhoAmITurn,
+  haveAllActiveWhoAmIPlayersExhaustedGuesses,
+} from './whoAmIEngine';
 import { recoverBuzzerAfterPlayerRemoval } from './buzzerEngine';
 import { recoverFlagsAfterPlayerRemoval } from './flagsEngine';
 import { recoverMazadAfterPlayerRemoval } from './mazadEngine';
@@ -105,7 +108,10 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
       patch.baraGame = {
         ...game,
         phase: 'discussion',
-        discussionEndsAt: Date.now() + game.discussionMinutes * 60_000,
+        discussionEndsAt:
+          roomAfterRemoval.timerEnabled !== false && game.timerEnabled !== false
+            ? Date.now() + game.discussionMinutes * 60_000
+            : null,
       };
     } else if (
       game.phase === 'voting' &&
@@ -293,8 +299,11 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
   // 11) Who Am I
   if (roomAfterRemoval.selectedGameId === 'who-am-i' && roomAfterRemoval.whoAmIGame) {
     const game = roomAfterRemoval.whoAmIGame;
-    if (game.phase === 'playing-turn' && game.activePlayerId === removedPlayerId) {
-      const res = finalizeWhoAmITurn(roomAfterRemoval, game, 'skipped');
+    if (
+      game.phase === 'playing-turn' &&
+      haveAllActiveWhoAmIPlayersExhaustedGuesses(roomAfterRemoval, game)
+    ) {
+      const res = finalizeWhoAmITurn(roomAfterRemoval, game, 'out-of-guesses', null);
       patch.whoAmIGame = res.whoAmIGame;
       currentScores = res.scores;
     }
@@ -491,6 +500,8 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
         const nextTurnId = remainingHolders.includes(game.currentTurnId)
           ? game.currentTurnId
           : remainingHolders[0];
+        const nextTurnStage =
+          nextTurnId !== game.currentTurnId ? 'draw' : (game.turnStage ?? 'draw');
         patch.shayebGame = {
           ...game,
           hands: nextHands,
@@ -498,6 +509,7 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
           lastDiscardedPair: nextLastPair,
           winnersOrder: nextWinners,
           currentTurnId: nextTurnId,
+          turnStage: nextTurnStage,
         };
       }
     }

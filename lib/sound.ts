@@ -97,9 +97,9 @@ class SoundManager {
   }
 
   startGame() {
-    this.playTone(523.25, 0.1, 'triangle', 0.055, 0);
-    this.playTone(659.25, 0.1, 'triangle', 0.055, 0.09);
-    this.playTone(783.99, 0.18, 'triangle', 0.06, 0.18);
+    this.playTone(523.25, 0.12, 'triangle', 0.12, 0);
+    this.playTone(659.25, 0.12, 'triangle', 0.13, 0.09);
+    this.playTone(783.99, 0.22, 'triangle', 0.145, 0.18);
   }
 
   reveal() {

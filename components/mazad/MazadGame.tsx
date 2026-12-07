@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
-  ArrowRight,
   Bot,
   Check,
   CheckCircle2,
@@ -18,6 +17,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getSharedQuizCategoryLabel } from '../../data/quizCategories';
+import { useAutoAdvance } from '../../hooks/useAutoAdvance';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import {
   MAZAD_FAIL_BIDDER_PENALTY,
@@ -127,6 +127,18 @@ export function MazadGame({
           ? game.reviewEndsAt
           : null;
 
+  const {
+    autoAdvanceSec,
+    remainingSec: autoAdvanceRemainingSec,
+    cancelAutoAdvance,
+  } = useAutoAdvance({
+    active: game.phase === 'round-results' && Boolean(game.roundSummary),
+    isHost,
+    roundKey: game.roundNumber,
+    autoAdvanceSec: game.autoAdvanceSec,
+    onAdvance: onNextRound,
+  });
+
   // Reset UI state & trigger sound cues on phase/round transitions
   useEffect(() => {
     setFeedback(null);
@@ -153,7 +165,10 @@ export function MazadGame({
 
   useCountdownSound(
     remainingSec,
-    game.phase === 'bidding' || game.phase === 'proving' || game.phase === 'review',
+    Boolean(activeEndsAt) &&
+      (game.phase === 'bidding' ||
+        game.phase === 'proving' ||
+        game.phase === 'review'),
   );
 
   // Countdown display ticker
@@ -365,29 +380,26 @@ export function MazadGame({
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
-          {activeEndsAt && (
-            <div
-              className={`min-h-[40px] px-3.5 rounded-xl border flex items-center gap-1.5 font-mono font-bold text-sm tabular-nums whitespace-nowrap shrink-0 ${
-                remainingSec <= 5
-                  ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
-                  : 'bg-[#0E1525] border-white/10 text-amber-300'
-              }`}
-            >
-              <Clock className="w-4 h-4" />
-              <span dir="ltr">{formatClock(remainingSec)}</span>
-            </div>
-          )}
-
-          {isHost && (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="min-h-[40px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>رجوع للغرفة</span>
-            </button>
-          )}
+          {(game.phase === 'bidding' ||
+            game.phase === 'proving' ||
+            game.phase === 'review') &&
+            (activeEndsAt ? (
+              <div
+                className={`min-h-[40px] px-3.5 rounded-xl border flex items-center gap-1.5 font-mono font-bold text-sm tabular-nums whitespace-nowrap shrink-0 ${
+                  remainingSec <= 5
+                    ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                    : 'bg-[#0E1525] border-white/10 text-amber-300'
+                }`}
+              >
+                <Clock className="w-4 h-4" />
+                <span dir="ltr">{formatClock(remainingSec)}</span>
+              </div>
+            ) : (
+              <div className="min-h-[40px] px-3.5 rounded-xl border bg-[#0E1525] border-white/10 text-slate-300 flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0">
+                <Clock className="w-4 h-4 text-slate-400" />
+                <span>بدون مؤقت</span>
+              </div>
+            ))}
         </div>
       </header>
 
@@ -501,17 +513,28 @@ export function MazadGame({
                   <div className="flex flex-col sm:flex-row gap-2.5 pt-2 border-t border-white/[0.07]">
                     <form
                       onSubmit={handleCustomBidSubmit}
+                      autoComplete="off"
                       className="flex-1 flex items-center gap-2"
                     >
                       <input
-                        type="number"
+                        name={`mazad_bid_${game.roundNumber}_${game.highestBid}`}
+                        type="text"
                         inputMode="numeric"
-                        min={minNextBid}
-                        max={maxAllowedBid}
+                        dir="ltr"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        aria-autocomplete="none"
+                        data-form-type="other"
+                        data-lpignore="true"
+                        enterKeyHint="send"
                         value={customBidInput}
-                        onChange={(e) => setCustomBidInput(e.target.value)}
+                        onChange={(e) =>
+                          setCustomBidInput(e.target.value.replace(/[^\d٠-٩]/g, ''))
+                        }
                         placeholder={`رقم مخصص (${minNextBid}–${maxAllowedBid})`}
-                        className="flex-1 min-h-[46px] px-4 rounded-2xl bg-[#0E1525] border border-white/10 text-white placeholder:text-slate-500 text-sm font-mono tabular-nums focus:outline-none focus:border-amber-400"
+                        className="flex-1 min-h-[46px] px-4 rounded-2xl bg-[#0E1525] border border-white/10 text-white placeholder:text-slate-500 text-base sm:text-sm font-mono tabular-nums focus:outline-none focus:border-amber-400"
                       />
                       <button
                         type="submit"
@@ -706,22 +729,29 @@ export function MazadGame({
                   </h2>
                 </div>
 
-                {/* Big 30s Timer Box */}
-                <div
-                  className={`rounded-2xl px-5 py-3 border text-center shrink-0 ${
-                    remainingSec <= 7
-                      ? 'bg-rose-500/15 border-rose-400/50 text-rose-200'
-                      : 'bg-[#0E1525] border-amber-400/35 text-amber-300'
-                  }`}
-                >
-                  <p className="text-[11px] font-semibold opacity-80">الوقت المتبقي</p>
-                  <p
-                    dir="ltr"
-                    className="font-mono font-extrabold text-3xl tabular-nums leading-tight"
+                {/* Big Timer / Untimed Box */}
+                {activeEndsAt ? (
+                  <div
+                    className={`rounded-2xl px-5 py-3 border text-center shrink-0 ${
+                      remainingSec <= 7
+                        ? 'bg-rose-500/15 border-rose-400/50 text-rose-200'
+                        : 'bg-[#0E1525] border-amber-400/35 text-amber-300'
+                    }`}
                   >
-                    {remainingSec}s
-                  </p>
-                </div>
+                    <p className="text-[11px] font-semibold opacity-80">الوقت المتبقي</p>
+                    <p
+                      dir="ltr"
+                      className="font-mono font-extrabold text-3xl tabular-nums leading-tight"
+                    >
+                      {remainingSec}s
+                    </p>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl px-5 py-3 border text-center shrink-0 bg-[#0E1525] border-white/10 text-slate-300">
+                    <p className="text-[11px] font-semibold opacity-80">المؤقت</p>
+                    <p className="font-display font-bold text-sm mt-1">بدون مؤقت</p>
+                  </div>
+                )}
               </div>
 
               {/* Target Progress Meter */}
@@ -813,15 +843,26 @@ export function MazadGame({
                   </div>
                 </form>
               ) : (
-                <div className="rounded-2xl bg-[#0E1525]/70 border border-white/[0.06] p-4 text-sm text-slate-300 flex items-center justify-between gap-3">
+                <div className="rounded-2xl bg-[#0E1525]/70 border border-white/[0.06] p-4 text-sm text-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <span>
                     راقب إجابات <strong className="text-white">{bidderPlayer?.name}</strong> لحظة بلحظة! مطلوب منه{' '}
                     <strong className="text-amber-300 font-mono tabular-nums">{targetBid}</strong>{' '}
-                    إجابات قبل انتهاء العداد.
+                    {activeEndsAt ? 'إجابات قبل انتهاء العداد.' : 'إجابات.'}
                   </span>
-                  {bidderPlayer?.isBot && (
-                    <Bot className="w-5 h-5 text-sky-300 shrink-0" />
-                  )}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {bidderPlayer?.isBot && (
+                      <Bot className="w-5 h-5 text-sky-300 shrink-0" />
+                    )}
+                    {isHost && !activeEndsAt && (
+                      <button
+                        type="button"
+                        onClick={() => void onFinishProving()}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-xs transition-colors cursor-pointer"
+                      >
+                        إنهاء المحاولة الآن
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -980,7 +1021,9 @@ export function MazadGame({
 
             <div className="pt-4 border-t border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <span className="text-xs text-slate-400 tabular-nums">
-                تُعتمد النتيجة تلقائياً بعد انتهاء عداد المراجعة ({remainingSec} ثانية).
+                {activeEndsAt
+                  ? `تُعتمد النتيجة تلقائياً بعد انتهاء عداد المراجعة (${remainingSec} ثانية).`
+                  : 'تنتهي المراجعة عند ضغط «اعتماد النتيجة الآن».'}
               </span>
               {(canReviewAnswers || isHost) && (
                 <motion.button
@@ -1102,26 +1145,44 @@ export function MazadGame({
               </div>
 
               {/* Next Round CTA */}
-              <div className="pt-4 border-t border-white/[0.07] flex justify-end">
+              <div className="pt-4 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
+                {autoAdvanceSec > 0 ? (
+                  <span className="text-xs font-semibold text-amber-300 tabular-nums inline-flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>
+                      {game.roundNumber >= game.totalRounds
+                        ? `الانتقال للترتيب النهائي تلقائياً خلال ${autoAdvanceRemainingSec} ث...`
+                        : `الانتقال للجولة التالية تلقائياً خلال ${autoAdvanceRemainingSec} ث...`}
+                    </span>
+                  </span>
+                ) : (
+                  <span />
+                )}
+
                 {isHost ? (
                   <motion.button
                     type="button"
                     whileTap={{ scale: 0.97 }}
-                    onClick={() => void onNextRound()}
+                    onClick={() => {
+                      cancelAutoAdvance();
+                      void onNextRound();
+                    }}
                     className="min-h-[50px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
                   >
                     <span>
                       {game.roundNumber >= game.totalRounds
                         ? 'عرض الترتيب النهائي'
-                        : 'الجولة التالية'}
+                        : autoAdvanceSec > 0
+                          ? 'الجولة التالية الآن'
+                          : 'الجولة التالية'}
                     </span>
                     <ArrowLeft className="w-4 h-4" />
                   </motion.button>
-                ) : (
+                ) : autoAdvanceSec <= 0 ? (
                   <p className="text-xs text-slate-400">
                     بانتظار صاحب الغرفة للانتقال إلى الجولة التالية...
                   </p>
-                )}
+                ) : null}
               </div>
             </div>
 

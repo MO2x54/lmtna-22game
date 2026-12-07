@@ -1,5 +1,6 @@
-import { ArrowRight, Crown, Users } from 'lucide-react';
-import { motion } from 'motion/react';
+import { useState, type ReactNode } from 'react';
+import { ArrowRight, Bot, Crown, UserX, Users, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../data/avatars';
 import { getGameById } from '../data/games';
 import type {
@@ -10,7 +11,6 @@ import type {
   DrawStroke,
   Player,
   RoomState,
-  WhoAmIAnswerValue,
   WyrChoice,
 } from '../types/game';
 import { BankAlHazGame } from './bank/BankAlHazGame';
@@ -43,10 +43,11 @@ interface GameStageScreenProps {
   currentPlayerId: string;
   isHost: boolean;
   mode: ConnectionMode;
+  isGeneratingQuestions?: boolean;
   error: string | null;
   onMarkBaraReady: () => void;
   onBeginBaraDiscussion: () => void;
-  onBeginBaraVoting: () => void;
+  onBeginBaraVoting: () => Promise<void> | void;
   onCastBaraVote: (targetPlayerId: string) => void;
   onFinalizeBaraVoting: () => void;
   onSubmitBaraOutsiderGuess: (word: string) => void;
@@ -55,6 +56,7 @@ interface GameStageScreenProps {
   onCastMeenVote: (targetPlayerId: string) => void;
   onRevealMeenRound: () => void;
   onNextMeenRound: () => void;
+  onSkipMeenRound: () => Promise<void> | void;
   onRestartMeenGame: () => void;
   onSimulateDemoMeenVotes?: () => void;
   onAssignCodenamesPlayer: (
@@ -128,6 +130,7 @@ interface GameStageScreenProps {
   onNextDominoRound: () => Promise<void> | void;
   onRestartDominoGame: () => Promise<void> | void;
   onDrawShayebCard: (cardIndex: number) => Promise<void> | void;
+  onDropShayebPair: (cardIds: [string, string]) => Promise<void> | void;
   onRestartShayebGame: () => Promise<void> | void;
   onSubmitSpadesBid: (bid: number) => Promise<void> | void;
   onPlaySpadesCard: (cardId: string) => Promise<void> | void;
@@ -149,15 +152,13 @@ interface GameStageScreenProps {
   onRevealMeenElaqrabRound: () => Promise<void> | void;
   onNextMeenElaqrabRound: () => Promise<void> | void;
   onRestartMeenElaqrabGame: () => Promise<void> | void;
-  onRevealWhoAmIHint: () => Promise<void> | void;
+  onRevealWhoAmIHint: (forceManual?: boolean) => Promise<void> | void;
   onSubmitWhoAmIGuess: (
     guessText: string,
-  ) => Promise<'correct' | 'wrong' | 'ignored'>;
-  onAskWhoAmIQuestion: (questionText: string) => Promise<void> | void;
-  onAnswerWhoAmIQuestion: (
-    questionId: string,
-    answer: WhoAmIAnswerValue,
-  ) => Promise<void> | void;
+  ) => Promise<'correct' | 'close' | 'wrong' | 'ignored'>;
+  onSendWhoAmIChatMessage: (
+    text: string,
+  ) => Promise<'sent' | 'blocked-spoiler' | 'ignored'>;
   onEndWhoAmITurn: () => Promise<void> | void;
   onNextWhoAmITurn: () => Promise<void> | void;
   onRestartWhoAmIGame: () => Promise<void> | void;
@@ -177,8 +178,14 @@ interface GameStageScreenProps {
   onNextTriviaRound: () => Promise<void> | void;
   onRestartTriviaGame: () => Promise<void> | void;
   onPressBuzzer: () => Promise<boolean> | void;
-  onSubmitBuzzerAnswer: (optionIndex: number) => Promise<void> | void;
+  onSubmitBuzzerAnswer: (
+    payload: number | { optionIndex?: number | null; text?: string },
+  ) => Promise<void> | void;
   onResolveBuzzerTimeout: () => Promise<void> | void;
+  onReviewBuzzerAttempt: (
+    attemptId: string,
+    decision: 'accept' | 'reject',
+  ) => Promise<void> | void;
   onNextBuzzerRound: () => Promise<void> | void;
   onRestartBuzzerGame: () => Promise<void> | void;
   onSubmitFlagsAnswer: (payload: {
@@ -186,6 +193,10 @@ interface GameStageScreenProps {
     text?: string;
   }) => Promise<void> | void;
   onRevealFlagsRound: () => Promise<void> | void;
+  onAdjustFlagsScore: (
+    targetPlayerId: string,
+    action: 'toggle-correct' | 'add-10' | 'sub-10',
+  ) => Promise<void> | void;
   onNextFlagsRound: () => Promise<void> | void;
   onRestartFlagsGame: () => Promise<void> | void;
   onSubmitProverbsAnswer: (payload: {
@@ -193,9 +204,14 @@ interface GameStageScreenProps {
     text?: string;
   }) => Promise<void> | void;
   onRevealProverbsRound: () => Promise<void> | void;
+  onAdjustProverbsScore: (
+    targetPlayerId: string,
+    action: 'toggle-correct' | 'add-10' | 'sub-10',
+  ) => Promise<void> | void;
   onNextProverbsRound: () => Promise<void> | void;
   onRestartProverbsGame: () => Promise<void> | void;
-  onReturnToLobby: () => void;
+  onReturnToLobby: () => Promise<void> | void;
+  onKickPlayer: (targetPlayerId: string) => Promise<void> | void;
 }
 
 export function GameStageScreen({
@@ -204,6 +220,7 @@ export function GameStageScreen({
   currentPlayerId,
   isHost,
   mode,
+  isGeneratingQuestions = false,
   error,
   onMarkBaraReady,
   onBeginBaraDiscussion,
@@ -216,6 +233,7 @@ export function GameStageScreen({
   onCastMeenVote,
   onRevealMeenRound,
   onNextMeenRound,
+  onSkipMeenRound,
   onRestartMeenGame,
   onSimulateDemoMeenVotes,
   onAssignCodenamesPlayer,
@@ -277,6 +295,7 @@ export function GameStageScreen({
   onNextDominoRound,
   onRestartDominoGame,
   onDrawShayebCard,
+  onDropShayebPair,
   onRestartShayebGame,
   onSubmitSpadesBid,
   onPlaySpadesCard,
@@ -300,8 +319,7 @@ export function GameStageScreen({
   onRestartMeenElaqrabGame,
   onRevealWhoAmIHint,
   onSubmitWhoAmIGuess,
-  onAskWhoAmIQuestion,
-  onAnswerWhoAmIQuestion,
+  onSendWhoAmIChatMessage,
   onEndWhoAmITurn,
   onNextWhoAmITurn,
   onRestartWhoAmIGame,
@@ -321,20 +339,40 @@ export function GameStageScreen({
   onPressBuzzer,
   onSubmitBuzzerAnswer,
   onResolveBuzzerTimeout,
+  onReviewBuzzerAttempt,
   onNextBuzzerRound,
   onRestartBuzzerGame,
   onSubmitFlagsAnswer,
   onRevealFlagsRound,
+  onAdjustFlagsScore,
   onNextFlagsRound,
   onRestartFlagsGame,
   onSubmitProverbsAnswer,
   onRevealProverbsRound,
+  onAdjustProverbsScore,
   onNextProverbsRound,
   onRestartProverbsGame,
   onReturnToLobby,
+  onKickPlayer,
 }: GameStageScreenProps) {
+  const [kickModalOpen, setKickModalOpen] = useState(false);
+  const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
+  const [isReturningToLobby, setIsReturningToLobby] = useState(false);
+
+  const handleReturnToLobby = async () => {
+    if (!isHost || isReturningToLobby) return;
+    setIsReturningToLobby(true);
+    try {
+      await Promise.resolve(onReturnToLobby());
+    } finally {
+      setIsReturningToLobby(false);
+    }
+  };
+
+  let stageContent: ReactNode = null;
+
   if (room.selectedGameId === 'bara-elsalfa' && room.baraGame) {
-    return (
+    stageContent = (
       <BaraElSalfaGame
         room={room}
         players={players}
@@ -352,10 +390,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'meen-feena' && room.meenGame) {
-    return (
+  } else if (room.selectedGameId === 'meen-feena' && room.meenGame) {
+    stageContent = (
       <MeenFeenaGame
         room={room}
         players={players}
@@ -365,15 +401,14 @@ export function GameStageScreen({
         onCastVote={onCastMeenVote}
         onRevealRound={onRevealMeenRound}
         onNextRound={onNextMeenRound}
+        onSkipRound={onSkipMeenRound}
         onPlayAgain={onRestartMeenGame}
         onSimulateDemoVotes={onSimulateDemoMeenVotes}
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'codenames' && room.codenamesGame) {
-    return (
+  } else if (room.selectedGameId === 'codenames' && room.codenamesGame) {
+    stageContent = (
       <CodenamesGame
         room={room}
         players={players}
@@ -392,10 +427,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'draw-guess' && room.drawGame) {
-    return (
+  } else if (room.selectedGameId === 'draw-guess' && room.drawGame) {
+    stageContent = (
       <DrawGuessGame
         room={room}
         players={players}
@@ -412,10 +445,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'telephone' && room.telephoneGame) {
-    return (
+  } else if (room.selectedGameId === 'telephone' && room.telephoneGame) {
+    stageContent = (
       <TelephoneGame
         room={room}
         players={players}
@@ -433,10 +464,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'would-you-rather' && room.wyrGame) {
-    return (
+  } else if (room.selectedGameId === 'would-you-rather' && room.wyrGame) {
+    stageContent = (
       <WouldYouRatherGame
         room={room}
         players={players}
@@ -450,10 +479,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'letter-challenge' && room.letterGame) {
-    return (
+  } else if (room.selectedGameId === 'letter-challenge' && room.letterGame) {
+    stageContent = (
       <LetterChallengeGame
         room={room}
         players={players}
@@ -470,10 +497,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'snakes-ladders' && room.snakesGame) {
-    return (
+  } else if (room.selectedGameId === 'snakes-ladders' && room.snakesGame) {
+    stageContent = (
       <SnakesLaddersGame
         room={room}
         players={players}
@@ -484,10 +509,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'bank-alhaz' && room.bankGame) {
-    return (
+  } else if (room.selectedGameId === 'bank-alhaz' && room.bankGame) {
+    stageContent = (
       <BankAlHazGame
         room={room}
         game={room.bankGame}
@@ -509,10 +532,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'ludo' && room.ludoGame) {
-    return (
+  } else if (room.selectedGameId === 'ludo' && room.ludoGame) {
+    stageContent = (
       <LudoGame
         room={room}
         game={room.ludoGame}
@@ -525,10 +546,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'domino' && room.dominoGame) {
-    return (
+  } else if (room.selectedGameId === 'domino' && room.dominoGame) {
+    stageContent = (
       <DominoGame
         room={room}
         game={room.dominoGame}
@@ -543,10 +562,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'shayeb' && room.shayebGame) {
-    return (
+  } else if (room.selectedGameId === 'shayeb' && room.shayebGame) {
+    stageContent = (
       <ShayebGame
         room={room}
         game={room.shayebGame}
@@ -554,14 +571,13 @@ export function GameStageScreen({
         currentPlayerId={currentPlayerId}
         isHost={isHost}
         onDrawCard={onDrawShayebCard}
+        onDropPair={onDropShayebPair}
         onRestartGame={onRestartShayebGame}
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'spades' && room.spadesGame) {
-    return (
+  } else if (room.selectedGameId === 'spades' && room.spadesGame) {
+    stageContent = (
       <SpadesGame
         room={room}
         game={room.spadesGame}
@@ -575,10 +591,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'ikhdaahom' && room.ikhdaahomGame) {
-    return (
+  } else if (room.selectedGameId === 'ikhdaahom' && room.ikhdaahomGame) {
+    stageContent = (
       <IkhdaahomGame
         room={room}
         game={room.ikhdaahomGame}
@@ -594,10 +608,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'mafia' && room.mafiaGame) {
-    return (
+  } else if (room.selectedGameId === 'mafia' && room.mafiaGame) {
+    stageContent = (
       <MafiaGame
         room={room}
         game={room.mafiaGame}
@@ -613,10 +625,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'meen-elaqrab' && room.meenElaqrabGame) {
-    return (
+  } else if (room.selectedGameId === 'meen-elaqrab' && room.meenElaqrabGame) {
+    stageContent = (
       <MeenElaqrabGame
         room={room}
         game={room.meenElaqrabGame}
@@ -630,10 +640,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'who-am-i' && room.whoAmIGame) {
-    return (
+  } else if (room.selectedGameId === 'who-am-i' && room.whoAmIGame) {
+    stageContent = (
       <WhoAmIGame
         room={room}
         game={room.whoAmIGame}
@@ -642,18 +650,15 @@ export function GameStageScreen({
         isHost={isHost}
         onRevealHint={onRevealWhoAmIHint}
         onSubmitGuess={onSubmitWhoAmIGuess}
-        onAskQuestion={onAskWhoAmIQuestion}
-        onAnswerQuestion={onAnswerWhoAmIQuestion}
+        onSendChatMessage={onSendWhoAmIChatMessage}
         onEndTurn={onEndWhoAmITurn}
         onNextTurn={onNextWhoAmITurn}
         onRestartGame={onRestartWhoAmIGame}
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'mazad' && room.mazadGame) {
-    return (
+  } else if (room.selectedGameId === 'mazad' && room.mazadGame) {
+    stageContent = (
       <MazadGame
         room={room}
         game={room.mazadGame}
@@ -672,10 +677,8 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'trivia' && room.triviaGame) {
-    return (
+  } else if (room.selectedGameId === 'trivia' && room.triviaGame) {
+    stageContent = (
       <TriviaGame
         room={room}
         game={room.triviaGame}
@@ -689,63 +692,62 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'buzzer' && room.buzzerGame) {
-    return (
+  } else if (room.selectedGameId === 'buzzer' && room.buzzerGame) {
+    stageContent = (
       <BuzzerGame
         room={room}
         game={room.buzzerGame}
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
+        isGeneratingQuestions={isGeneratingQuestions}
         onPressBuzzer={onPressBuzzer}
         onSubmitAnswer={onSubmitBuzzerAnswer}
         onResolveTimeout={onResolveBuzzerTimeout}
+        onReviewAttempt={onReviewBuzzerAttempt}
         onNextRound={onNextBuzzerRound}
         onRestartGame={onRestartBuzzerGame}
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'flags' && room.flagsGame) {
-    return (
+  } else if (room.selectedGameId === 'flags' && room.flagsGame) {
+    stageContent = (
       <FlagsGame
         room={room}
         game={room.flagsGame}
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
+        isGeneratingQuestions={isGeneratingQuestions}
         onSubmitAnswer={onSubmitFlagsAnswer}
         onRevealRound={onRevealFlagsRound}
+        onAdjustScore={onAdjustFlagsScore}
         onNextRound={onNextFlagsRound}
         onRestartGame={onRestartFlagsGame}
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
-
-  if (room.selectedGameId === 'proverbs' && room.proverbsGame) {
-    return (
+  } else if (room.selectedGameId === 'proverbs' && room.proverbsGame) {
+    stageContent = (
       <ProverbsGame
         room={room}
         game={room.proverbsGame}
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
+        isGeneratingQuestions={isGeneratingQuestions}
         onSubmitAnswer={onSubmitProverbsAnswer}
         onRevealRound={onRevealProverbsRound}
+        onAdjustScore={onAdjustProverbsScore}
         onNextRound={onNextProverbsRound}
         onRestartGame={onRestartProverbsGame}
         onReturnToLobby={onReturnToLobby}
       />
     );
-  }
+  } else {
+    const game = getGameById(room.selectedGameId);
 
-  const game = getGameById(room.selectedGameId);
-
-  return (
+    stageContent = (
     <motion.div
       initial={{ opacity: 0, scale: 0.985 }}
       animate={{ opacity: 1, scale: 1 }}
@@ -809,11 +811,12 @@ export function GameStageScreen({
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.97 }}
-                  onClick={onReturnToLobby}
-                  className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                  disabled={isReturningToLobby}
+                  onClick={() => void handleReturnToLobby()}
+                  className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-[#0D1321] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
                 >
                   <ArrowRight className="w-4 h-4" />
-                  <span>رجوع للغرفة</span>
+                  <span>{isReturningToLobby ? 'جاري الرجوع للوبي...' : 'رجوع للوبي'}</span>
                 </motion.button>
               ) : (
                 <span className="text-xs font-medium text-amber-300/90 whitespace-nowrap shrink-0">
@@ -869,5 +872,165 @@ export function GameStageScreen({
         </div>
       </section>
     </motion.div>
+    );
+  }
+
+  return (
+    <>
+      {isHost && (
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-3 flex flex-wrap items-center justify-between gap-2.5">
+          <button
+            type="button"
+            disabled={isReturningToLobby}
+            onClick={() => void handleReturnToLobby()}
+            className="min-h-[38px] px-3.5 rounded-xl bg-[#161F33] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/45 text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+          >
+            <ArrowRight className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>{isReturningToLobby ? 'جاري الرجوع للوبي...' : 'رجوع للوبي'}</span>
+          </button>
+
+          {players.length > 1 && (
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmKickId(null);
+                setKickModalOpen(true);
+              }}
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#161F33] border border-white/10 hover:border-amber-400/45 text-xs font-semibold text-slate-200 hover:text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Users className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>إدارة اللاعبين ({players.length})</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {stageContent}
+
+      <AnimatePresence>
+        {isHost && kickModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => {
+              setKickModalOpen(false);
+              setConfirmKickId(null);
+            }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 10 }}
+              transition={{ duration: 0.18 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl bg-[#161F33] border border-white/10 p-5 space-y-4 shadow-2xl"
+              role="dialog"
+              aria-modal="true"
+              aria-label="إدارة اللاعبين وطرد لاعب"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Users className="w-5 h-5 text-amber-400" />
+                  <h2 className="font-display font-bold text-base sm:text-lg text-white">
+                    إدارة اللاعبين أثناء اللعب
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKickModalOpen(false);
+                    setConfirmKickId(null);
+                  }}
+                  aria-label="إغلاق"
+                  className="min-h-[34px] min-w-[34px] rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <ul className="space-y-2 max-h-[60svh] overflow-y-auto pl-0.5">
+                {players.map((player) => {
+                  const avatar = getAvatarById(player.avatarId);
+                  const isSelf = player.id === currentPlayerId;
+                  const playerIsHost = player.id === room.hostId;
+                  const isConfirming = confirmKickId === player.id;
+
+                  return (
+                    <li
+                      key={player.id}
+                      className="rounded-2xl bg-[#0E1525] border border-white/[0.07] px-3 py-2.5 flex items-center justify-between gap-2.5"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`w-9 h-9 rounded-xl ${avatar.bgClass} flex items-center justify-center text-lg shrink-0`}
+                          aria-hidden="true"
+                        >
+                          {avatar.emoji}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-bold text-white truncate">
+                              {player.name}
+                            </span>
+                            {playerIsHost && (
+                              <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                            )}
+                            {player.isBot && (
+                              <Bot className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                            )}
+                          </div>
+                          <span className="text-[11px] text-slate-400 block">
+                            {isSelf
+                              ? 'أنت (الهوست)'
+                              : player.isBot
+                                ? 'بوت'
+                                : 'لاعب مشارك'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {!isSelf && (
+                        isConfirming ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await onKickPlayer(player.id);
+                                setConfirmKickId(null);
+                              }}
+                              className="min-h-[32px] px-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold cursor-pointer transition-colors"
+                            >
+                              تأكيد الطرد
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmKickId(null)}
+                              className="min-h-[32px] px-2.5 rounded-xl bg-[#161F33] text-slate-300 hover:text-white text-xs font-semibold cursor-pointer transition-colors"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmKickId(player.id)}
+                            className="min-h-[34px] px-3 rounded-xl bg-rose-500/15 border border-rose-400/35 hover:bg-rose-500/25 text-rose-200 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                          >
+                            <UserX className="w-3.5 h-3.5" />
+                            <span>طرد</span>
+                          </button>
+                        )
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import { ArrowRight, PhoneCall } from 'lucide-react';
+import { PhoneCall } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import type {
   ConnectionMode,
@@ -82,17 +82,6 @@ export function TelephoneGame({
             </div>
           </div>
         </div>
-
-        {isHost && (
-          <button
-            type="button"
-            onClick={onReturnToLobby}
-            className="min-h-[42px] px-4 rounded-xl bg-[#0E1525] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <ArrowRight className="w-4 h-4" />
-            <span>رجوع للوبي</span>
-          </button>
-        )}
       </header>
 
       {/* Active Phase Content */}

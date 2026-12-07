@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRight,
   Bot,
   Check,
   Clock,
@@ -383,30 +382,25 @@ export function MafiaGame({
         </div>
 
         <div className="flex items-center gap-3 self-end sm:self-center">
-          {(isNight || isDay) && game.phaseEndsAt && (
-            <div
-              dir="ltr"
-              className={`min-h-[42px] px-3.5 rounded-2xl border flex items-center gap-2 font-mono text-sm font-bold tabular-nums ${
-                remainingSec <= 10
-                  ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
-                  : 'bg-[#0E1525] border-white/10 text-amber-300'
-              }`}
-            >
-              <Clock className="w-4 h-4" />
-              <span>{formatSec(remainingSec)}</span>
-            </div>
-          )}
-
-          {isHost && (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="min-h-[42px] px-4 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <ArrowRight className="w-4 h-4" />
-              <span>رجوع للوبي</span>
-            </button>
-          )}
+          {(isNight || isDay) &&
+            (game.phaseEndsAt ? (
+              <div
+                dir="ltr"
+                className={`min-h-[42px] px-3.5 rounded-2xl border flex items-center gap-2 font-mono text-sm font-bold tabular-nums ${
+                  remainingSec <= 10
+                    ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                    : 'bg-[#0E1525] border-white/10 text-amber-300'
+                }`}
+              >
+                <Clock className="w-4 h-4" />
+                <span>{formatSec(remainingSec)}</span>
+              </div>
+            ) : (
+              <div className="min-h-[42px] px-3.5 rounded-2xl border bg-[#0E1525] border-white/10 text-slate-300 flex items-center gap-2 text-xs font-bold">
+                <Clock className="w-4 h-4 text-slate-400" />
+                <span>بدون مؤقت</span>
+              </div>
+            ))}
         </div>
       </header>
 
@@ -777,11 +771,23 @@ export function MafiaGame({
                 </div>
               )}
 
-              {/* Automatic Night Progression Info */}
+              {/* Automatic / Host Night Progression Info */}
               <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between gap-3 flex-wrap">
                 <p className="text-xs text-slate-400">
-                  ينتقل اللعب للنهار تلقائياً فور اكتمال تحركات الليل أو انتهاء العداد.
+                  {game.phaseEndsAt
+                    ? 'ينتقل اللعب للنهار تلقائياً فور اكتمال تحركات الليل أو انتهاء العداد.'
+                    : 'ينتقل اللعب للنهار تلقائياً فور اكتمال تحركات الليل.'}
                 </p>
+                {isHost && !game.phaseEndsAt && (
+                  <button
+                    type="button"
+                    onClick={() => void onResolveNight()}
+                    className="min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Sun className="w-4 h-4" />
+                    <span>إنهاء الليل وكشف الفجر</span>
+                  </button>
+                )}
               </div>
             </div>
           </motion.section>
@@ -906,31 +912,49 @@ export function MafiaGame({
                 })}
               </div>
 
-              {/* Skip Execution Option */}
-              {isAlive && (
+              {/* Skip Execution Option & Host Untimed Advance */}
+              {(isAlive || (isHost && !game.phaseEndsAt)) && (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={() => handleDayVotePick('skip')}
-                    className={`min-h-[46px] px-5 rounded-2xl border text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-                      myDayVote === 'skip'
-                        ? 'bg-sky-500/20 border-sky-400 text-sky-100'
-                        : 'bg-[#0E1525] border-white/10 hover:border-sky-400/40 text-slate-200'
-                    }`}
-                  >
-                    <ShieldCheck className="w-4 h-4 text-sky-300" />
-                    <span>تخطي التصويت (عدم طرد أحد اليوم)</span>
-                    {dayVoteCounts.skipCount > 0 && (
-                      <span className="text-xs text-sky-300 tabular-nums">
-                        · {dayVoteCounts.skipCount}
-                      </span>
-                    )}
-                  </button>
+                  {isAlive ? (
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => handleDayVotePick('skip')}
+                      className={`min-h-[46px] px-5 rounded-2xl border text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                        myDayVote === 'skip'
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-100'
+                          : 'bg-[#0E1525] border-white/10 hover:border-sky-400/40 text-slate-200'
+                      }`}
+                    >
+                      <ShieldCheck className="w-4 h-4 text-sky-300" />
+                      <span>تخطي التصويت (عدم طرد أحد اليوم)</span>
+                      {dayVoteCounts.skipCount > 0 && (
+                        <span className="text-xs text-sky-300 tabular-nums">
+                          · {dayVoteCounts.skipCount}
+                        </span>
+                      )}
+                    </button>
+                  ) : (
+                    <span className="text-xs text-slate-400">
+                      التصويت جارٍ بين الأحياء...
+                    </span>
+                  )}
 
-                  <span className="text-xs text-slate-400">
-                    يُحسم التصويت تلقائياً عند تصويت الجميع أو انتهاء الوقت.
-                  </span>
+                  {isHost && !game.phaseEndsAt ? (
+                    <button
+                      type="button"
+                      onClick={() => void onResolveDay()}
+                      className="min-h-[42px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <span>إنهاء التصويت الآن</span>
+                    </button>
+                  ) : (
+                    <span className="text-xs text-slate-400">
+                      {game.phaseEndsAt
+                        ? 'يُحسم التصويت تلقائياً عند تصويت الجميع أو انتهاء الوقت.'
+                        : 'يُحسم التصويت تلقائياً عند تصويت الجميع.'}
+                    </span>
+                  )}
                 </div>
               )}
             </div>

@@ -1,4 +1,3 @@
-import { ArrowRight } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import type {
   CodenamesRole,
@@ -74,17 +73,6 @@ export function CodenamesGame({
             كود نيمز
           </h1>
         </div>
-
-        {isHost && game.phase !== 'finished' && (
-          <button
-            type="button"
-            onClick={onReturnToLobby}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[#161F33] border border-white/10 hover:border-white/25 text-xs font-semibold text-slate-300 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-          >
-            <ArrowRight className="w-3.5 h-3.5" />
-            <span>رجوع للوبي</span>
-          </button>
-        )}
       </div>
 
       {/* Active Phase Content */}

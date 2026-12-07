@@ -4,6 +4,7 @@ import {
   pickMazadPromptDeck,
 } from '../data/mazadPrompts';
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
+import { normalizeAutoAdvanceSec } from './autoAdvance';
 import type {
   BotDifficulty,
   MazadBidEntry,
@@ -113,7 +114,10 @@ export function getNonPassedActivePlayerIds(
   return getActiveMazadPlayerIds(players).filter((id) => !passedPlayerIds[id]);
 }
 
-export function createMazadGamePatch(room: RoomState): {
+export function createMazadGamePatch(
+  room: RoomState,
+  aiDeckOverride?: MazadPrompt[],
+): {
   mazadSettings: MazadSettings;
   mazadGame: MazadGameState;
   usedMazadPromptIds: string[];
@@ -140,18 +144,29 @@ export function createMazadGamePatch(room: RoomState): {
       ? rawSettings.speedBonus
       : (DEFAULT_MAZAD_SETTINGS.speedBonus ?? true);
   const category = normalizeSharedQuizCategoryId(rawSettings.category);
+  const autoAdvanceSec = normalizeAutoAdvanceSec(rawSettings.autoAdvanceSec);
   const settings: MazadSettings = {
     totalRounds,
     proofDurationSec,
     speedBonus,
     category,
+    autoAdvanceSec,
   };
 
-  const { deck, nextUsedIds } = pickMazadPromptDeck(
-    category,
-    totalRounds,
-    room.usedMazadPromptIds ?? [],
-  );
+  let deck: MazadPrompt[];
+  let nextUsedIds: string[];
+  if (Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0) {
+    deck = aiDeckOverride.slice(0, totalRounds);
+    nextUsedIds = room.usedMazadPromptIds ?? [];
+  } else {
+    const picked = pickMazadPromptDeck(
+      category,
+      totalRounds,
+      room.usedMazadPromptIds ?? [],
+    );
+    deck = picked.deck;
+    nextUsedIds = picked.nextUsedIds;
+  }
 
   const safeDeck = deck.length > 0 ? deck : [MAZAD_PROMPTS[0]];
   const firstPrompt = safeDeck[0];
@@ -169,13 +184,17 @@ export function createMazadGamePatch(room: RoomState): {
     if (typeof scores[id] !== 'number') scores[id] = 0;
   }
 
+  const timerEnabled = room.timerEnabled !== false;
+
   return {
     mazadSettings: settings,
     mazadGame: {
       roundNumber: 1,
       totalRounds: safeDeck.length,
       proofDurationSec,
+      timerEnabled,
       speedBonus,
+      autoAdvanceSec,
       category,
       phase: 'bidding',
       promptDeck: safeDeck,
@@ -184,7 +203,7 @@ export function createMazadGamePatch(room: RoomState): {
       highestBidderId: null,
       passedPlayerIds: {},
       bidHistory: [],
-      biddingEndsAt: now + MAZAD_BID_INACTIVITY_SEC * 1000,
+      biddingEndsAt: timerEnabled ? now + MAZAD_BID_INACTIVITY_SEC * 1000 : null,
       proofStartedAt: null,
       proofEndsAt: null,
       reviewEndsAt: null,
@@ -242,7 +261,7 @@ export function transitionMazadToProving(
     highestBid: targetBid,
     biddingEndsAt: null,
     proofStartedAt: now,
-    proofEndsAt: now + proofDurationSec * 1000,
+    proofEndsAt: game.timerEnabled !== false ? now + proofDurationSec * 1000 : null,
     reviewEndsAt: null,
     answers: [],
     wonAuctionsByPlayer: nextWonAuctions,
@@ -286,7 +305,7 @@ export function applyMazadBid(
     highestBid: cleanAmount,
     highestBidderId: actorId,
     bidHistory: [...(game.bidHistory ?? []), entry].slice(-30),
-    biddingEndsAt: now + MAZAD_BID_INACTIVITY_SEC * 1000,
+    biddingEndsAt: game.timerEnabled !== false ? now + MAZAD_BID_INACTIVITY_SEC * 1000 : null,
   };
 
   // Auto-lock if bid hit maxBid or everyone else has already passed
@@ -487,7 +506,7 @@ export function transitionFromMazadProving(
         ...game,
         phase: 'review',
         proofEndsAt: null,
-        reviewEndsAt: Date.now() + MAZAD_REVIEW_DURATION_SEC * 1000,
+        reviewEndsAt: game.timerEnabled !== false ? Date.now() + MAZAD_REVIEW_DURATION_SEC * 1000 : null,
       },
       scores: room.scores ?? {},
     };
@@ -615,7 +634,7 @@ export function applyNextMazadRound(
     highestBidderId: null,
     passedPlayerIds: {},
     bidHistory: [],
-    biddingEndsAt: now + MAZAD_BID_INACTIVITY_SEC * 1000,
+    biddingEndsAt: game.timerEnabled !== false ? now + MAZAD_BID_INACTIVITY_SEC * 1000 : null,
     proofStartedAt: null,
     proofEndsAt: null,
     reviewEndsAt: null,
@@ -682,7 +701,7 @@ export function recoverMazadAfterPlayerRemoval(
       highestBidderId: nextHighestBidderId,
       highestBid: nextHighestBid,
       bidHistory: nextHistory,
-      biddingEndsAt: Date.now() + MAZAD_BID_INACTIVITY_SEC * 1000,
+      biddingEndsAt: game.timerEnabled !== false ? Date.now() + MAZAD_BID_INACTIVITY_SEC * 1000 : null,
     };
 
     if (

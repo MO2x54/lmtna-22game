@@ -2,6 +2,7 @@ import {
   DEFAULT_WYR_SETTINGS,
   pickWyrQuestionDeck,
 } from '../data/wyrQuestions';
+import { normalizeAutoAdvanceSec } from './autoAdvance';
 import type {
   Player,
   RoomState,
@@ -36,6 +37,7 @@ export function getEffectiveWyrSettings(room: RoomState): WyrSettings {
     votingDurationSec,
     speedBonus,
     category: raw?.category ?? DEFAULT_WYR_SETTINGS.category,
+    autoAdvanceSec: normalizeAutoAdvanceSec(raw?.autoAdvanceSec),
   };
 }
 
@@ -51,7 +53,10 @@ export function haveAllActiveWyrPlayersVoted(
   return ids.every((id) => votes[id] === 'A' || votes[id] === 'B');
 }
 
-export function createWyrGamePatch(room: RoomState): {
+export function createWyrGamePatch(
+  room: RoomState,
+  aiDeckOverride?: WyrQuestion[],
+): {
   wyrGame: WyrGameState;
   usedWyrQuestionIds: string[];
   scores: Record<string, number>;
@@ -63,12 +68,15 @@ export function createWyrGamePatch(room: RoomState): {
 
   const settings = getEffectiveWyrSettings(room);
   const customList = room.customWyrQuestions ?? [];
-  const deck = pickWyrQuestionDeck(
-    settings.category,
-    settings.totalRounds,
-    room.usedWyrQuestionIds ?? [],
-    customList,
-  );
+  const deck =
+    Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0
+      ? aiDeckOverride.slice(0, settings.totalRounds)
+      : pickWyrQuestionDeck(
+          settings.category,
+          settings.totalRounds,
+          room.usedWyrQuestionIds ?? [],
+          customList,
+        );
 
   const matchScores: Record<string, number> = {};
   const majorityMatches: Record<string, number> = {};
@@ -90,10 +98,13 @@ export function createWyrGamePatch(room: RoomState): {
     category: settings.category,
     votingDurationSec: settings.votingDurationSec,
     speedBonus: settings.speedBonus !== false,
+    autoAdvanceSec: settings.autoAdvanceSec,
     questionDeck: deck,
     currentQuestion: deck[0],
     votingStartedAt: now,
-    votingEndsAt: now + settings.votingDurationSec * 1000,
+    timerEnabled: room.timerEnabled !== false,
+    votingEndsAt:
+      room.timerEnabled !== false ? now + settings.votingDurationSec * 1000 : null,
     votes: {},
     voteSubmittedAt: {},
     roundResult: null,
@@ -101,10 +112,13 @@ export function createWyrGamePatch(room: RoomState): {
     majorityMatches,
   };
 
-  const nextUsedIds = [
-    ...(room.usedWyrQuestionIds ?? []),
-    ...deck.map((q) => q.id),
-  ].slice(-90);
+  const nextUsedIds =
+    Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0
+      ? room.usedWyrQuestionIds ?? []
+      : [
+          ...(room.usedWyrQuestionIds ?? []),
+          ...deck.map((q) => q.id),
+        ].slice(-180);
 
   return {
     wyrGame,
@@ -229,7 +243,8 @@ export function advanceWyrRoundState(game: WyrGameState): WyrGameState {
     phase: 'voting',
     currentQuestion: nextQuestion,
     votingStartedAt: now,
-    votingEndsAt: now + game.votingDurationSec * 1000,
+    votingEndsAt:
+      game.timerEnabled !== false ? now + game.votingDurationSec * 1000 : null,
     votes: {},
     voteSubmittedAt: {},
     roundResult: null,

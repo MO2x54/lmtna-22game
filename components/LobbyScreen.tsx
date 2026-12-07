@@ -12,19 +12,22 @@ import {
   Info,
   Layers,
   Link2,
+  Loader2,
   Moon,
   Play,
   Plus,
+  RotateCcw,
   ScrollText,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Timer,
   Users,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { getAvatarById } from '../data/avatars';
+import { AVATARS, getAvatarById, isAvatarTakenInRoom } from '../data/avatars';
 import {
   BARA_CATEGORIES,
   BARA_DURATION_OPTIONS,
@@ -120,8 +123,10 @@ import {
 } from '../data/quizCategories';
 import { DEFAULT_MAZAD_SETTINGS } from '../data/mazadPrompts';
 import {
+  BUZZER_ANSWER_MODES,
   DEFAULT_BUZZER_SETTINGS,
   DEFAULT_TRIVIA_SETTINGS,
+  getBuzzerAnswerModeLabel,
 } from '../data/triviaQuestions';
 import {
   DEFAULT_FLAGS_SETTINGS,
@@ -145,6 +150,12 @@ import { TRIVIA_MIN_PLAYERS } from '../lib/triviaEngine';
 import { WHO_AM_I_MIN_PLAYERS } from '../lib/whoAmIEngine';
 import { TELEPHONE_MIN_PLAYERS } from '../lib/telephoneEngine';
 import { WYR_MIN_PLAYERS } from '../lib/wyrEngine';
+import { AI_SUPPORTED_GAME_IDS } from '../lib/aiQuizGenerator';
+import {
+  AUTO_ADVANCE_OPTIONS,
+  formatAutoAdvanceSummary,
+  normalizeAutoAdvanceSec,
+} from '../lib/autoAdvance';
 import { sound } from '../lib/sound';
 import { QuizRoundSettingsPanel } from './QuizRoundSettingsPanel';
 import type {
@@ -156,6 +167,7 @@ import type {
   BaraSettings,
   BotDifficulty,
   BuzzerAnswerDurationOption,
+  BuzzerAnswerMode,
   BuzzerRoundsOption,
   BuzzerSettings,
   DominoSettings,
@@ -280,7 +292,12 @@ interface LobbyScreenProps {
   onUpdateProverbsSettings: (settings: ProverbsSettings) => void;
   onAddCustomWyrQuestion: (optionA: string, optionB: string) => Promise<boolean>;
   onStartGame: () => void;
+  isGeneratingQuestions?: boolean;
   onKickPlayer: (targetPlayerId: string) => void;
+  onUpdatePlayerAvatar: (avatarId: string) => Promise<void> | void;
+  onUpdateTimerEnabled: (enabled: boolean) => void;
+  onToggleUseAiQuestions: (enabled: boolean) => void;
+  onResetScores: () => Promise<void> | void;
   onAddBot: (difficulty: BotDifficulty) => Promise<void> | void;
 }
 
@@ -338,7 +355,12 @@ export function LobbyScreen({
   onUpdateProverbsSettings,
   onAddCustomWyrQuestion,
   onStartGame,
+  isGeneratingQuestions = false,
   onKickPlayer,
+  onUpdatePlayerAvatar,
+  onUpdateTimerEnabled,
+  onToggleUseAiQuestions,
+  onResetScores,
   onAddBot,
 }: LobbyScreenProps) {
   const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
@@ -348,6 +370,14 @@ export function LobbyScreen({
   const [customLetterCategoryInput, setCustomLetterCategoryInput] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<LobbyCategoryFilter>('all');
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [confirmResetScores, setConfirmResetScores] = useState(false);
+
+  const timerEnabled = room.timerEnabled !== false;
+  const supportsAiQuestions = AI_SUPPORTED_GAME_IDS.has(room.selectedGameId);
+  const useAiQuestions = Boolean(room.useAiQuestions);
+  const hasAnyScore = Object.values(room.scores ?? {}).some((s) => s > 0);
+  const currentPlayerAvatarId = room.players?.[currentPlayerId]?.avatarId ?? '';
 
   const selectedGame = getGameById(room.selectedGameId);
   const baraSettings: BaraSettings = room.baraSettings ?? DEFAULT_BARA_SETTINGS;
@@ -515,6 +545,14 @@ export function LobbyScreen({
     onUpdateMeenSettings({ ...meenSettings, totalRounds });
   };
 
+  const handleMeenAutoAdvanceChange = (autoAdvanceSec: number) => {
+    if (!isHost) return;
+    onUpdateMeenSettings({
+      ...meenSettings,
+      autoAdvanceSec: normalizeAutoAdvanceSec(autoAdvanceSec),
+    });
+  };
+
   const handleDrawCategoryChange = (category: DrawCategoryId) => {
     if (!isHost) return;
     onUpdateDrawSettings({ ...drawSettings, category });
@@ -567,6 +605,14 @@ export function LobbyScreen({
   const handleWyrSpeedBonusChange = (speedBonus: boolean) => {
     if (!isHost) return;
     onUpdateWyrSettings({ ...wyrSettings, speedBonus });
+  };
+
+  const handleWyrAutoAdvanceChange = (autoAdvanceSec: number) => {
+    if (!isHost) return;
+    onUpdateWyrSettings({
+      ...wyrSettings,
+      autoAdvanceSec: normalizeAutoAdvanceSec(autoAdvanceSec),
+    });
   };
 
   const handleLetterRoundsChange = (totalRounds: LetterRoundsOption) => {
@@ -703,6 +749,14 @@ export function LobbyScreen({
     onUpdateIkhdaahomSettings({ ...ikhdaahomSettings, speedBonus });
   };
 
+  const handleIkhdaahomAutoAdvanceChange = (autoAdvanceSec: number) => {
+    if (!isHost) return;
+    onUpdateIkhdaahomSettings({
+      ...ikhdaahomSettings,
+      autoAdvanceSec: normalizeAutoAdvanceSec(autoAdvanceSec),
+    });
+  };
+
   const handleMafiaNightDurationChange = (
     nightDurationSec: MafiaNightDurationOption,
   ) => {
@@ -744,6 +798,14 @@ export function LobbyScreen({
     onUpdateMeenElaqrabSettings({ ...meenElaqrabSettings, speedBonus });
   };
 
+  const handleMeenElaqrabAutoAdvanceChange = (autoAdvanceSec: number) => {
+    if (!isHost) return;
+    onUpdateMeenElaqrabSettings({
+      ...meenElaqrabSettings,
+      autoAdvanceSec: normalizeAutoAdvanceSec(autoAdvanceSec),
+    });
+  };
+
   const handleWhoAmICategoryChange = (category: WhoAmICategoryId) => {
     if (!isHost) return;
     onUpdateWhoAmISettings({ ...whoAmISettings, category });
@@ -757,6 +819,14 @@ export function LobbyScreen({
   const handleWhoAmISpeedBonusChange = (speedBonus: boolean) => {
     if (!isHost) return;
     onUpdateWhoAmISettings({ ...whoAmISettings, speedBonus });
+  };
+
+  const handleWhoAmIAutoAdvanceChange = (autoAdvanceSec: number) => {
+    if (!isHost) return;
+    onUpdateWhoAmISettings({
+      ...whoAmISettings,
+      autoAdvanceSec: normalizeAutoAdvanceSec(autoAdvanceSec),
+    });
   };
 
   const handleMazadCategoryChange = (category: SharedQuizCategoryId) => {
@@ -779,6 +849,14 @@ export function LobbyScreen({
     onUpdateMazadSettings({ ...mazadSettings, speedBonus });
   };
 
+  const handleMazadAutoAdvanceChange = (autoAdvanceSec: number) => {
+    if (!isHost) return;
+    onUpdateMazadSettings({
+      ...mazadSettings,
+      autoAdvanceSec: normalizeAutoAdvanceSec(autoAdvanceSec),
+    });
+  };
+
   const handleTriviaCategoryChange = (category: SharedQuizCategoryId) => {
     if (!isHost) return;
     onUpdateTriviaSettings({ ...triviaSettings, category });
@@ -797,6 +875,14 @@ export function LobbyScreen({
   const handleTriviaSpeedBonusChange = (speedBonus: boolean) => {
     if (!isHost) return;
     onUpdateTriviaSettings({ ...triviaSettings, speedBonus });
+  };
+
+  const handleTriviaAutoAdvanceChange = (autoAdvanceSec: number) => {
+    if (!isHost) return;
+    onUpdateTriviaSettings({
+      ...triviaSettings,
+      autoAdvanceSec: normalizeAutoAdvanceSec(autoAdvanceSec),
+    });
   };
 
   const handleBuzzerCategoryChange = (category: SharedQuizCategoryId) => {
@@ -819,6 +905,19 @@ export function LobbyScreen({
   const handleBuzzerSpeedBonusChange = (speedBonus: boolean) => {
     if (!isHost) return;
     onUpdateBuzzerSettings({ ...buzzerSettings, speedBonus });
+  };
+
+  const handleBuzzerAutoAdvanceChange = (autoAdvanceSec: number) => {
+    if (!isHost) return;
+    onUpdateBuzzerSettings({
+      ...buzzerSettings,
+      autoAdvanceSec: normalizeAutoAdvanceSec(autoAdvanceSec),
+    });
+  };
+
+  const handleBuzzerAnswerModeChange = (answerMode: BuzzerAnswerMode) => {
+    if (!isHost) return;
+    onUpdateBuzzerSettings({ ...buzzerSettings, answerMode });
   };
 
   const handleFlagsCategoryChange = (category: FlagsCategoryId) => {
@@ -846,6 +945,14 @@ export function LobbyScreen({
     onUpdateFlagsSettings({ ...flagsSettings, speedBonus });
   };
 
+  const handleFlagsAutoAdvanceChange = (autoAdvanceSec: number) => {
+    if (!isHost) return;
+    onUpdateFlagsSettings({
+      ...flagsSettings,
+      autoAdvanceSec: normalizeAutoAdvanceSec(autoAdvanceSec),
+    });
+  };
+
   const handleProverbsCategoryChange = (category: ProverbsCategoryId) => {
     if (!isHost) return;
     onUpdateProverbsSettings({ ...proverbsSettings, category });
@@ -869,6 +976,14 @@ export function LobbyScreen({
   const handleProverbsSpeedBonusChange = (speedBonus: boolean) => {
     if (!isHost) return;
     onUpdateProverbsSettings({ ...proverbsSettings, speedBonus });
+  };
+
+  const handleProverbsAutoAdvanceChange = (autoAdvanceSec: number) => {
+    if (!isHost) return;
+    onUpdateProverbsSettings({
+      ...proverbsSettings,
+      autoAdvanceSec: normalizeAutoAdvanceSec(autoAdvanceSec),
+    });
   };
 
   const handleWhoAmIDurationChange = (turnDurationSec: WhoAmIDurationOption) => {
@@ -993,7 +1108,7 @@ export function LobbyScreen({
             className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-3.5"
           >
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 flex-wrap">
                 <Users className="w-5 h-5 text-amber-400 shrink-0" />
                 <h2 className="font-display font-bold text-base sm:text-lg text-white">
                   اللاعبون
@@ -1001,6 +1116,58 @@ export function LobbyScreen({
                 <span className="text-xs font-bold text-slate-400 tabular-nums">
                   ({players.length} / {MEEN_ELAQRAB_MAX_PLAYERS})
                 </span>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.click();
+                    setAvatarPickerOpen((prev) => !prev);
+                  }}
+                  className={`min-h-[32px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    avatarPickerOpen
+                      ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                      : 'bg-[#0E1525] border-white/10 hover:border-amber-400/40 text-slate-200'
+                  }`}
+                >
+                  <span>تغيير شخصيتي</span>
+                </button>
+
+                {isHost && hasAnyScore && !confirmResetScores && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.click();
+                      setConfirmResetScores(true);
+                    }}
+                    className="min-h-[32px] px-2.5 rounded-xl bg-[#0E1525] border border-white/10 hover:border-rose-400/45 text-rose-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>تصفير النقاط</span>
+                  </button>
+                )}
+
+                {isHost && hasAnyScore && confirmResetScores && (
+                  <div className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/15 border border-rose-400/35 px-2.5 py-1">
+                    <span className="text-[11px] font-bold text-rose-200">تأكيد تصفير النقاط؟</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setConfirmResetScores(false);
+                        await onResetScores();
+                      }}
+                      className="min-h-[26px] px-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                    >
+                      نعم، صفّر
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetScores(false)}
+                      className="min-h-[26px] px-2 rounded-lg bg-[#0E1525] text-slate-300 hover:text-white text-[11px] font-semibold cursor-pointer transition-colors"
+                    >
+                      إلغاء
+                    </button>
+                  </div>
+                )}
               </div>
 
               {isHost && (
@@ -1048,6 +1215,75 @@ export function LobbyScreen({
                 </div>
               )}
             </div>
+
+            <AnimatePresence initial={false}>
+              {avatarPickerOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16 }}
+                  className="rounded-2xl bg-[#0E1525] border border-amber-400/25 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-amber-200">
+                      اختر شخصيتك داخل الغرفة (الشخصيات المختارة لغيرك مقفلة)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setAvatarPickerOpen(false)}
+                      aria-label="إغلاق قائمة الشخصيات"
+                      className="min-h-[28px] min-w-[28px] rounded-lg text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+                    {AVATARS.map((avatar) => {
+                      const isSelected = avatar.id === currentPlayerAvatarId;
+                      const taken = isAvatarTakenInRoom(
+                        room.players,
+                        avatar.id,
+                        currentPlayerId,
+                      );
+                      return (
+                        <button
+                          key={avatar.id}
+                          type="button"
+                          disabled={taken || isSelected}
+                          title={taken ? `${avatar.label} — مختارة للاعب آخر` : avatar.label}
+                          aria-label={taken ? `${avatar.label} مختارة للاعب آخر` : avatar.label}
+                          onClick={async () => {
+                            if (taken || isSelected) return;
+                            await onUpdatePlayerAvatar(avatar.id);
+                            setAvatarPickerOpen(false);
+                          }}
+                          className={`relative min-h-[54px] py-1 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all ${
+                            isSelected
+                              ? 'bg-amber-400/25 border-2 border-amber-400 scale-[1.03] cursor-default'
+                              : taken
+                                ? 'bg-[#161F33]/60 border border-white/[0.04] opacity-35 grayscale cursor-not-allowed'
+                                : 'bg-[#161F33] border border-white/10 hover:border-amber-400/50 cursor-pointer'
+                          }`}
+                        >
+                          <span className="text-xl leading-none" aria-hidden="true">
+                            {avatar.emoji}
+                          </span>
+                          <span className="text-[9.5px] font-semibold text-slate-300 leading-tight truncate max-w-full">
+                            {avatar.label}
+                          </span>
+                          {taken && (
+                            <span className="absolute top-0.5 left-1 text-[8px] font-bold text-amber-300">
+                              محجوز
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <ul className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
               {players.map((player) => {
@@ -1281,7 +1517,7 @@ export function LobbyScreen({
         {/* Sticky Right-Side Panel in RTL (order-1): Selected Game Settings + Always-Visible Launch CTA */}
         <aside
           aria-label="إعدادات اللعبة المختارة وبدء اللعب"
-          className="order-1 md:col-span-6 lg:col-span-5 md:sticky md:top-20 rounded-3xl bg-[#161F33] border border-white/[0.08] overflow-hidden flex flex-col md:max-h-[calc(100dvh-6rem)] shadow-xl shadow-black/25"
+          className="order-1 md:col-span-6 lg:col-span-5 md:sticky md:top-20 rounded-3xl bg-[#161F33] border border-white/[0.08] overflow-hidden flex flex-col md:max-h-[calc(100svh-6rem)] shadow-xl shadow-black/25"
         >
           {/* Pinned Header */}
           <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0 bg-[#182339]">
@@ -1554,6 +1790,49 @@ export function LobbyScreen({
                   ) : (
                     <p className="text-sm text-amber-300 font-semibold tabular-nums">
                       {meenSettings.totalRounds} جولات
+                    </p>
+                  )}
+                </div>
+
+                {/* Auto-advance transition selector */}
+                <div className="space-y-2.5 pt-4 border-t border-white/[0.07]">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+                    <Clock className="w-4 h-4 text-amber-400" />
+                    <span>الانتقال للسؤال التالي</span>
+                  </div>
+                  {isHost ? (
+                    <div
+                      className="flex flex-wrap gap-2"
+                      role="radiogroup"
+                      aria-label="طريقة الانتقال للسؤال التالي في مين فينا"
+                    >
+                      {AUTO_ADVANCE_OPTIONS.map((opt) => {
+                        const active = normalizeAutoAdvanceSec(meenSettings.autoAdvanceSec) === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.click();
+                              handleMeenAutoAdvanceChange(opt.value);
+                            }}
+                            className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                              active
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            <span>{opt.label}</span>
+                            {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-amber-300 font-semibold">
+                      {formatAutoAdvanceSummary(meenSettings.autoAdvanceSec)}
                     </p>
                   )}
                 </div>
@@ -1945,6 +2224,10 @@ export function LobbyScreen({
                   onDurationChange={handleWyrDurationChange}
                   speedBonus={wyrSettings.speedBonus !== false}
                   onSpeedBonusChange={handleWyrSpeedBonusChange}
+                  autoAdvance={{
+                    value: wyrSettings.autoAdvanceSec,
+                    onChange: handleWyrAutoAdvanceChange,
+                  }}
                 />
 
                 {/* Custom Player Questions (Open to Host AND Guests!) */}
@@ -2094,7 +2377,7 @@ export function LobbyScreen({
                             }
                           }}
                           placeholder="أضف فئة مخصصة (مثلاً: مهنة، مشروب، لاعب كرة)..."
-                          className="flex-1 min-h-[44px] px-3.5 rounded-2xl bg-[#0E1525] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400 disabled:opacity-50"
+                          className="flex-1 min-h-[44px] px-3.5 rounded-2xl bg-[#0E1525] border border-white/10 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400 disabled:opacity-50"
                         />
                         <button
                           type="button"
@@ -2632,6 +2915,10 @@ export function LobbyScreen({
                   }}
                   speedBonus={ikhdaahomSettings.speedBonus !== false}
                   onSpeedBonusChange={handleIkhdaahomSpeedBonusChange}
+                  autoAdvance={{
+                    value: ikhdaahomSettings.autoAdvanceSec,
+                    onChange: handleIkhdaahomAutoAdvanceChange,
+                  }}
                 />
               </motion.div>
             )}
@@ -2877,6 +3164,10 @@ export function LobbyScreen({
                   onDurationChange={handleMeenElaqrabDurationChange}
                   speedBonus={meenElaqrabSettings.speedBonus !== false}
                   onSpeedBonusChange={handleMeenElaqrabSpeedBonusChange}
+                  autoAdvance={{
+                    value: meenElaqrabSettings.autoAdvanceSec,
+                    onChange: handleMeenElaqrabAutoAdvanceChange,
+                  }}
                 />
 
                 <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
@@ -2949,9 +3240,9 @@ export function LobbyScreen({
                   isHost={isHost}
                   rounds={whoAmISettings.roundsPerPlayer}
                   minRounds={1}
-                  maxRounds={5}
+                  maxRounds={15}
                   roundsStep={1}
-                  roundsLabel="عدد الجولات لكل لاعب"
+                  roundsLabel="عدد الجولات"
                   roundsUnit="جولة"
                   roundsShortUnit="جولة"
                   onRoundsChange={handleWhoAmIRoundsChange}
@@ -2959,14 +3250,19 @@ export function LobbyScreen({
                   minDurationSec={15}
                   maxDurationSec={120}
                   durationStep={5}
-                  durationLabel="وقت كل دور"
+                  durationLabel="مدة كل جولة"
                   onDurationChange={handleWhoAmIDurationChange}
                   speedBonus={whoAmISettings.speedBonus !== false}
                   onSpeedBonusChange={handleWhoAmISpeedBonusChange}
+                  autoAdvance={{
+                    value: whoAmISettings.autoAdvanceSec,
+                    label: 'الانتقال للجولة التالية',
+                    onChange: handleWhoAmIAutoAdvanceChange,
+                  }}
                 />
 
                 <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
-                  تُخفى الشخصية عن اللاعب في دوره ويُتاح له حتى ٥ تلميحات متدرجة و٣ تخمينات فقط!
+                  تبدأ الجولة بالتلميح الأول وتتوالى التلميحات حتى ٥ تلميحات (٥٠٠←١٠٠ نقطة)، ولكل لاعب ٣ تخمينات فقط مع إشارة «قريب جداً!» ومنع كشف الإجابة في الدردشة.
                 </p>
               </motion.div>
             )}
@@ -3050,6 +3346,11 @@ export function LobbyScreen({
                   onDurationChange={handleMazadProofDurationChange}
                   speedBonus={mazadSettings.speedBonus !== false}
                   onSpeedBonusChange={handleMazadSpeedBonusChange}
+                  autoAdvance={{
+                    value: mazadSettings.autoAdvanceSec,
+                    label: 'الانتقال للجولة التالية',
+                    onChange: handleMazadAutoAdvanceChange,
+                  }}
                 />
 
                 <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
@@ -3141,6 +3442,10 @@ export function LobbyScreen({
                   onDurationChange={handleTriviaDurationChange}
                   speedBonus={triviaSettings.speedBonus !== false}
                   onSpeedBonusChange={handleTriviaSpeedBonusChange}
+                  autoAdvance={{
+                    value: triviaSettings.autoAdvanceSec,
+                    onChange: handleTriviaAutoAdvanceChange,
+                  }}
                 />
 
                 <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
@@ -3209,6 +3514,50 @@ export function LobbyScreen({
                   )}
                 </div>
 
+                {/* Buzzer Answer Mode Selector */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+                    <Layers className="w-4 h-4 text-amber-400" />
+                    <span>نمط الإجابة</span>
+                  </div>
+                  {isHost ? (
+                    <div
+                      className="flex flex-wrap gap-2"
+                      role="radiogroup"
+                      aria-label="نمط الإجابة في لعبة الجرس"
+                    >
+                      {BUZZER_ANSWER_MODES.map((modeOpt) => {
+                        const active =
+                          (buzzerSettings.answerMode ?? 'mixed') === modeOpt.id;
+                        return (
+                          <button
+                            key={modeOpt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            title={modeOpt.shortDesc}
+                            onClick={() => handleBuzzerAnswerModeChange(modeOpt.id)}
+                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                              active
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            <span className="leading-snug">{modeOpt.label}</span>
+                            {active && (
+                              <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-amber-300 font-semibold">
+                      {getBuzzerAnswerModeLabel(buzzerSettings.answerMode)}
+                    </p>
+                  )}
+                </div>
+
                 <QuizRoundSettingsPanel
                   idPrefix="buzzer"
                   isHost={isHost}
@@ -3228,10 +3577,14 @@ export function LobbyScreen({
                   onDurationChange={handleBuzzerDurationChange}
                   speedBonus={buzzerSettings.speedBonus !== false}
                   onSpeedBonusChange={handleBuzzerSpeedBonusChange}
+                  autoAdvance={{
+                    value: buzzerSettings.autoAdvanceSec,
+                    onChange: handleBuzzerAutoAdvanceChange,
+                  }}
                 />
 
                 <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
-                  أول من يضغط الجرس يحجز الإجابة! الصح يمنحك نقاطاً عالية، والخطأ يخصم نقاطاً ويعيد فتح الجرس للباقين لخطف السؤال!
+                  تبدأ كل جولة بلحظة قراءة قصيرة للعدالة قبل تفعيل الجرس؛ أول من يضغط يجيب بالاختيارات أو الكتابة، والخطأ يخصم نقاطاً ويفتح فرصة الخطف!
                 </p>
               </motion.div>
             )}
@@ -3355,6 +3708,11 @@ export function LobbyScreen({
                   onDurationChange={handleFlagsDurationChange}
                   speedBonus={flagsSettings.speedBonus !== false}
                   onSpeedBonusChange={handleFlagsSpeedBonusChange}
+                  autoAdvance={{
+                    value: flagsSettings.autoAdvanceSec,
+                    label: 'الانتقال للعلم التالي',
+                    onChange: handleFlagsAutoAdvanceChange,
+                  }}
                 />
 
                 <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
@@ -3482,6 +3840,11 @@ export function LobbyScreen({
                   onDurationChange={handleProverbsDurationChange}
                   speedBonus={proverbsSettings.speedBonus !== false}
                   onSpeedBonusChange={handleProverbsSpeedBonusChange}
+                  autoAdvance={{
+                    value: proverbsSettings.autoAdvanceSec,
+                    label: 'الانتقال للمثل التالي',
+                    onChange: handleProverbsAutoAdvanceChange,
+                  }}
                 />
 
                 <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
@@ -3530,7 +3893,8 @@ export function LobbyScreen({
               )}
               {isMeenSelected && (
                 <span>
-                  {getMeenCategoryLabel(meenSettings.category)} · {meenSettings.totalRounds} جولات
+                  {getMeenCategoryLabel(meenSettings.category)} · {meenSettings.totalRounds} جولات ·{' '}
+                  {formatAutoAdvanceSummary(meenSettings.autoAdvanceSec)}
                 </span>
               )}
               {isDrawSelected && (
@@ -3546,7 +3910,8 @@ export function LobbyScreen({
               {isWyrSelected && (
                 <span>
                   {getWyrCategoryLabel(wyrSettings.category)} · {wyrSettings.totalRounds} سؤال · {wyrSettings.votingDurationSec} ث
-                  {wyrSettings.speedBonus !== false ? ' · مكافأة سرعة' : ''}
+                  {wyrSettings.speedBonus !== false ? ' · مكافأة سرعة' : ''} ·{' '}
+                  {formatAutoAdvanceSummary(wyrSettings.autoAdvanceSec)}
                 </span>
               )}
               {isLetterSelected && (
@@ -3579,7 +3944,8 @@ export function LobbyScreen({
               )}
               {isIkhdaahomSelected && (
                 <span>
-                  {getSharedQuizCategoryLabel(ikhdaahomSettings.category)} · {ikhdaahomSettings.totalRounds} سؤال · تأليف {ikhdaahomSettings.bluffDurationSec} ث · تصويت {ikhdaahomSettings.voteDurationSec} ث
+                  {getSharedQuizCategoryLabel(ikhdaahomSettings.category)} · {ikhdaahomSettings.totalRounds} سؤال · تأليف {ikhdaahomSettings.bluffDurationSec} ث · تصويت {ikhdaahomSettings.voteDurationSec} ث ·{' '}
+                  {formatAutoAdvanceSummary(ikhdaahomSettings.autoAdvanceSec)}
                 </span>
               )}
               {isMafiaSelected && (
@@ -3590,52 +3956,155 @@ export function LobbyScreen({
               )}
               {isMeenElaqrabSelected && (
                 <span>
-                  {getSharedQuizCategoryLabel(meenElaqrabSettings.category)} · {meenElaqrabSettings.totalRounds} سؤال · {meenElaqrabSettings.guessDurationSec} ث
+                  {getSharedQuizCategoryLabel(meenElaqrabSettings.category)} · {meenElaqrabSettings.totalRounds} سؤال · {meenElaqrabSettings.guessDurationSec} ث ·{' '}
+                  {formatAutoAdvanceSummary(meenElaqrabSettings.autoAdvanceSec)}
                 </span>
               )}
               {isWhoAmISelected && (
                 <span>
-                  {getWhoAmICategoryLabel(whoAmISettings.category)} · {whoAmISettings.roundsPerPlayer} جولة · {whoAmISettings.turnDurationSec} ث للدور
+                  {getWhoAmICategoryLabel(whoAmISettings.category)} · {whoAmISettings.roundsPerPlayer} جولة · {whoAmISettings.turnDurationSec} ث للجولة ·{' '}
+                  {formatAutoAdvanceSummary(whoAmISettings.autoAdvanceSec)}
                 </span>
               )}
               {isMazadSelected && (
                 <span>
-                  {getSharedQuizCategoryLabel(mazadSettings.category)} · {mazadSettings.totalRounds} جولة · {mazadSettings.proofDurationSec ?? MAZAD_PROOF_DURATION_SEC} ث للإثبات
+                  {getSharedQuizCategoryLabel(mazadSettings.category)} · {mazadSettings.totalRounds} جولة · {mazadSettings.proofDurationSec ?? MAZAD_PROOF_DURATION_SEC} ث للإثبات ·{' '}
+                  {formatAutoAdvanceSummary(mazadSettings.autoAdvanceSec)}
                 </span>
               )}
               {isTriviaSelected && (
                 <span>
-                  {getSharedQuizCategoryLabel(triviaSettings.category)} · {triviaSettings.totalRounds} سؤال · {triviaSettings.questionDurationSec} ث للسؤال
+                  {getSharedQuizCategoryLabel(triviaSettings.category)} · {triviaSettings.totalRounds} سؤال · {triviaSettings.questionDurationSec} ث للسؤال ·{' '}
+                  {formatAutoAdvanceSummary(triviaSettings.autoAdvanceSec)}
                 </span>
               )}
               {isBuzzerSelected && (
                 <span>
-                  {getSharedQuizCategoryLabel(buzzerSettings.category)} · {buzzerSettings.totalRounds} سؤال · مهلة {buzzerSettings.answerDurationSec} ث
+                  {getSharedQuizCategoryLabel(buzzerSettings.category)} · {getBuzzerAnswerModeLabel(buzzerSettings.answerMode)} · {buzzerSettings.totalRounds} سؤال · مهلة {buzzerSettings.answerDurationSec} ث ·{' '}
+                  {formatAutoAdvanceSummary(buzzerSettings.autoAdvanceSec)}
                 </span>
               )}
               {isFlagsSelected && (
                 <span>
-                  {getFlagsCategoryLabel(flagsSettings.category)} · {getFlagsAnswerModeLabel(flagsSettings.answerMode)} · {flagsSettings.totalRounds} علم · {flagsSettings.questionDurationSec} ث
+                  {getFlagsCategoryLabel(flagsSettings.category)} · {getFlagsAnswerModeLabel(flagsSettings.answerMode)} · {flagsSettings.totalRounds} علم · {flagsSettings.questionDurationSec} ث ·{' '}
+                  {formatAutoAdvanceSummary(flagsSettings.autoAdvanceSec)}
                 </span>
               )}
               {isProverbsSelected && (
                 <span>
-                  {getProverbsCategoryLabel(proverbsSettings.category)} · {getProverbsAnswerModeLabel(proverbsSettings.answerMode)} · {proverbsSettings.totalRounds} مثل · {proverbsSettings.questionDurationSec} ث
+                  {getProverbsCategoryLabel(proverbsSettings.category)} · {getProverbsAnswerModeLabel(proverbsSettings.answerMode)} · {proverbsSettings.totalRounds} مثل · {proverbsSettings.questionDurationSec} ث ·{' '}
+                  {formatAutoAdvanceSummary(proverbsSettings.autoAdvanceSec)}
                 </span>
               )}
               {isCodenamesSelected && <span>فريقان · ٢–١٠ لاعبين</span>}
+              {!timerEnabled && (
+                <span className="text-amber-300 font-semibold"> · بدون مؤقت</span>
+              )}
+            </div>
+
+            {/* AI Question Generation Toggle for Supported Quiz/Party Games */}
+            {supportsAiQuestions && (
+              <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-white block">
+                      توليد أسئلة جديدة بالذكاء الاصطناعي
+                    </span>
+                    <span className="text-[11px] text-slate-400 block truncate">
+                      {useAiQuestions
+                        ? 'أسئلة متجددة تلقائياً مع احتياطي محلي فوري'
+                        : 'يعتمد على بنك الأسئلة المحلي الموسّع'}
+                    </span>
+                  </div>
+                </div>
+
+                {isHost ? (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={useAiQuestions}
+                    onClick={() => onToggleUseAiQuestions(!useAiQuestions)}
+                    className={`min-h-[34px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer ${
+                      useAiQuestions
+                        ? 'bg-amber-400/20 border-amber-400/60 text-amber-200'
+                        : 'bg-[#161F33] border-white/10 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    <span>{useAiQuestions ? 'مفعّل' : 'إيقاف'}</span>
+                  </button>
+                ) : (
+                  <span
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
+                      useAiQuestions
+                        ? 'bg-amber-400/15 text-amber-300'
+                        : 'bg-white/[0.06] text-slate-400'
+                    }`}
+                  >
+                    {useAiQuestions ? 'مفعّل' : 'إيقاف'}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Room-wide Timer Toggle before Start */}
+            <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <Timer className="w-4 h-4 text-amber-400 shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-xs font-bold text-white block">المؤقت (التايمر)</span>
+                  <span className="text-[11px] text-slate-400 block truncate">
+                    {timerEnabled ? 'مفعّل حسب وقت كل لعبة' : 'مُلغى — لعب مفتوح بدون وقت'}
+                  </span>
+                </div>
+              </div>
+
+              {isHost ? (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={timerEnabled}
+                  onClick={() => onUpdateTimerEnabled(!timerEnabled)}
+                  className={`min-h-[34px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer ${
+                    timerEnabled
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                      : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                  }`}
+                >
+                  <span>{timerEnabled ? 'مفعّل' : 'مُلغى'}</span>
+                </button>
+              ) : (
+                <span
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
+                    timerEnabled
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'bg-amber-500/15 text-amber-300'
+                  }`}
+                >
+                  {timerEnabled ? 'مفعّل' : 'مُلغى'}
+                </span>
+              )}
             </div>
 
             {isHost ? (
               <motion.button
                 type="button"
-                whileTap={{ scale: 0.97 }}
-                disabled={needsMorePlayers}
+                whileTap={isGeneratingQuestions ? undefined : { scale: 0.97 }}
+                disabled={needsMorePlayers || isGeneratingQuestions}
                 onClick={onStartGame}
-                className="w-full min-h-[52px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-amber-500/15 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                className="w-full min-h-[52px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-300 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-amber-500/15 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
               >
-                <Play className="w-5 h-5 fill-current" />
-                <span>ابدأ اللعبة</span>
+                {isGeneratingQuestions ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <span>جاري تحضير الأسئلة...</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-5 h-5 fill-current" />
+                    <span>ابدأ اللعبة</span>
+                  </>
+                )}
               </motion.button>
             ) : (
               <div className="rounded-2xl bg-[#0E1525] border border-white/[0.07] px-4 py-3 text-center text-xs text-slate-300">

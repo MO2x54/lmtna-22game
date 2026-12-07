@@ -1,4 +1,4 @@
-import { ArrowRight, Paintbrush } from 'lucide-react';
+import { Paintbrush } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import type {
   ConnectionMode,
@@ -81,17 +81,6 @@ export function DrawGuessGame({
             الدور {currentTurnDisplay} من {totalTurns}
           </span>
         </div>
-
-        {isHost && (
-          <button
-            type="button"
-            onClick={onReturnToLobby}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[#161F33] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ArrowRight className="w-3.5 h-3.5" />
-            <span>رجوع للوبي</span>
-          </button>
-        )}
       </header>
 
       {/* Active Phase View */}

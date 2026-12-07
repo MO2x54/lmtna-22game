@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  ArrowRight,
   Bot,
   Check,
   CheckCircle2,
@@ -16,6 +15,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getWyrCategoryLabel } from '../../data/wyrQuestions';
+import { useAutoAdvance } from '../../hooks/useAutoAdvance';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { sound } from '../../lib/sound';
 import {
@@ -62,24 +62,32 @@ export function WouldYouRatherGame({
   const game = room.wyrGame;
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [remainingSec, setRemainingSec] = useState<number>(0);
-  const [autoNextSec, setAutoNextSec] = useState<number>(10);
   const [isDiscussionPaused, setIsDiscussionPaused] = useState<boolean>(false);
 
   const autoRevealedRoundRef = useRef<number | null>(null);
-  const autoAdvancedRoundRef = useRef<number | null>(null);
 
-  // Reset per-round refs & discussion countdown cleanly
+  const {
+    autoAdvanceSec,
+    remainingSec: autoNextSec,
+    cancelAutoAdvance,
+  } = useAutoAdvance({
+    active: game?.phase === 'round-results',
+    isHost,
+    roundKey: game?.roundNumber ?? 0,
+    autoAdvanceSec: game?.autoAdvanceSec,
+    paused: isDiscussionPaused,
+    onAdvance: onNextRound,
+  });
+
+  // Reset per-round refs & discussion pause state cleanly
   useEffect(() => {
     if (!game) return;
     if (game.phase === 'voting') {
       autoRevealedRoundRef.current = null;
-      autoAdvancedRoundRef.current = null;
       setIsDiscussionPaused(false);
-      setAutoNextSec(10);
     } else if (game.phase === 'round-results') {
       sound.roundEnd();
       setIsDiscussionPaused(false);
-      setAutoNextSec(10);
     }
   }, [game?.phase, game?.roundNumber]);
 
@@ -124,24 +132,6 @@ export function WouldYouRatherGame({
     return () => window.clearTimeout(timer);
   }, [game, isHost, onRevealRound, remainingSec]);
 
-  // Optional gentle 10s discussion countdown before auto-advancing (Host can pause anytime or skip immediately)
-  useEffect(() => {
-    if (!game || game.phase !== 'round-results' || isDiscussionPaused) return;
-    if (autoNextSec <= 0) return;
-    const id = window.setInterval(() => {
-      setAutoNextSec((prev) => Math.max(0, prev - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [autoNextSec, game?.phase, isDiscussionPaused]);
-
-  useEffect(() => {
-    if (!game || !isHost || game.phase !== 'round-results' || isDiscussionPaused) return;
-    if (autoNextSec > 0) return;
-    if (autoAdvancedRoundRef.current === game.roundNumber) return;
-    autoAdvancedRoundRef.current = game.roundNumber;
-    onNextRound();
-  }, [autoNextSec, game, isDiscussionPaused, isHost, onNextRound]);
-
   const rankedPlayers = useMemo(() => {
     if (!game) return players;
     return [...players].sort((a, b) => {
@@ -160,7 +150,8 @@ export function WouldYouRatherGame({
   const activeVotedCount = players.filter(
     (p) => game.votes[p.id] === 'A' || game.votes[p.id] === 'B',
   ).length;
-  const isUrgent = remainingSec <= 5 && remainingSec > 0;
+  const hasTimer = Boolean(game.votingEndsAt);
+  const isUrgent = hasTimer && remainingSec <= 5 && remainingSec > 0;
   const isLastRound = game.roundNumber >= game.totalRounds;
   const result = game.roundResult;
 
@@ -226,17 +217,6 @@ export function WouldYouRatherGame({
               )}
             </button>
           )}
-
-          {isHost && (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="min-h-[42px] px-4 rounded-xl bg-[#0E1525] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <ArrowRight className="w-4 h-4" />
-              <span>رجوع للوبي</span>
-            </button>
-          )}
         </div>
       </header>
 
@@ -286,18 +266,25 @@ export function WouldYouRatherGame({
                 </p>
               </div>
 
-              <div
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl border self-start sm:self-center shrink-0 tabular-nums transition-colors ${
-                  isUrgent
-                    ? 'bg-rose-500/15 border-rose-400/45 text-rose-200'
-                    : 'bg-[#0E1525] border-white/[0.08] text-amber-300'
-                }`}
-              >
-                <Clock className="w-4 h-4 shrink-0" />
-                <span dir="ltr" className="font-mono font-bold text-lg">
-                  {formatSec(remainingSec)}
-                </span>
-              </div>
+              {hasTimer ? (
+                <div
+                  className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl border self-start sm:self-center shrink-0 tabular-nums transition-colors ${
+                    isUrgent
+                      ? 'bg-rose-500/15 border-rose-400/45 text-rose-200'
+                      : 'bg-[#0E1525] border-white/[0.08] text-amber-300'
+                  }`}
+                >
+                  <Clock className="w-4 h-4 shrink-0" />
+                  <span dir="ltr" className="font-mono font-bold text-lg">
+                    {formatSec(remainingSec)}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl border bg-[#0E1525] border-white/[0.08] text-amber-300 self-start sm:self-center shrink-0">
+                  <Clock className="w-4 h-4 shrink-0" />
+                  <span className="text-xs font-bold">بدون مؤقت</span>
+                </div>
+              )}
             </section>
 
             {/* Two Distinct Choice Cards (A vs B) */}
@@ -374,9 +361,22 @@ export function WouldYouRatherGame({
                     {activeVotedCount} من {players.length}
                   </span>
                 </div>
-                <span className="text-xs text-slate-400">
-                  تُكشف النتيجة تلقائياً فور تصويت الجميع أو انتهاء الوقت.
-                </span>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="text-xs text-slate-400">
+                    {hasTimer
+                      ? 'تُكشف النتيجة تلقائياً فور تصويت الجميع أو انتهاء الوقت.'
+                      : 'تُكشف النتيجة فور تصويت الجميع أو بأمر صاحب الغرفة.'}
+                  </span>
+                  {isHost && !hasTimer && (
+                    <button
+                      type="button"
+                      onClick={onRevealRound}
+                      className="min-h-[36px] px-3.5 rounded-xl bg-amber-400/15 border border-amber-400/35 hover:bg-amber-400/25 text-xs font-bold text-amber-200 transition-colors cursor-pointer"
+                    >
+                      كشف النتيجة الآن
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -596,44 +596,61 @@ export function WouldYouRatherGame({
               <div className="space-y-0.5">
                 <p className="text-sm font-bold text-white">وقت النقاش والضحك!</p>
                 <p className="text-xs text-slate-400 tabular-nums">
-                  {isHost
-                    ? isDiscussionPaused
-                      ? 'العداد التلقائي متوقف — اضغط للمتابعة وقتما تشاء.'
-                      : `الانتقال تلقائياً خلال ${autoNextSec} ثوانٍ (يمكنك الإيقاف أو المتابعة الآن).`
-                    : 'ينتقل صاحب الغرفة للسؤال التالي فور انتهاء النقاش...'}
+                  {autoAdvanceSec > 0 ? (
+                    isDiscussionPaused ? (
+                      'العداد التلقائي متوقف — اضغط للمتابعة وقتما تشاء.'
+                    ) : (
+                      `الانتقال تلقائياً خلال ${autoNextSec} ثوانٍ${isHost ? ' (يمكنك الإيقاف أو المتابعة الآن)' : '...'}`
+                    )
+                  ) : isHost ? (
+                    'الانتقال يدوي — اضغط للسؤال التالي عندما تكونوا جاهزين.'
+                  ) : (
+                    'ينتقل صاحب الغرفة للسؤال التالي فور انتهاء النقاش...'
+                  )}
                 </p>
               </div>
 
               {isHost && (
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sound.click();
-                      setIsDiscussionPaused((prev) => !prev);
-                    }}
-                    className="min-h-[46px] px-4 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    {isDiscussionPaused ? (
-                      <>
-                        <Play className="w-3.5 h-3.5 text-amber-400" />
-                        <span>تشغيل العداد</span>
-                      </>
-                    ) : (
-                      <>
-                        <Pause className="w-3.5 h-3.5 text-amber-400" />
-                        <span>إيقاف للنقاش</span>
-                      </>
-                    )}
-                  </button>
+                  {autoAdvanceSec > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.click();
+                        setIsDiscussionPaused((prev) => !prev);
+                      }}
+                      className="min-h-[46px] px-4 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      {isDiscussionPaused ? (
+                        <>
+                          <Play className="w-3.5 h-3.5 text-amber-400" />
+                          <span>تشغيل العداد</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pause className="w-3.5 h-3.5 text-amber-400" />
+                          <span>إيقاف للنقاش</span>
+                        </>
+                      )}
+                    </button>
+                  )}
 
                   <motion.button
                     type="button"
                     whileTap={{ scale: 0.97 }}
-                    onClick={onNextRound}
+                    onClick={() => {
+                      cancelAutoAdvance();
+                      onNextRound();
+                    }}
                     className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <span>{isLastRound ? 'عرض النتائج النهائية' : 'السؤال التالي'}</span>
+                    <span>
+                      {isLastRound
+                        ? 'عرض النتائج النهائية'
+                        : autoAdvanceSec > 0
+                          ? 'السؤال التالي الآن'
+                          : 'السؤال التالي'}
+                    </span>
                     <ArrowLeft className="w-4 h-4" />
                   </motion.button>
                 </div>

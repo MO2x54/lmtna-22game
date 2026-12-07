@@ -5,6 +5,7 @@ import {
   pickProverbsQuestionDeck,
   PROVERBS_BANK,
 } from '../data/proverbsData';
+import { normalizeAutoAdvanceSec } from './autoAdvance';
 import type {
   BotDifficulty,
   Player,
@@ -67,6 +68,30 @@ function stripAlToken(token: string): string {
   return token.startsWith('ال') && token.length > 3 ? token.slice(2) : token;
 }
 
+function expandProverbCandidates(rawList: string[]): string[] {
+  const result = new Set<string>();
+  const addClean = (val: string) => {
+    const t = val.trim();
+    if (t) result.add(t);
+  };
+  for (const raw of rawList) {
+    if (!raw) continue;
+    addClean(raw);
+    const withoutParens = raw.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+    if (withoutParens) addClean(withoutParens);
+    for (const m of raw.matchAll(/\(([^)]+)\)/g)) {
+      if (m[1]) addClean(m[1]);
+    }
+    for (const src of [raw, withoutParens].filter(Boolean)) {
+      const parts = src.split(/\s*(?:\/|،|,|\s+أو\s+|\s+او\s+)\s*/);
+      if (parts.length > 1) {
+        for (const p of parts) addClean(p);
+      }
+    }
+  }
+  return Array.from(result);
+}
+
 export function isProverbsTextCorrect(
   rawText: string,
   question: ProverbsQuestion,
@@ -74,16 +99,18 @@ export function isProverbsTextCorrect(
   const normInput = normalizeArabicProverbText(rawText);
   if (!normInput) return false;
 
-  const candidates = [
+  const candidates = expandProverbCandidates([
     question.missingPart,
     question.fullText,
     ...(question.acceptedAnswers ?? []),
-  ];
+  ]);
 
   const inputTokens = normInput
     .split(' ')
     .filter(Boolean)
     .map(stripAlToken);
+
+  const fullNorm = normalizeArabicProverbText(question.fullText);
 
   for (const cand of candidates) {
     const normCand = normalizeArabicProverbText(cand);
@@ -101,8 +128,15 @@ export function isProverbsTextCorrect(
       if (b.length >= 3 && editDistance(a, b) <= 1) return true;
     }
 
+    // Whole-phrase Levenshtein tolerance for slightly misspelled multi-word answers
+    if (normCand !== fullNorm && candNoAl.length >= 6 && Math.abs(inputNoAl.length - candNoAl.length) <= 2) {
+      if (editDistance(inputNoAl, candNoAl) <= (candNoAl.length >= 10 ? 2 : 1)) {
+        return true;
+      }
+    }
+
     // Multi-word fuzzy keyword match for missing part
-    if (cand !== question.fullText) {
+    if (normCand !== fullNorm) {
       const candContentTokens = normCand
         .split(' ')
         .filter(Boolean)
@@ -113,7 +147,7 @@ export function isProverbsTextCorrect(
         const matchedCount = candContentTokens.filter((ct) =>
           inputTokens.some((it) => it === ct || (ct.length >= 4 && editDistance(it, ct) <= 1)),
         ).length;
-        if (matchedCount >= Math.ceil(candContentTokens.length * 0.75)) {
+        if (matchedCount >= Math.ceil(candContentTokens.length * 0.7)) {
           return true;
         }
       }
@@ -154,7 +188,10 @@ export function haveAllActiveProverbsPlayersAnswered(
   return activeIds.every((id) => isValidProverbsAnswer(answers[id], roundMode));
 }
 
-export function createProverbsGamePatch(room: RoomState): {
+export function createProverbsGamePatch(
+  room: RoomState,
+  aiDeckOverride?: ProverbsQuestion[],
+): {
   proverbsSettings: ProverbsSettings;
   proverbsGame: ProverbsGameState;
   usedProverbIds: string[];
@@ -177,6 +214,7 @@ export function createProverbsGamePatch(room: RoomState): {
       ? Math.max(10, Math.min(60, Math.round(raw.questionDurationSec)))
       : DEFAULT_PROVERBS_SETTINGS.questionDurationSec;
   const speedBonus = typeof raw.speedBonus === 'boolean' ? raw.speedBonus : true;
+  const autoAdvanceSec = normalizeAutoAdvanceSec(raw.autoAdvanceSec);
   const category = normalizeProverbsCategoryId(raw.category);
   const answerMode = normalizeProverbsAnswerMode(raw.answerMode);
 
@@ -186,14 +224,24 @@ export function createProverbsGamePatch(room: RoomState): {
     category,
     answerMode,
     speedBonus,
+    autoAdvanceSec,
   };
 
-  const { deck, nextUsedIds } = pickProverbsQuestionDeck(
-    category,
-    totalRounds,
-    answerMode,
-    room.usedProverbIds ?? [],
-  );
+  let deck: ProverbsQuestion[];
+  let nextUsedIds: string[];
+  if (Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0) {
+    deck = aiDeckOverride.slice(0, totalRounds);
+    nextUsedIds = room.usedProverbIds ?? [];
+  } else {
+    const picked = pickProverbsQuestionDeck(
+      category,
+      totalRounds,
+      answerMode,
+      room.usedProverbIds ?? [],
+    );
+    deck = picked.deck;
+    nextUsedIds = picked.nextUsedIds;
+  }
 
   const fb = PROVERBS_BANK[0];
   const safeDeck: ProverbsQuestion[] =
@@ -232,20 +280,24 @@ export function createProverbsGamePatch(room: RoomState): {
     if (typeof scores[id] !== 'number') scores[id] = 0;
   }
 
+  const timerEnabled = room.timerEnabled !== false;
+
   return {
     proverbsSettings: settings,
     proverbsGame: {
       roundNumber: 1,
       totalRounds: safeDeck.length,
       questionDurationSec,
+      timerEnabled,
       category,
       answerMode,
       speedBonus,
+      autoAdvanceSec,
       phase: 'question',
       questionDeck: safeDeck,
       currentQuestion: firstQuestion,
       questionStartedAt: now,
-      questionEndsAt: now + questionDurationSec * 1000,
+      questionEndsAt: timerEnabled ? now + questionDurationSec * 1000 : null,
       answers: {},
       roundSummary: null,
       matchScores,
@@ -456,6 +508,7 @@ export function applyNextProverbsRound(
 
   const nextQuestion = game.questionDeck[nextRoundNum - 1];
   const now = Date.now();
+  const timerEnabled = game.timerEnabled !== false;
 
   return {
     ...game,
@@ -463,7 +516,7 @@ export function applyNextProverbsRound(
     phase: 'question',
     currentQuestion: nextQuestion,
     questionStartedAt: now,
-    questionEndsAt: now + game.questionDurationSec * 1000,
+    questionEndsAt: timerEnabled ? now + game.questionDurationSec * 1000 : null,
     answers: {},
     roundSummary: null,
   };
@@ -524,3 +577,117 @@ export function chooseProverbsBotAnswer(
     optionIndex: wrongIndices[Math.floor(Math.random() * wrongIndices.length)] ?? 0,
   };
 }
+
+export type ProverbsHostAdjustAction = 'toggle-correct' | 'add-10' | 'sub-10';
+
+export function applyProverbsHostAdjustEntry(
+  room: RoomState,
+  game: ProverbsGameState,
+  hostId: string,
+  targetPlayerId: string,
+  action: ProverbsHostAdjustAction,
+): { proverbsGame: ProverbsGameState; scores: Record<string, number> } {
+  if (
+    room.hostId !== hostId ||
+    game.phase !== 'round-results' ||
+    !game.roundSummary
+  ) {
+    return { proverbsGame: game, scores: room.scores ?? {} };
+  }
+
+  const summary = game.roundSummary;
+  if (summary.roundMode !== 'typing') {
+    return { proverbsGame: game, scores: room.scores ?? {} };
+  }
+  const entryIdx = summary.entries.findIndex((e) => e.playerId === targetPlayerId);
+  if (entryIdx === -1) {
+    return { proverbsGame: game, scores: room.scores ?? {} };
+  }
+
+  const target = summary.entries[entryIdx];
+  const nextMatchScores = { ...(game.matchScores ?? {}) };
+  const nextCorrectCounts = { ...(game.correctCounts ?? {}) };
+  const nextRoomScores = { ...(room.scores ?? {}) };
+
+  let nextIsCorrect = target.isCorrect;
+  let nextPoints = target.pointsEarned;
+
+  if (action === 'toggle-correct') {
+    if (!target.isCorrect) {
+      const award =
+        target.pointsEarned > 0 ? target.pointsEarned : PROVERBS_BASE_CORRECT_POINTS;
+      const diff = award - target.pointsEarned;
+      nextIsCorrect = true;
+      nextPoints = award;
+      nextCorrectCounts[targetPlayerId] =
+        (nextCorrectCounts[targetPlayerId] ?? 0) + 1;
+      nextMatchScores[targetPlayerId] = Math.max(
+        0,
+        (nextMatchScores[targetPlayerId] ?? 0) + diff,
+      );
+      nextRoomScores[targetPlayerId] = Math.max(
+        0,
+        (nextRoomScores[targetPlayerId] ?? 0) + diff,
+      );
+    } else {
+      const deduct = target.pointsEarned;
+      nextIsCorrect = false;
+      nextPoints = 0;
+      nextCorrectCounts[targetPlayerId] = Math.max(
+        0,
+        (nextCorrectCounts[targetPlayerId] ?? 0) - 1,
+      );
+      nextMatchScores[targetPlayerId] = Math.max(
+        0,
+        (nextMatchScores[targetPlayerId] ?? 0) - deduct,
+      );
+      nextRoomScores[targetPlayerId] = Math.max(
+        0,
+        (nextRoomScores[targetPlayerId] ?? 0) - deduct,
+      );
+    }
+  } else if (action === 'add-10') {
+    nextPoints = target.pointsEarned + 10;
+    nextMatchScores[targetPlayerId] =
+      (nextMatchScores[targetPlayerId] ?? 0) + 10;
+    nextRoomScores[targetPlayerId] =
+      (nextRoomScores[targetPlayerId] ?? 0) + 10;
+  } else if (action === 'sub-10') {
+    nextPoints = Math.max(0, target.pointsEarned - 10);
+    nextMatchScores[targetPlayerId] = Math.max(
+      0,
+      (nextMatchScores[targetPlayerId] ?? 0) - 10,
+    );
+    nextRoomScores[targetPlayerId] = Math.max(
+      0,
+      (nextRoomScores[targetPlayerId] ?? 0) - 10,
+    );
+  }
+
+  const nextEntries = summary.entries.map((entry, idx) =>
+    idx === entryIdx
+      ? {
+          ...entry,
+          isCorrect: nextIsCorrect,
+          pointsEarned: nextPoints,
+        }
+      : entry,
+  );
+
+  const nextCorrectCount = nextEntries.filter((e) => e.isCorrect).length;
+
+  return {
+    proverbsGame: {
+      ...game,
+      roundSummary: {
+        ...summary,
+        entries: nextEntries,
+        correctCount: nextCorrectCount,
+      },
+      matchScores: nextMatchScores,
+      correctCounts: nextCorrectCounts,
+    },
+    scores: nextRoomScores,
+  };
+}
+

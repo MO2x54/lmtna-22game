@@ -3,8 +3,10 @@ import {
   DEFAULT_MEEN_SETTINGS,
   MEEN_VOTING_SECONDS,
 } from '../data/meenQuestions';
+import { normalizeAutoAdvanceSec } from './autoAdvance';
 import type {
   MeenGameState,
+  MeenQuestion,
   MeenRoundResult,
   MeenSettings,
   Player,
@@ -13,15 +15,20 @@ import type {
 
 export const MEEN_MIN_PLAYERS = 2;
 export const MEEN_POINTS_PER_VOTE = 50;
+export const MEEN_SKIP_VOTE_VALUE = '__skip__';
 
 export function getEffectiveMeenSettings(room: RoomState): MeenSettings {
   return {
     totalRounds: room.meenSettings?.totalRounds ?? DEFAULT_MEEN_SETTINGS.totalRounds,
     category: room.meenSettings?.category ?? DEFAULT_MEEN_SETTINGS.category,
+    autoAdvanceSec: normalizeAutoAdvanceSec(room.meenSettings?.autoAdvanceSec),
   };
 }
 
-export function createMeenGamePatch(room: RoomState): {
+export function createMeenGamePatch(
+  room: RoomState,
+  aiDeckOverride?: MeenQuestion[],
+): {
   meenGame: MeenGameState;
   usedMeenQuestionIds: string[];
   scores: Record<string, number>;
@@ -33,7 +40,19 @@ export function createMeenGamePatch(room: RoomState): {
 
   const settings = getEffectiveMeenSettings(room);
   const usedIds = room.usedMeenQuestionIds ?? [];
-  const deck = buildMeenQuestionDeck(settings.category, settings.totalRounds, usedIds);
+  const usingAi = Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0;
+  const deck = usingAi
+    ? aiDeckOverride.length >= settings.totalRounds
+      ? aiDeckOverride.slice(0, settings.totalRounds)
+      : [
+          ...aiDeckOverride,
+          ...buildMeenQuestionDeck(
+            settings.category,
+            settings.totalRounds - aiDeckOverride.length,
+            usedIds,
+          ),
+        ]
+    : buildMeenQuestionDeck(settings.category, settings.totalRounds, usedIds);
 
   const matchScores: Record<string, number> = {};
   const totalVotesReceived: Record<string, number> = {};
@@ -47,23 +66,28 @@ export function createMeenGamePatch(room: RoomState): {
     }
   }
 
+  const timerEnabled = room.timerEnabled !== false;
   const now = Date.now();
   const meenGame: MeenGameState = {
     roundNumber: 1,
-    totalRounds: settings.totalRounds,
+    totalRounds: deck.length,
     phase: 'voting',
     category: settings.category,
     questionDeck: deck,
     currentQuestion: deck[0],
     votingDurationSec: MEEN_VOTING_SECONDS,
-    votingEndsAt: now + MEEN_VOTING_SECONDS * 1000,
+    timerEnabled,
+    autoAdvanceSec: settings.autoAdvanceSec,
+    votingEndsAt: timerEnabled ? now + MEEN_VOTING_SECONDS * 1000 : null,
     votes: {},
     roundResult: null,
     matchScores,
     totalVotesReceived,
   };
 
-  const nextUsedIds = [...usedIds.slice(-60), ...deck.map((q) => q.id)];
+  const nextUsedIds = usingAi
+    ? usedIds
+    : [...usedIds.slice(-180), ...deck.map((q) => q.id)];
 
   return {
     meenGame,
@@ -86,7 +110,11 @@ export function resolveMeenRoundReveal(
 
   let totalVotesCast = 0;
   for (const [voterId, targetId] of Object.entries(votes)) {
-    if (players[voterId] && players[targetId]) {
+    if (
+      players[voterId] &&
+      targetId !== MEEN_SKIP_VOTE_VALUE &&
+      players[targetId]
+    ) {
       voteCounts[targetId] = (voteCounts[targetId] ?? 0) + 1;
       totalVotesCast += 1;
     }
@@ -149,7 +177,9 @@ export function haveAllActiveMeenPlayersVoted(
   if (ids.length === 0) return false;
   return ids.every((id) => {
     const targetId = votes[id];
-    return Boolean(targetId && players[targetId]);
+    return Boolean(
+      targetId && (targetId === MEEN_SKIP_VOTE_VALUE || players[targetId]),
+    );
   });
 }
 
@@ -172,8 +202,52 @@ export function advanceMeenRoundState(game: MeenGameState): MeenGameState {
     roundNumber: nextRoundNumber,
     phase: 'voting',
     currentQuestion: nextQuestion,
-    votingEndsAt: now + game.votingDurationSec * 1000,
+    votingEndsAt:
+      game.timerEnabled !== false ? now + game.votingDurationSec * 1000 : null,
     votes: {},
     roundResult: null,
+  };
+}
+
+export function skipMeenRoundState(
+  room: RoomState,
+  game: MeenGameState,
+): { meenGame: MeenGameState; usedMeenQuestionIds: string[] } {
+  if (game.phase !== 'voting') {
+    return {
+      meenGame: game,
+      usedMeenQuestionIds: room.usedMeenQuestionIds ?? [],
+    };
+  }
+
+  const prevUsed = room.usedMeenQuestionIds ?? [];
+  const deckIds = game.questionDeck.map((q) => q.id);
+  const excludeIds = Array.from(new Set([...prevUsed, ...deckIds, game.currentQuestion.id]));
+  const candidates = buildMeenQuestionDeck(game.category, 5, excludeIds);
+  const replacement =
+    candidates.find((q) => q.id !== game.currentQuestion.id) ??
+    candidates[0] ??
+    game.currentQuestion;
+
+  const nextDeck = [...game.questionDeck];
+  const currentIdx = Math.max(0, game.roundNumber - 1);
+  nextDeck[currentIdx] = replacement;
+
+  const timerEnabled =
+    typeof game.timerEnabled === 'boolean'
+      ? game.timerEnabled
+      : room.timerEnabled !== false;
+  const now = Date.now();
+
+  return {
+    meenGame: {
+      ...game,
+      questionDeck: nextDeck,
+      currentQuestion: replacement,
+      votingEndsAt: timerEnabled ? now + game.votingDurationSec * 1000 : null,
+      votes: {},
+      roundResult: null,
+    },
+    usedMeenQuestionIds: [...prevUsed.slice(-60), replacement.id],
   };
 }

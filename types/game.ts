@@ -84,6 +84,7 @@ export interface BaraGameState {
   outsiderId: string;
   guessOptions: string[];
   discussionMinutes: BaraDurationMinutes;
+  timerEnabled?: boolean;
   discussionEndsAt: number | null;
   readyPlayerIds: Record<string, boolean>;
   votes: Record<string, string>;
@@ -104,6 +105,7 @@ export type MeenPhase = 'voting' | 'round-results' | 'final-results';
 export interface MeenSettings {
   totalRounds: MeenRoundsOption;
   category: MeenCategoryId;
+  autoAdvanceSec?: number;
 }
 
 export interface MeenQuestion {
@@ -122,12 +124,14 @@ export interface MeenRoundResult {
 
 export interface MeenGameState {
   roundNumber: number;
-  totalRounds: MeenRoundsOption;
+  totalRounds: number;
   phase: MeenPhase;
   category: MeenCategoryId;
   questionDeck: MeenQuestion[];
   currentQuestion: MeenQuestion;
   votingDurationSec: number;
+  timerEnabled?: boolean;
+  autoAdvanceSec?: number;
   votingEndsAt: number | null;
   votes: Record<string, string>;
   roundResult: MeenRoundResult | null;
@@ -260,6 +264,7 @@ export interface DrawGameState {
   drawerId: string;
   wordOptions: DrawWordEntry[];
   currentWord: DrawWordEntry | null;
+  timerEnabled?: boolean;
   turnEndsAt: number | null;
   strokes: DrawStroke[];
   messages: DrawChatMessage[];
@@ -322,6 +327,7 @@ export interface TelephoneGameState {
   seatOrder: string[];
   totalSteps: number;
   currentStepIndex: number;
+  timerEnabled?: boolean;
   stepEndsAt: number | null;
   stepSubmissions: Record<string, boolean>;
   chains: Record<string, TelephoneChain>;
@@ -351,6 +357,7 @@ export interface WyrSettings {
   votingDurationSec: WyrDurationOption;
   category: WyrCategoryId;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
 }
 
 export interface WyrQuestion {
@@ -380,9 +387,11 @@ export interface WyrGameState {
   category: WyrCategoryId;
   votingDurationSec: WyrDurationOption;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
   questionDeck: WyrQuestion[];
   currentQuestion: WyrQuestion;
   votingStartedAt?: number | null;
+  timerEnabled?: boolean;
   votingEndsAt: number | null;
   votes: Record<string, WyrChoice>;
   voteSubmittedAt?: Record<string, number>;
@@ -424,6 +433,7 @@ export interface LetterGameState {
   currentLetter: string;
   usedLetters: string[];
   writingStartedAt?: number | null;
+  timerEnabled?: boolean;
   writingEndsAt: number | null;
   /** playerId -> { categoryId -> answerText } */
   submissions: Record<string, Record<string, string>>;
@@ -509,7 +519,8 @@ export type BankColorGroup =
   | 'emerald'
   | 'violet'
   | 'orange'
-  | 'gold';
+  | 'gold'
+  | 'cobalt';
 
 export interface BankSettings {
   startingCash: BankStartingCashOption;
@@ -734,6 +745,8 @@ export type ShayebRank =
 
 export type ShayebPhase = 'playing' | 'finished';
 
+export type ShayebTurnStage = 'draw' | 'discard-pair';
+
 export interface ShayebCard {
   id: string;
   suit: ShayebSuit;
@@ -755,6 +768,8 @@ export interface ShayebGameState {
   phase: ShayebPhase;
   turnOrder: string[];
   currentTurnId: string;
+  turnStage?: ShayebTurnStage;
+  lastDrawnCardId?: string | null;
   hands: Record<string, ShayebCard[]>;
   discardedCount: number;
   lastDiscardedPair: [ShayebCard, ShayebCard] | null;
@@ -873,6 +888,7 @@ export interface IkhdaahomSettings {
   voteDurationSec: IkhdaahomVoteDurationOption;
   category: SharedQuizCategoryId;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
 }
 
 export interface IkhdaahomQuestion {
@@ -908,9 +924,11 @@ export interface IkhdaahomGameState {
   voteDurationSec: IkhdaahomVoteDurationOption;
   category: SharedQuizCategoryId;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
   phase: IkhdaahomPhase;
   questionDeck: IkhdaahomQuestion[];
   currentQuestion: IkhdaahomQuestion;
+  timerEnabled?: boolean;
   phaseEndsAt: number | null;
   votingStartedAt?: number | null;
   /** playerId -> bluff text */
@@ -970,6 +988,7 @@ export interface MafiaGameState {
   roles: Record<string, MafiaRole>;
   aliveIds: Record<string, boolean>;
   eliminatedBy: Record<string, 'night' | 'day'>;
+  timerEnabled?: boolean;
   phaseEndsAt: number | null;
   /** mafiaId -> targetPlayerId */
   mafiaVotes: Record<string, string>;
@@ -999,6 +1018,7 @@ export interface MeenElaqrabSettings {
   guessDurationSec: MeenElaqrabDurationOption;
   category: SharedQuizCategoryId;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
 }
 
 export interface MeenElaqrabQuestion {
@@ -1038,10 +1058,12 @@ export interface MeenElaqrabGameState {
   guessDurationSec: MeenElaqrabDurationOption;
   category: SharedQuizCategoryId;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
   phase: MeenElaqrabPhase;
   questionDeck: MeenElaqrabQuestion[];
   currentQuestion: MeenElaqrabQuestion;
   roundStartedAt?: number | null;
+  timerEnabled?: boolean;
   phaseEndsAt: number | null;
   guesses: Record<string, number>;
   guessSubmittedAt?: Record<string, number>;
@@ -1069,6 +1091,7 @@ export interface WhoAmISettings {
   turnDurationSec: WhoAmIDurationOption;
   category: WhoAmICategoryId;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
 }
 
 export interface WhoAmICharacterTraits {
@@ -1099,7 +1122,15 @@ export interface WhoAmIGuessEntry {
   playerId: string;
   text: string;
   isCorrect: boolean;
+  isClose?: boolean;
   attemptNumber: number;
+  createdAt: number;
+}
+
+export interface WhoAmIChatMessage {
+  id: string;
+  playerId: string;
+  text: string;
   createdAt: number;
 }
 
@@ -1114,6 +1145,7 @@ export interface WhoAmIQuestionEntry {
 export interface WhoAmITurnSummary {
   turnNumber: number;
   playerId: string;
+  winnerId?: string | null;
   characterId: string;
   characterName: string;
   category: WhoAmIConcreteCategoryId;
@@ -1131,19 +1163,24 @@ export interface WhoAmIGameState {
   turnDurationSec: WhoAmIDurationOption;
   category: WhoAmICategoryId;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
   turnOrder: string[];
   turnIndex: number;
   activePlayerId: string;
   currentCharacter: WhoAmICharacter;
   revealedHintsCount: number;
+  nextHintAt?: number | null;
   guesses: WhoAmIGuessEntry[];
+  chatMessages?: WhoAmIChatMessage[];
   questions: WhoAmIQuestionEntry[];
   turnStartedAt: number | null;
+  timerEnabled?: boolean;
   turnEndsAt: number | null;
   turnSummary: WhoAmITurnSummary | null;
   matchScores: Record<string, number>;
   solvedCountByPlayer: Record<string, number>;
   usedCharacterIds: string[];
+  customCharacters?: WhoAmICharacter[];
   startedAt: number;
 }
 
@@ -1163,6 +1200,7 @@ export interface MazadSettings {
   proofDurationSec?: number;
   category: SharedQuizCategoryId;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
 }
 
 export interface MazadPrompt {
@@ -1211,6 +1249,7 @@ export interface MazadGameState {
   totalRounds: number;
   proofDurationSec?: number;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
   category: SharedQuizCategoryId;
   phase: MazadPhase;
   promptDeck: MazadPrompt[];
@@ -1219,6 +1258,7 @@ export interface MazadGameState {
   highestBidderId: string | null;
   passedPlayerIds: Record<string, boolean>;
   bidHistory: MazadBidEntry[];
+  timerEnabled?: boolean;
   biddingEndsAt: number | null;
   proofStartedAt?: number | null;
   proofEndsAt: number | null;
@@ -1244,6 +1284,7 @@ export interface TriviaSettings {
   questionDurationSec: TriviaDurationOption;
   category: SharedQuizCategoryId;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
 }
 
 export interface TriviaQuestion {
@@ -1253,6 +1294,8 @@ export interface TriviaQuestion {
   question: string;
   options: [string, string, string, string];
   correctIndex: number;
+  acceptedAnswers?: string[];
+  roundMode?: 'choices' | 'typing';
   explanation: string;
   difficulty: 'easy' | 'medium' | 'hard';
 }
@@ -1287,6 +1330,8 @@ export interface TriviaGameState {
   questionDurationSec: TriviaDurationOption;
   category: SharedQuizCategoryId;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
+  timerEnabled?: boolean;
   phase: TriviaPhase;
   questionDeck: TriviaQuestion[];
   currentQuestion: TriviaQuestion;
@@ -1307,22 +1352,28 @@ export type BuzzerRoundsOption = number;
 
 export type BuzzerAnswerDurationOption = number;
 
+export type BuzzerAnswerMode = 'mixed' | 'choices' | 'typing';
+
 export type BuzzerPhase = 'open-buzz' | 'answering' | 'round-results' | 'final-results';
 
 export interface BuzzerSettings {
   totalRounds: BuzzerRoundsOption;
   answerDurationSec: BuzzerAnswerDurationOption;
   category: SharedQuizCategoryId;
+  answerMode?: BuzzerAnswerMode;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
 }
 
 export interface BuzzerAttemptEntry {
   id: string;
   playerId: string;
   optionIndex: number | null;
+  submittedText?: string | null;
   outcome: 'correct' | 'wrong' | 'timeout' | 'left';
   isSteal: boolean;
   pointsDelta: number;
+  hostOverride?: 'accepted' | 'rejected';
   createdAt: number;
 }
 
@@ -1343,7 +1394,11 @@ export interface BuzzerGameState {
   totalRounds: number;
   answerDurationSec: BuzzerAnswerDurationOption;
   category: SharedQuizCategoryId;
+  answerMode?: BuzzerAnswerMode;
+  roundModes?: ('choices' | 'typing')[];
+  currentRoundMode?: 'choices' | 'typing';
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
   phase: BuzzerPhase;
   questionDeck: TriviaQuestion[];
   currentQuestion: TriviaQuestion;
@@ -1351,6 +1406,8 @@ export interface BuzzerGameState {
   lockedOutPlayerIds: Record<string, boolean>;
   isStealOpportunity: boolean;
   buzzOpenedAt: number | null;
+  buzzReadyAt?: number | null;
+  timerEnabled?: boolean;
   buzzEndsAt: number | null;
   answerStartedAt: number | null;
   answerEndsAt: number | null;
@@ -1376,6 +1433,7 @@ export interface FlagsSettings {
   category: FlagsCategoryId;
   answerMode: FlagsAnswerMode;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
 }
 
 export interface FlagsQuestion {
@@ -1431,10 +1489,12 @@ export interface FlagsGameState {
   category: FlagsCategoryId;
   answerMode: FlagsAnswerMode;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
   phase: FlagsPhase;
   questionDeck: FlagsQuestion[];
   currentQuestion: FlagsQuestion;
   questionStartedAt: number | null;
+  timerEnabled?: boolean;
   questionEndsAt: number | null;
   answers: Record<string, FlagsPlayerAnswer>;
   roundSummary: FlagsRoundSummary | null;
@@ -1466,6 +1526,7 @@ export interface ProverbsSettings {
   category: ProverbsCategoryId;
   answerMode: ProverbsAnswerMode;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
 }
 
 export interface ProverbsQuestion {
@@ -1520,10 +1581,12 @@ export interface ProverbsGameState {
   category: ProverbsCategoryId;
   answerMode: ProverbsAnswerMode;
   speedBonus?: boolean;
+  autoAdvanceSec?: number;
   phase: ProverbsPhase;
   questionDeck: ProverbsQuestion[];
   currentQuestion: ProverbsQuestion;
   questionStartedAt: number | null;
+  timerEnabled?: boolean;
   questionEndsAt: number | null;
   answers: Record<string, ProverbsPlayerAnswer>;
   roundSummary: ProverbsRoundSummary | null;
@@ -1563,7 +1626,10 @@ export interface RoomState {
   status: RoomStatus;
   createdAt: number;
   updatedAt: number;
+  timerEnabled?: boolean;
+  useAiQuestions?: boolean;
   players: Record<string, Player>;
+  kickedPlayerIds?: Record<string, number>;
   baraSettings?: BaraSettings;
   baraGame?: BaraGameState | null;
   meenSettings?: MeenSettings;
@@ -1648,6 +1714,10 @@ export interface RoomService {
   joinRoom(code: string, player: Player): Promise<RoomState>;
   reclaimDisconnectedPlayer?(code: string, player: Player): Promise<void>;
   leaveRoom(code: string, playerId: string): Promise<void>;
+  updatePlayerAvatar(code: string, playerId: string, avatarId: string): Promise<void>;
+  updateTimerEnabled(code: string, hostId: string, enabled: boolean): Promise<void>;
+  updateUseAiQuestions(code: string, hostId: string, enabled: boolean): Promise<void>;
+  resetScores(code: string, hostId: string): Promise<void>;
   selectGame(code: string, hostId: string, gameId: GameId): Promise<void>;
   updateBaraSettings(code: string, hostId: string, settings: BaraSettings): Promise<void>;
   updateMeenSettings(code: string, hostId: string, settings: MeenSettings): Promise<void>;
@@ -1732,7 +1802,7 @@ export interface RoomService {
     hostId: string,
     settings: ProverbsSettings,
   ): Promise<void>;
-  startGame(code: string, hostId: string): Promise<void>;
+  startGame(code: string, hostId: string, aiDeck?: unknown): Promise<void>;
   // Bara El Salfa actions
   startNextBaraRound(code: string, hostId: string): Promise<void>;
   markBaraReady(code: string, playerId: string): Promise<void>;
@@ -1744,9 +1814,10 @@ export interface RoomService {
   simulateDemoBaraVotes?(code: string, hostId: string): Promise<void>;
   // Meen Feena actions
   castMeenVote(code: string, voterId: string, targetPlayerId: string): Promise<void>;
+  skipMeenRound(code: string, hostId: string): Promise<void>;
   revealMeenRound(code: string, hostId: string): Promise<void>;
   nextMeenRound(code: string, hostId: string): Promise<void>;
-  restartMeenGame(code: string, hostId: string): Promise<void>;
+  restartMeenGame(code: string, hostId: string, aiDeck?: unknown): Promise<void>;
   simulateDemoMeenVotes?(code: string, hostId: string): Promise<void>;
   // Codenames actions
   assignCodenamesPlayer(
@@ -1812,7 +1883,7 @@ export interface RoomService {
   castWyrVote(code: string, voterId: string, choice: WyrChoice): Promise<void>;
   revealWyrRound(code: string, hostId: string): Promise<void>;
   nextWyrRound(code: string, hostId: string): Promise<void>;
-  restartWyrGame(code: string, hostId: string): Promise<void>;
+  restartWyrGame(code: string, hostId: string, aiDeck?: unknown): Promise<void>;
   // Letter Challenge (تحدي الحروف) actions
   submitLetterAnswers(
     code: string,
@@ -1888,6 +1959,11 @@ export interface RoomService {
     actorId: string,
     cardIndex: number,
   ): Promise<void>;
+  dropShayebPair(
+    code: string,
+    actorId: string,
+    cardIds: [string, string],
+  ): Promise<void>;
   restartShayebGame(code: string, hostId: string): Promise<void>;
   // Spades (سبيدس) actions
   submitSpadesBid(
@@ -1916,7 +1992,7 @@ export interface RoomService {
   ): Promise<void>;
   revealIkhdaahomRound(code: string, hostId: string): Promise<void>;
   nextIkhdaahomRound(code: string, hostId: string): Promise<void>;
-  restartIkhdaahomGame(code: string, hostId: string): Promise<void>;
+  restartIkhdaahomGame(code: string, hostId: string, aiDeck?: unknown): Promise<void>;
   // Mafia (مافيا) actions
   submitMafiaNightAction(
     code: string,
@@ -1940,14 +2016,19 @@ export interface RoomService {
   ): Promise<void>;
   revealMeenElaqrabRound(code: string, hostId: string): Promise<void>;
   nextMeenElaqrabRound(code: string, hostId: string): Promise<void>;
-  restartMeenElaqrabGame(code: string, hostId: string): Promise<void>;
+  restartMeenElaqrabGame(code: string, hostId: string, aiDeck?: unknown): Promise<void>;
   // Who Am I (من أنا؟) actions
-  revealWhoAmIHint(code: string, actorId: string): Promise<void>;
+  revealWhoAmIHint(code: string, actorId: string, forceManual?: boolean): Promise<void>;
   submitWhoAmIGuess(
     code: string,
     actorId: string,
     guessText: string,
-  ): Promise<'correct' | 'wrong' | 'ignored'>;
+  ): Promise<'correct' | 'close' | 'wrong' | 'ignored'>;
+  sendWhoAmIChatMessage(
+    code: string,
+    actorId: string,
+    text: string,
+  ): Promise<'sent' | 'blocked-spoiler' | 'ignored'>;
   askWhoAmIQuestion(
     code: string,
     actorId: string,
@@ -1961,7 +2042,7 @@ export interface RoomService {
   ): Promise<void>;
   endWhoAmITurn(code: string, actorId: string): Promise<void>;
   nextWhoAmITurn(code: string, hostId: string): Promise<void>;
-  restartWhoAmIGame(code: string, hostId: string): Promise<void>;
+  restartWhoAmIGame(code: string, hostId: string, aiDeck?: unknown): Promise<void>;
   // Mazad (مزاد) actions
   placeMazadBid(code: string, actorId: string, amount: number): Promise<void>;
   passMazadBid(code: string, actorId: string): Promise<void>;
@@ -1979,18 +2060,28 @@ export interface RoomService {
   ): Promise<void>;
   finalizeMazadReview(code: string, actorId: string): Promise<void>;
   nextMazadRound(code: string, hostId: string): Promise<void>;
-  restartMazadGame(code: string, hostId: string): Promise<void>;
+  restartMazadGame(code: string, hostId: string, aiDeck?: unknown): Promise<void>;
   // Trivia (معلومات عامة) actions
   submitTriviaAnswer(code: string, playerId: string, optionIndex: number): Promise<void>;
   revealTriviaRound(code: string, hostId: string): Promise<void>;
   nextTriviaRound(code: string, hostId: string): Promise<void>;
-  restartTriviaGame(code: string, hostId: string): Promise<void>;
+  restartTriviaGame(code: string, hostId: string, aiDeck?: unknown): Promise<void>;
   // Buzzer (الجرس) actions
   pressBuzzer(code: string, playerId: string): Promise<boolean>;
-  submitBuzzerAnswer(code: string, playerId: string, optionIndex: number): Promise<void>;
+  submitBuzzerAnswer(
+    code: string,
+    playerId: string,
+    payload: number | { optionIndex?: number | null; text?: string },
+  ): Promise<void>;
   resolveBuzzerTimeout(code: string, actorId: string): Promise<void>;
+  reviewBuzzerAttempt(
+    code: string,
+    hostId: string,
+    attemptId: string,
+    decision: 'accept' | 'reject',
+  ): Promise<void>;
   nextBuzzerRound(code: string, hostId: string): Promise<void>;
-  restartBuzzerGame(code: string, hostId: string): Promise<void>;
+  restartBuzzerGame(code: string, hostId: string, aiDeck?: unknown): Promise<void>;
   // Flags (أعلام) actions
   submitFlagsAnswer(
     code: string,
@@ -1998,8 +2089,14 @@ export interface RoomService {
     payload: { optionIndex?: number | null; text?: string },
   ): Promise<void>;
   revealFlagsRound(code: string, hostId: string): Promise<void>;
+  adjustFlagsPlayerScore(
+    code: string,
+    hostId: string,
+    targetPlayerId: string,
+    action: 'toggle-correct' | 'add-10' | 'sub-10',
+  ): Promise<void>;
   nextFlagsRound(code: string, hostId: string): Promise<void>;
-  restartFlagsGame(code: string, hostId: string): Promise<void>;
+  restartFlagsGame(code: string, hostId: string, aiDeck?: unknown): Promise<void>;
   // Proverbs (أكمل المثل) actions
   submitProverbsAnswer(
     code: string,
@@ -2007,8 +2104,14 @@ export interface RoomService {
     payload: { optionIndex?: number | null; text?: string },
   ): Promise<void>;
   revealProverbsRound(code: string, hostId: string): Promise<void>;
+  adjustProverbsPlayerScore(
+    code: string,
+    hostId: string,
+    targetPlayerId: string,
+    action: 'toggle-correct' | 'add-10' | 'sub-10',
+  ): Promise<void>;
   nextProverbsRound(code: string, hostId: string): Promise<void>;
-  restartProverbsGame(code: string, hostId: string): Promise<void>;
+  restartProverbsGame(code: string, hostId: string, aiDeck?: unknown): Promise<void>;
   // Room lifecycle & Bot actions
   returnToLobby(code: string, hostId: string): Promise<void>;
   kickPlayer(code: string, hostId: string, targetPlayerId: string): Promise<void>;

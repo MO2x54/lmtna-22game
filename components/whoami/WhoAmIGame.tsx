@@ -1,40 +1,32 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft,
-  ArrowRight,
-  Bot,
+  AlertTriangle,
   CheckCircle2,
   Clock,
-  Eye,
-  EyeOff,
+  Crown,
+  Flame,
   HelpCircle,
   Lightbulb,
-  Lock,
-  MessageCircleQuestion,
+  MessageCircle,
   Send,
   SkipForward,
   Sparkles,
+  Target,
   Trophy,
   XCircle,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
-import {
-  getWhoAmIConcreteCategoryLabel,
-  WHO_AM_I_QUICK_QUESTIONS,
-} from '../../data/whoAmICharacters';
+import { getWhoAmICategoryLabel } from '../../data/whoAmICharacters';
+import { useAutoAdvance } from '../../hooks/useAutoAdvance';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import {
+  calculateWhoAmIHintPoints,
+  WHO_AM_I_HINT_POINTS,
   WHO_AM_I_MAX_GUESSES,
   WHO_AM_I_MAX_HINTS,
 } from '../../lib/whoAmIEngine';
-import { sound } from '../../lib/sound';
-import type {
-  Player,
-  RoomState,
-  WhoAmIAnswerValue,
-  WhoAmIGameState,
-} from '../../types/game';
+import type { Player, RoomState, WhoAmIGameState } from '../../types/game';
 import { WinnerPodium } from '../WinnerPodium';
 
 interface WhoAmIGameProps {
@@ -43,24 +35,17 @@ interface WhoAmIGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
-  onRevealHint: () => Promise<void> | void;
-  onSubmitGuess: (guessText: string) => Promise<'correct' | 'wrong' | 'ignored'>;
-  onAskQuestion: (questionText: string) => Promise<void> | void;
-  onAnswerQuestion: (
-    questionId: string,
-    answer: WhoAmIAnswerValue,
-  ) => Promise<void> | void;
+  onRevealHint: (forceManual?: boolean) => Promise<void> | void;
+  onSubmitGuess: (
+    guessText: string,
+  ) => Promise<'correct' | 'close' | 'wrong' | 'ignored'>;
+  onSendChatMessage: (
+    text: string,
+  ) => Promise<'sent' | 'blocked-spoiler' | 'ignored'>;
   onEndTurn: () => Promise<void> | void;
   onNextTurn: () => Promise<void> | void;
   onRestartGame: () => Promise<void> | void;
-  onReturnToLobby: () => void;
-}
-
-function formatSec(sec: number): string {
-  const safe = Math.max(0, sec);
-  const mins = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  onReturnToLobby: () => Promise<void> | void;
 }
 
 export function WhoAmIGame({
@@ -71,879 +56,833 @@ export function WhoAmIGame({
   isHost,
   onRevealHint,
   onSubmitGuess,
-  onAskQuestion,
-  onAnswerQuestion,
+  onSendChatMessage,
   onEndTurn,
   onNextTurn,
   onRestartGame,
   onReturnToLobby,
 }: WhoAmIGameProps) {
   const [guessInput, setGuessInput] = useState('');
-  const [questionInput, setQuestionInput] = useState('');
-  const [guessFeedback, setGuessFeedback] = useState<string | null>(null);
-  const [isBusyAction, setIsBusyAction] = useState(false);
-  const [remainingSec, setRemainingSec] = useState(0);
+  const [chatInput, setChatInput] = useState('');
+  const [isBusy, setIsBusy] = useState(false);
+  const [isChatBusy, setIsChatBusy] = useState(false);
+  const [guessFeedback, setGuessFeedback] = useState<{
+    type: 'close' | 'wrong' | 'correct';
+    message: string;
+  } | null>(null);
+  const [chatWarning, setChatWarning] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const autoEndedTurnRef = useRef<number | null>(null);
+  const autoEndedRoundRef = useRef<number | null>(null);
+  const autoHintTriggeredCountRef = useRef<number>(0);
 
-  const playersMap = useMemo(() => {
+  const playerMap = useMemo(() => {
     const map: Record<string, Player> = {};
     for (const p of players) map[p.id] = p;
     return map;
   }, [players]);
 
-  const activePlayer = playersMap[game.activePlayerId];
-  const isMyTurn = currentPlayerId === game.activePlayerId;
-  const activePlayerGone =
-    game.phase === 'playing-turn' && !room.players?.[game.activePlayerId];
+  const roundNumber = game.turnIndex + 1;
+  const totalRounds = Math.max(1, game.turnOrder.length);
+  const isUntimed = game.turnEndsAt === null || room.timerEnabled === false;
 
+  // Reset per-round local state
   useEffect(() => {
     setGuessInput('');
-    setQuestionInput('');
+    setChatInput('');
     setGuessFeedback(null);
-    setIsBusyAction(false);
-    if (game.phase === 'playing-turn') {
-      autoEndedTurnRef.current = null;
-    } else if (game.phase === 'turn-summary') {
-      if (game.turnSummary?.solved) {
-        sound.correct();
-      } else {
-        sound.roundEnd();
-      }
-    }
-  }, [game.phase, game.turnIndex, game.turnSummary]);
+    setChatWarning(null);
+    autoEndedRoundRef.current = null;
+    autoHintTriggeredCountRef.current = 0;
+  }, [game.turnIndex, game.currentCharacter.id]);
 
-  useCountdownSound(remainingSec, game.phase === 'playing-turn');
-
+  // Live 250ms clock for smooth round countdown + progressive hint countdown
   useEffect(() => {
-    if (game.phase !== 'playing-turn' || !game.turnEndsAt) {
-      setRemainingSec(0);
-      return;
-    }
-    const tick = () => {
-      const diff = Math.max(
-        0,
-        Math.ceil((game.turnEndsAt! - Date.now()) / 1000),
-      );
-      setRemainingSec(diff);
-    };
-    tick();
-    const id = window.setInterval(tick, 250);
+    if (game.phase !== 'playing-turn') return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 250);
     return () => window.clearInterval(id);
-  }, [game.phase, game.turnEndsAt]);
+  }, [game.phase, game.turnIndex]);
 
-  // Host auto-ends turn if timer expires or active player disconnected
+  const remainingRoundSec = useMemo(() => {
+    if (game.phase !== 'playing-turn' || isUntimed || !game.turnEndsAt) return 0;
+    return Math.max(0, Math.ceil((game.turnEndsAt - nowMs) / 1000));
+  }, [game.phase, isUntimed, game.turnEndsAt, nowMs]);
+
+  const nextHintRemainingSec = useMemo(() => {
+    if (
+      game.phase !== 'playing-turn' ||
+      isUntimed ||
+      !game.nextHintAt ||
+      game.revealedHintsCount >= WHO_AM_I_MAX_HINTS
+    ) {
+      return null;
+    }
+    return Math.max(0, Math.ceil((game.nextHintAt - nowMs) / 1000));
+  }, [game.phase, isUntimed, game.nextHintAt, game.revealedHintsCount, nowMs]);
+
+  useCountdownSound(remainingRoundSec, game.phase === 'playing-turn' && !isUntimed);
+
+  // Progressive hint auto-reveal driven by Host when nextHintAt is reached
   useEffect(() => {
-    if (!isHost || game.phase !== 'playing-turn') return;
-    if (autoEndedTurnRef.current === game.turnIndex) return;
+    if (!isHost || game.phase !== 'playing-turn' || isUntimed) return;
+    if (!game.nextHintAt || game.revealedHintsCount >= WHO_AM_I_MAX_HINTS) return;
+    if (nowMs < game.nextHintAt) return;
+    if (autoHintTriggeredCountRef.current >= game.revealedHintsCount) return;
 
-    if (activePlayerGone) {
-      autoEndedTurnRef.current = game.turnIndex;
-      void onEndTurn();
-      return;
-    }
-
-    if (!game.turnEndsAt) return;
-    const msLeft = game.turnEndsAt - Date.now();
-    if (msLeft <= 0) {
-      autoEndedTurnRef.current = game.turnIndex;
-      void onEndTurn();
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      if (autoEndedTurnRef.current !== game.turnIndex) {
-        autoEndedTurnRef.current = game.turnIndex;
-        void onEndTurn();
-      }
-    }, msLeft + 250);
-
-    return () => window.clearTimeout(timer);
+    autoHintTriggeredCountRef.current = game.revealedHintsCount;
+    void onRevealHint(false);
   }, [
-    activePlayerGone,
-    game.phase,
-    game.turnEndsAt,
-    game.turnIndex,
     isHost,
+    game.phase,
+    isUntimed,
+    game.nextHintAt,
+    game.revealedHintsCount,
+    nowMs,
+    onRevealHint,
+  ]);
+
+  // Auto-finalize round on timeout (Host triggers)
+  useEffect(() => {
+    if (!isHost || game.phase !== 'playing-turn' || isUntimed || !game.turnEndsAt) {
+      return;
+    }
+    if (remainingRoundSec > 0) return;
+    if (autoEndedRoundRef.current === game.turnIndex) return;
+    autoEndedRoundRef.current = game.turnIndex;
+    void onEndTurn();
+  }, [
+    isHost,
+    game.phase,
+    isUntimed,
+    game.turnEndsAt,
+    remainingRoundSec,
+    game.turnIndex,
     onEndTurn,
   ]);
 
-  const leaderboard = useMemo(() => {
+  const myGuesses = useMemo(
+    () => game.guesses.filter((g) => g.playerId === currentPlayerId),
+    [game.guesses, currentPlayerId],
+  );
+  const myRemainingGuesses = Math.max(0, WHO_AM_I_MAX_GUESSES - myGuesses.length);
+  const revealedCount = Math.max(
+    1,
+    Math.min(WHO_AM_I_MAX_HINTS, game.revealedHintsCount),
+  );
+  const currentPointsValue = calculateWhoAmIHintPoints(revealedCount);
+
+  const standings = useMemo(() => {
     return [...players].sort((a, b) => {
-      const scoreDiff =
-        (game.matchScores[b.id] ?? 0) - (game.matchScores[a.id] ?? 0);
-      if (scoreDiff !== 0) return scoreDiff;
-      const solvedDiff =
-        (game.solvedCountByPlayer[b.id] ?? 0) -
-        (game.solvedCountByPlayer[a.id] ?? 0);
-      if (solvedDiff !== 0) return solvedDiff;
-      return a.joinedAt - b.joinedAt;
+      const diff = (game.matchScores[b.id] ?? 0) - (game.matchScores[a.id] ?? 0);
+      if (diff !== 0) return diff;
+      return (game.solvedCountByPlayer[b.id] ?? 0) - (game.solvedCountByPlayer[a.id] ?? 0);
     });
   }, [players, game.matchScores, game.solvedCountByPlayer]);
 
-  const remainingGuesses = Math.max(
-    0,
-    WHO_AM_I_MAX_GUESSES - game.guesses.length,
-  );
-  const remainingHints = Math.max(
-    0,
-    WHO_AM_I_MAX_HINTS - game.revealedHintsCount,
-  );
-  const categoryLabel = getWhoAmIConcreteCategoryLabel(
-    game.currentCharacter.category,
-  );
+  const chatMessages = game.chatMessages ?? [];
 
-  const handleRevealHint = async () => {
-    if (!isMyTurn || remainingHints <= 0 || isBusyAction) return;
-    setIsBusyAction(true);
-    try {
-      await onRevealHint();
-    } finally {
-      setIsBusyAction(false);
-    }
-  };
+  const {
+    autoAdvanceSec,
+    remainingSec: autoAdvanceRemainingSec,
+    cancelAutoAdvance,
+  } = useAutoAdvance({
+    active: game.phase === 'turn-summary' && Boolean(game.turnSummary),
+    isHost,
+    roundKey: game.turnIndex,
+    autoAdvanceSec: game.autoAdvanceSec,
+    onAdvance: onNextTurn,
+  });
 
-  const handleGuessSubmit = async (e: React.FormEvent) => {
+  const handleGuessSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!isMyTurn || remainingGuesses <= 0 || isBusyAction) return;
-    const trimmed = guessInput.trim();
-    if (!trimmed) {
-      setGuessFeedback('اكتب اسم الشخصية أولاً قبل الإرسال.');
-      return;
-    }
-
-    setIsBusyAction(true);
+    if (isBusy || myRemainingGuesses <= 0 || !guessInput.trim()) return;
+    setIsBusy(true);
     setGuessFeedback(null);
     try {
-      const outcome = await onSubmitGuess(trimmed);
-      setGuessInput('');
+      const outcome = await onSubmitGuess(guessInput.trim());
       if (outcome === 'correct') {
-        sound.correct();
+        setGuessInput('');
+        setGuessFeedback({
+          type: 'correct',
+          message: 'إجابة صحيحة! كسبت نقاط الجولة.',
+        });
+      } else if (outcome === 'close') {
+        setGuessInput('');
+        setGuessFeedback({
+          type: 'close',
+          message: 'قريب جداً! اقتربت كثيراً من الاسم الصحيح — جرّب تعديل الاسم بدقة.',
+        });
       } else if (outcome === 'wrong') {
-        sound.wrong();
-        const leftAfter = Math.max(0, remainingGuesses - 1);
-        setGuessFeedback(
-          leftAfter > 0
-            ? `تخمين غير صحيح — تبقّت لك ${leftAfter} محاولات!`
-            : 'انتهت محاولاتك في هذا الدور!',
-        );
+        setGuessInput('');
+        setGuessFeedback({
+          type: 'wrong',
+          message:
+            myRemainingGuesses - 1 > 0
+              ? 'إجابة غير صحيحة، ركّز في التلميحات وحاول مجدداً.'
+              : 'إجابة غير صحيحة! استنفدت محاولاتك الثلاث لهذه الجولة.',
+        });
       }
     } finally {
-      setIsBusyAction(false);
+      setIsBusy(false);
     }
   };
 
-  const handleAskQuestionText = async (text: string) => {
-    if (!isMyTurn || isBusyAction) return;
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    setIsBusyAction(true);
+  const handleChatSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (isChatBusy || !chatInput.trim()) return;
+    setIsChatBusy(true);
+    setChatWarning(null);
     try {
-      await onAskQuestion(trimmed);
-      if (text === questionInput) {
-        setQuestionInput('');
+      const outcome = await onSendChatMessage(chatInput.trim());
+      if (outcome === 'sent') {
+        setChatInput('');
+      } else if (outcome === 'blocked-spoiler') {
+        setChatWarning('ممنوع كتابة اسم الشخصية السرية أو تلميح يكشفها في الدردشة!');
       }
     } finally {
-      setIsBusyAction(false);
+      setIsChatBusy(false);
     }
   };
 
-  const activeAvatar = activePlayer
-    ? getAvatarById(activePlayer.avatarId)
-    : null;
+  const handleInputFocusScroll = (el: HTMLElement | null) => {
+    if (!el) return;
+    window.setTimeout(() => {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 180);
+  };
 
+  // ---------------- FINAL RESULTS ----------------
+  if (game.phase === 'final-results') {
+    const podiumEntries = [...players]
+      .sort((a, b) => {
+        const scoreDiff =
+          (game.matchScores[b.id] ?? 0) - (game.matchScores[a.id] ?? 0);
+        if (scoreDiff !== 0) return scoreDiff;
+        const solvedDiff =
+          (game.solvedCountByPlayer[b.id] ?? 0) -
+          (game.solvedCountByPlayer[a.id] ?? 0);
+        if (solvedDiff !== 0) return solvedDiff;
+        return a.joinedAt - b.joinedAt;
+      })
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        avatarId: p.avatarId,
+        isBot: p.isBot,
+        score: game.matchScores[p.id] ?? 0,
+        subtitle: `عرف ${game.solvedCountByPlayer[p.id] ?? 0} شخصية`,
+      }));
+
+    return (
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
+        <WinnerPodium
+          title="النتائج النهائية — من أنا؟"
+          subtitle={`تم لعب ${totalRounds} جولات من سباق التلميحات`}
+          entries={podiumEntries}
+          currentPlayerId={currentPlayerId}
+          isHost={isHost}
+          playAgainLabel="لعب مرة أخرى"
+          lobbyLabel="العودة للوبي"
+          waitingMessage="في انتظار صاحب الغرفة لبدء مباراة جديدة أو العودة للوبي..."
+          onPlayAgain={() => void onRestartGame()}
+          onReturnToLobby={() => void onReturnToLobby()}
+        />
+      </div>
+    );
+  }
+
+  // ---------------- TURN SUMMARY (ROUND RESULTS) ----------------
+  if (game.phase === 'turn-summary' && game.turnSummary) {
+    const summary = game.turnSummary;
+    const winner = summary.winnerId ? playerMap[summary.winnerId] : null;
+    const winnerAvatar = winner ? getAvatarById(winner.avatarId) : null;
+
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6"
+      >
+        <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 text-center space-y-5">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.05] border border-white/10 text-xs font-semibold text-slate-300">
+            <span>
+              نتيجة الجولة {summary.turnNumber} من {totalRounds}
+            </span>
+            <span>·</span>
+            <span className="text-amber-300">
+              {getWhoAmICategoryLabel(summary.category)}
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs uppercase tracking-wider text-slate-400">
+              الشخصية السرية كانت
+            </p>
+            <h2 className="font-display font-extrabold text-3xl sm:text-4xl text-white">
+              {summary.characterName}
+            </h2>
+          </div>
+
+          {summary.solved && winner ? (
+            <div className="max-w-md mx-auto rounded-2xl bg-emerald-500/12 border border-emerald-400/30 p-4 flex items-center justify-between gap-3 text-right">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`w-12 h-12 rounded-xl flex items-center justify-center text-2xl shrink-0 ${
+                    winnerAvatar?.bgClass ?? 'bg-slate-800'
+                  }`}
+                >
+                  {winnerAvatar?.emoji ?? '🏆'}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs text-emerald-300 font-semibold flex items-center gap-1">
+                    <Trophy className="w-3.5 h-3.5" />
+                    <span>الأسرع في المعرفة!</span>
+                  </p>
+                  <p className="font-display font-bold text-lg text-white truncate">
+                    {winner.name}
+                  </p>
+                  <p className="text-xs text-slate-300">
+                    من التلميح رقم {summary.hintsUsed} خلال {summary.elapsedSec} ثانية
+                  </p>
+                </div>
+              </div>
+              <div className="px-3.5 py-2 rounded-xl bg-amber-400/20 border border-amber-400/40 text-amber-300 font-display font-extrabold text-lg shrink-0">
+                +{summary.pointsEarned}
+              </div>
+            </div>
+          ) : (
+            <div className="max-w-md mx-auto rounded-2xl bg-rose-500/10 border border-rose-400/25 p-4 text-sm text-rose-200 flex items-center justify-center gap-2">
+              <XCircle className="w-5 h-5 text-rose-400 shrink-0" />
+              <span>
+                {summary.reason === 'out-of-guesses'
+                  ? 'نفدت محاولات جميع اللاعبين دون معرفة الشخصية!'
+                  : summary.reason === 'timeout'
+                    ? 'انتهى الوقت ولم يتمكن أحد من معرفة الشخصية!'
+                    : 'تم تخطي هذه الجولة وكشف الشخصية.'}
+              </span>
+            </div>
+          )}
+
+          {/* All 5 hints review */}
+          <div className="text-right space-y-2 pt-2">
+            <p className="text-xs font-semibold text-slate-400">تلميحات الشخصية:</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {game.currentCharacter.hints.map((hint, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-xl bg-[#0E1525] border border-white/[0.07] px-3.5 py-2.5 text-xs text-slate-200 flex items-start gap-2"
+                >
+                  <span className="w-5 h-5 rounded-md bg-amber-400/15 text-amber-300 font-bold flex items-center justify-center shrink-0">
+                    {idx + 1}
+                  </span>
+                  <span className="leading-relaxed">{hint}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Mini Standings */}
+        <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-3">
+          <h3 className="font-display font-bold text-sm text-slate-300 flex items-center gap-2">
+            <Crown className="w-4 h-4 text-amber-400" />
+            <span>الترتيب الحالي</span>
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {standings.map((p, idx) => {
+              const avatar = getAvatarById(p.avatarId);
+              const pts = game.matchScores[p.id] ?? 0;
+              return (
+                <div
+                  key={p.id}
+                  className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl border ${
+                    p.id === currentPlayerId
+                      ? 'bg-amber-400/10 border-amber-400/35'
+                      : 'bg-[#0E1525] border-white/[0.06]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-xs font-bold text-slate-400 w-5 text-center">
+                      #{idx + 1}
+                    </span>
+                    <span
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center text-base shrink-0 ${
+                        avatar?.bgClass ?? 'bg-slate-800'
+                      }`}
+                    >
+                      {avatar?.emoji ?? '😀'}
+                    </span>
+                    <span className="font-semibold text-sm text-white truncate">
+                      {p.name}
+                    </span>
+                  </div>
+                  <span className="font-display font-bold text-sm text-amber-300">
+                    {pts} نقطة
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+          {autoAdvanceSec > 0 ? (
+            <span className="text-xs font-semibold text-amber-300 tabular-nums inline-flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5" />
+              <span>
+                {roundNumber >= totalRounds
+                  ? `الانتقال للترتيب النهائي تلقائياً خلال ${autoAdvanceRemainingSec} ث...`
+                  : `الانتقال للجولة التالية تلقائياً خلال ${autoAdvanceRemainingSec} ث...`}
+              </span>
+            </span>
+          ) : (
+            <span />
+          )}
+
+          {isHost ? (
+            <button
+              type="button"
+              onClick={() => {
+                cancelAutoAdvance();
+                void onNextTurn();
+              }}
+              className="min-h-[50px] px-8 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-extrabold text-base inline-flex items-center gap-2 transition-colors cursor-pointer shadow-lg shadow-amber-500/15"
+            >
+              <span>
+                {roundNumber >= totalRounds
+                  ? 'عرض الترتيب النهائي'
+                  : autoAdvanceSec > 0
+                    ? 'الجولة التالية الآن'
+                    : 'الجولة التالية'}
+              </span>
+              <SkipForward className="w-4 h-4" />
+            </button>
+          ) : autoAdvanceSec <= 0 ? (
+            <div className="px-5 py-3 rounded-2xl bg-[#161F33] border border-white/10 text-sm text-slate-300">
+              بانتظار صاحب الغرفة للانتقال للجولة التالية...
+            </div>
+          ) : null}
+        </div>
+      </motion.div>
+    );
+  }
+
+  // ---------------- PLAYING-TURN (SIMULTANEOUS HINT RACE) ----------------
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -10 }}
-      className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6"
+      className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5"
     >
-      {/* Top Header */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-3xl bg-[#161F33] border border-white/[0.08] px-5 py-4">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
-            <HelpCircle className="w-5 h-5" />
+      {/* Top Bar: Round Info + Descending Points Ladder + Timer */}
+      <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="px-3 py-1.5 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-300 font-display font-bold text-xs sm:text-sm">
+            الجولة {roundNumber} / {totalRounds}
+          </span>
+          <span className="px-3 py-1.5 rounded-xl bg-[#0E1525] border border-white/[0.08] text-slate-200 text-xs sm:text-sm font-semibold">
+            {getWhoAmICategoryLabel(game.currentCharacter.category)}
+          </span>
+          <span className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>جائزة الإجابة الآن: {currentPointsValue} نقطة</span>
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3">
+          {/* Descending Points Tiers (500 -> 400 -> 300 -> 200 -> 100) */}
+          <div
+            className="flex items-center gap-1.5 bg-[#0E1525] border border-white/[0.06] rounded-xl px-2.5 py-1.5"
+            aria-label="سلم النقاط التنازلي حسب التلميح"
+          >
+            {WHO_AM_I_HINT_POINTS.map((pts, idx) => {
+              const tierNum = idx + 1;
+              const isCurrent = tierNum === revealedCount;
+              const isPassed = tierNum < revealedCount;
+              return (
+                <span
+                  key={pts}
+                  className={`px-2 py-0.5 rounded-lg text-[11px] font-bold transition-colors ${
+                    isCurrent
+                      ? 'bg-amber-400 text-slate-950'
+                      : isPassed
+                        ? 'text-slate-500 line-through'
+                        : 'text-slate-300'
+                  }`}
+                >
+                  {pts}
+                </span>
+              );
+            })}
           </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="font-display font-extrabold text-xl text-white">
-                من أنا؟
-              </h1>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#0E1525] border border-white/10 text-xs font-mono font-bold text-amber-300 tabular-nums">
-                دور {game.turnIndex + 1} / {game.turnOrder.length}
+
+          <div
+            className={`px-3.5 py-1.5 rounded-xl border font-display font-bold text-sm inline-flex items-center gap-1.5 ${
+              isUntimed
+                ? 'bg-[#0E1525] border-white/10 text-slate-300'
+                : remainingRoundSec <= 10
+                  ? 'bg-rose-500/20 border-rose-400/40 text-rose-300 animate-pulse'
+                  : 'bg-[#0E1525] border-white/10 text-white'
+            }`}
+          >
+            <Clock className="w-4 h-4 text-amber-400" />
+            <span>{isUntimed ? 'بدون مؤقت' : `${remainingRoundSec} ث`}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Mystery Card + Progressive Hints */}
+      <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400/25 to-orange-500/20 border border-amber-400/35 flex items-center justify-center shrink-0">
+              <HelpCircle className="w-6 h-6 text-amber-300" />
+            </div>
+            <div>
+              <h2 className="font-display font-extrabold text-lg sm:text-xl text-white">
+                من هذه الشخصية السرية؟
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-400">
+                يظهر تلميح جديد تلقائياً كل بضع ثوانٍ — أول من يكتب الاسم الصحيح يفوز!
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {revealedCount < WHO_AM_I_MAX_HINTS && nextHintRemainingSec !== null && (
+              <span className="px-3 py-1.5 rounded-xl bg-[#0E1525] border border-amber-400/25 text-xs font-semibold text-amber-200 inline-flex items-center gap-1.5">
+                <Lightbulb className="w-3.5 h-3.5 text-amber-400" />
+                <span>التلميح القادم خلال {nextHintRemainingSec} ث</span>
               </span>
-            </div>
-            <p className="text-xs text-slate-400">
-              التصنيف: {categoryLabel}
-              {game.category === 'all' ? ' (متنوع / عشوائي)' : ''} · حتى ٥ تلميحات و٣ تخمينات فقط
-            </p>
+            )}
+            {isHost && revealedCount < WHO_AM_I_MAX_HINTS && (
+              <button
+                type="button"
+                onClick={() => void onRevealHint(true)}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Lightbulb className="w-3.5 h-3.5" />
+                <span>كشف التلميح التالي ({revealedCount + 1}/٥)</span>
+              </button>
+            )}
+            {isHost && (
+              <button
+                type="button"
+                onClick={() => void onEndTurn()}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-slate-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <SkipForward className="w-3.5 h-3.5" />
+                <span>إنهاء وكشف الإجابة</span>
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          {game.phase === 'playing-turn' && (
-            <div
-              className={`min-h-[40px] px-3.5 rounded-xl border flex items-center gap-1.5 font-mono font-bold text-sm tabular-nums ${
-                remainingSec <= 10
-                  ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
-                  : 'bg-[#0E1525] border-white/10 text-amber-300'
-              }`}
-            >
-              <Clock className="w-4 h-4" />
-              <span dir="ltr">{formatSec(remainingSec)}</span>
-            </div>
-          )}
-
-          {isHost && (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="min-h-[40px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>رجوع للغرفة</span>
-            </button>
-          )}
-        </div>
-      </header>
-
-      <AnimatePresence mode="wait">
-        {/* ================= PHASE 1: PLAYING TURN ================= */}
-        {game.phase === 'playing-turn' && (
-          <motion.section
-            key={`turn-${game.turnIndex}`}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            className="grid grid-cols-1 lg:grid-cols-12 gap-5"
-          >
-            {/* Left / Main Stage */}
-            <div className="lg:col-span-7 space-y-5">
-              {/* Identity Card (Secret hidden for active player, visible for spectators) */}
-              <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`w-11 h-11 rounded-2xl ${activeAvatar?.bgClass ?? 'bg-slate-700'} flex items-center justify-center text-xl shrink-0`}
-                      aria-hidden="true"
-                    >
-                      {activeAvatar?.emoji ?? '🕵️'}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-display font-bold text-base text-white">
-                          {isMyTurn
-                            ? 'دورك الآن!'
-                            : `دور ${activePlayer?.name ?? 'لاعب'}`}
-                        </span>
-                        {activePlayer?.isBot && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-[11px] font-semibold text-indigo-200">
-                            <Bot className="w-3 h-3" />
-                            <span>بوت</span>
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-400">
-                        {isMyTurn
-                          ? 'اكتشف شخصيتك السرية قبل نفاد المحاولات أو الوقت'
-                          : 'ساعده بإجابات (نعم / لا) دون حرق الاسم مباشرة!'}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Attempts & Hints Pills */}
-                  <div className="flex items-center gap-2">
-                    <span className="px-3 py-1 rounded-xl bg-[#0E1525] border border-white/[0.08] text-xs font-bold text-slate-200 tabular-nums">
-                      التخمينات المتبقية:{' '}
-                      <span className="text-amber-300">
-                        {remainingGuesses}/{WHO_AM_I_MAX_GUESSES}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-
-                {/* Secret Identity Box */}
-                {isMyTurn ? (
-                  <div className="rounded-2xl bg-gradient-to-br from-[#0E1525] to-[#131C31] border border-amber-400/25 p-5 flex items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
-                        <EyeOff className="w-3.5 h-3.5" />
-                        <span>بطاقتك السرية مخفية عنك</span>
-                      </div>
-                      <p className="font-display font-extrabold text-3xl text-white tracking-wider">
-                        ؟ ؟ ؟
-                      </p>
-                      <p className="text-xs text-slate-400">
-                        التصنيف:{' '}
-                        <span className="text-slate-200 font-semibold">
-                          {categoryLabel}
-                        </span>
-                      </p>
-                    </div>
-                    <div className="w-16 h-16 rounded-2xl bg-amber-400/10 border border-amber-400/25 flex items-center justify-center text-amber-300 shrink-0">
-                      <HelpCircle className="w-8 h-8" />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-2xl bg-gradient-to-br from-amber-400/12 via-[#0E1525] to-[#0E1525] border border-amber-400/35 p-5 flex items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>الشخصية السرية (للمشاهدين فقط)</span>
-                      </div>
-                      <p className="font-display font-extrabold text-2xl sm:text-3xl text-white">
-                        {game.currentCharacter.name}
-                      </p>
-                      <p className="text-xs text-slate-400">
-                        التصنيف: {categoryLabel}
-                      </p>
-                    </div>
-                    <div className="w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
-                      <Sparkles className="w-7 h-7" />
-                    </div>
-                  </div>
-                )}
-
-                {/* 5 Progressive Hints */}
-                <div className="space-y-3 pt-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-display font-bold text-sm text-white flex items-center gap-2">
-                      <Lightbulb className="w-4 h-4 text-amber-400" />
-                      <span>
-                        التلميحات المتدرجة ({game.revealedHintsCount} /{' '}
-                        {WHO_AM_I_MAX_HINTS})
-                      </span>
-                    </h2>
-
-                    {isMyTurn && remainingHints > 0 && (
-                      <button
-                        type="button"
-                        disabled={isBusyAction}
-                        onClick={handleRevealHint}
-                        className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-[#0D1321] font-display font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <Lightbulb className="w-3.5 h-3.5" />
-                        <span>اكشف تلميحاً (-١٥ نقطة)</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="space-y-2">
-                    {game.currentCharacter.hints.map((hintText, idx) => {
-                      const isRevealed = idx < game.revealedHintsCount;
-                      return (
-                        <div
-                          key={idx}
-                          className={`rounded-2xl border px-4 py-3 flex items-start gap-3 transition-colors ${
-                            isRevealed
-                              ? 'bg-[#0E1525] border-amber-400/25 text-slate-100'
-                              : 'bg-[#0E1525]/55 border-white/[0.06] text-slate-500'
-                          }`}
-                        >
-                          <span
-                            className={`w-6 h-6 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 tabular-nums ${
-                              isRevealed
-                                ? 'bg-amber-400/15 text-amber-300'
-                                : 'bg-white/[0.05] text-slate-500'
-                            }`}
-                          >
-                            {idx + 1}
-                          </span>
-                          {isRevealed ? (
-                            <p className="text-sm leading-relaxed">{hintText}</p>
-                          ) : (
-                            <p className="text-xs flex items-center gap-1.5 py-1">
-                              <Lock className="w-3.5 h-3.5" />
-                              <span>
-                                {!isMyTurn
-                                  ? `تلميح ${idx + 1} (لم يطلبه اللاعب بعد)`
-                                  : `تلميح ${idx + 1} مخفي — اضغط «اكشف تلميحاً» عند الحاجة`}
-                              </span>
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Guessing Form (Active Player) + Guess History */}
-                <div className="pt-4 border-t border-white/[0.07] space-y-3">
-                  {isMyTurn ? (
-                    <form onSubmit={handleGuessSubmit} className="space-y-3">
-                      <label
-                        htmlFor="who-am-i-guess-input"
-                        className="block text-sm font-semibold text-slate-200"
-                      >
-                        تخمين الشخصية ({remainingGuesses} محاولات متبقية)
-                      </label>
-                      <div className="flex flex-col sm:flex-row gap-2.5">
-                        <input
-                          id="who-am-i-guess-input"
-                          type="text"
-                          value={guessInput}
-                          onChange={(e) => {
-                            setGuessInput(e.target.value);
-                            setGuessFeedback(null);
-                          }}
-                          disabled={remainingGuesses <= 0 || isBusyAction}
-                          placeholder="اكتب اسم الشخصية أو الشيء هنا..."
-                          maxLength={60}
-                          className="flex-1 min-h-[48px] px-4 rounded-2xl bg-[#0E1525] border border-white/[0.12] focus:border-amber-400 focus:outline-none text-white placeholder:text-slate-500 text-sm"
-                        />
-                        <button
-                          type="submit"
-                          disabled={
-                            remainingGuesses <= 0 ||
-                            isBusyAction ||
-                            !guessInput.trim()
-                          }
-                          className="min-h-[48px] px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                        >
-                          <Send className="w-4 h-4" />
-                          <span>خمّن الآن</span>
-                        </button>
-                      </div>
-
-                      {guessFeedback && (
-                        <p className="text-xs font-semibold text-rose-300">
-                          {guessFeedback}
-                        </p>
-                      )}
-                    </form>
-                  ) : (
-                    <div className="flex items-center justify-between text-xs text-slate-400">
-                      <span>
-                        محاولات {activePlayer?.name ?? 'اللاعب'} ({game.guesses.length}{' '}
-                        / {WHO_AM_I_MAX_GUESSES})
-                      </span>
-                    </div>
-                  )}
-
-                  {game.guesses.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {game.guesses.map((g) => (
-                        <span
-                          key={g.id}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border ${
-                            g.isCorrect
-                              ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
-                              : 'bg-rose-500/12 border-rose-400/30 text-rose-200'
-                          }`}
-                        >
-                          {g.isCorrect ? (
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                          ) : (
-                            <XCircle className="w-3.5 h-3.5" />
-                          )}
-                          <span>
-                            محاولة {g.attemptNumber}: {g.text}
-                          </span>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  {isMyTurn && (
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        disabled={isBusyAction}
-                        onClick={() => void onEndTurn()}
-                        className="text-xs text-slate-400 hover:text-amber-300 inline-flex items-center gap-1 transition-colors cursor-pointer"
-                      >
-                        <SkipForward className="w-3.5 h-3.5" />
-                        <span>استسلام وتخطي الدور</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Right Column: Quick Yes/No Q&A + Live Standings */}
-            <div className="lg:col-span-5 space-y-5">
-              {/* Q&A Box */}
-              <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-display font-bold text-base text-white flex items-center gap-2">
-                    <MessageCircleQuestion className="w-4 h-4 text-amber-400" />
-                    <span>أسئلة سريعة (نعم / لا)</span>
-                  </h2>
-                  <span className="text-[11px] text-slate-400 tabular-nums">
-                    {game.questions.length} أسئلة
-                  </span>
-                </div>
-
-                {isMyTurn && (
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap gap-1.5">
-                      {WHO_AM_I_QUICK_QUESTIONS.map((qText) => (
-                        <button
-                          key={qText}
-                          type="button"
-                          disabled={isBusyAction || game.questions.length >= 12}
-                          onClick={() => void handleAskQuestionText(qText)}
-                          className="px-2.5 py-1.5 rounded-xl bg-[#0E1525] hover:bg-amber-400/15 border border-white/[0.08] hover:border-amber-400/40 text-xs text-slate-200 transition-colors cursor-pointer disabled:opacity-40"
-                        >
-                          {qText}
-                        </button>
-                      ))}
-                    </div>
-
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void handleAskQuestionText(questionInput);
-                      }}
-                      className="flex gap-2"
-                    >
-                      <input
-                        type="text"
-                        value={questionInput}
-                        onChange={(e) => setQuestionInput(e.target.value)}
-                        placeholder="أو اكتب سؤالاً لصاحبك: هل أنا...؟"
-                        maxLength={90}
-                        disabled={isBusyAction || game.questions.length >= 12}
-                        className="flex-1 min-h-[40px] px-3 rounded-xl bg-[#0E1525] border border-white/[0.1] focus:border-amber-400 focus:outline-none text-xs text-white placeholder:text-slate-500"
-                      />
-                      <button
-                        type="submit"
-                        disabled={
-                          isBusyAction ||
-                          !questionInput.trim() ||
-                          game.questions.length >= 12
-                        }
-                        className="min-h-[40px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-bold text-xs transition-colors cursor-pointer"
-                      >
-                        اسأل
-                      </button>
-                    </form>
-                  </div>
-                )}
-
-                {game.questions.length === 0 ? (
-                  <div className="rounded-2xl bg-[#0E1525]/70 border border-white/[0.06] px-4 py-5 text-center text-xs text-slate-400">
-                    {isMyTurn
-                      ? 'اسأل أصدقاءك أو البوتات أي سؤال أعلاه لتضييق الاحتمالات!'
-                      : `بانتظار أسئلة ${activePlayer?.name ?? 'اللاعب'} للإجابة عليها بـ نعم أو لا.`}
-                  </div>
-                ) : (
-                  <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
-                    {game.questions.map((q) => {
-                      const entries = Object.entries(q.replies ?? {});
-                      const myReply = q.replies?.[currentPlayerId];
-                      return (
-                        <div
-                          key={q.id}
-                          className="rounded-2xl bg-[#0E1525] border border-white/[0.07] p-3 space-y-2"
-                        >
-                          <p className="text-xs font-semibold text-white">
-                            {q.text}
-                          </p>
-
-                          {!isMyTurn && (
-                            <div className="flex items-center gap-1.5">
-                              {(
-                                [
-                                  {
-                                    val: 'yes',
-                                    label: 'نعم',
-                                    activeClass:
-                                      'bg-emerald-500/25 border-emerald-400 text-emerald-200',
-                                  },
-                                  {
-                                    val: 'no',
-                                    label: 'لا',
-                                    activeClass:
-                                      'bg-rose-500/25 border-rose-400 text-rose-200',
-                                  },
-                                  {
-                                    val: 'maybe',
-                                    label: 'إلى حد ما',
-                                    activeClass:
-                                      'bg-amber-400/25 border-amber-400 text-amber-200',
-                                  },
-                                ] as const
-                              ).map((btn) => {
-                                const selected = myReply === btn.val;
-                                return (
-                                  <button
-                                    key={btn.val}
-                                    type="button"
-                                    onClick={() =>
-                                      void onAnswerQuestion(q.id, btn.val)
-                                    }
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
-                                      selected
-                                        ? btn.activeClass
-                                        : 'bg-white/[0.04] border-white/[0.08] text-slate-300 hover:border-white/20'
-                                    }`}
-                                  >
-                                    {btn.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                          {entries.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 pt-1">
-                              {entries.map(([pid, ans]) => {
-                                const pName = playersMap[pid]?.name ?? 'لاعب';
-                                const ansLabel =
-                                  ans === 'yes'
-                                    ? 'نعم'
-                                    : ans === 'no'
-                                      ? 'لا'
-                                      : 'إلى حد ما';
-                                const ansStyle =
-                                  ans === 'yes'
-                                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/25'
-                                    : ans === 'no'
-                                      ? 'bg-rose-500/15 text-rose-300 border-rose-400/25'
-                                      : 'bg-amber-400/15 text-amber-200 border-amber-400/25';
-                                return (
-                                  <span
-                                    key={pid}
-                                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-medium ${ansStyle}`}
-                                  >
-                                    {pName}: {ansLabel}
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Live Standings Card */}
-              <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-display font-bold text-base text-white flex items-center gap-2">
-                    <Trophy className="w-4 h-4 text-amber-400" />
-                    <span>الترتيب المباشر</span>
-                  </h2>
-                  <span className="text-xs text-slate-400 tabular-nums">
-                    {players.length} لاعبين
-                  </span>
-                </div>
-
-                <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
-                  {leaderboard.map((p, idx) => {
-                    const av = getAvatarById(p.avatarId);
-                    const isTurn = p.id === game.activePlayerId;
-                    return (
-                      <div
-                        key={p.id}
-                        className={`flex items-center justify-between gap-2 px-3 py-2 rounded-2xl border ${
-                          isTurn
-                            ? 'bg-amber-400/12 border-amber-400/35'
-                            : 'bg-[#0E1525] border-white/[0.06]'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="font-mono text-xs font-bold text-slate-400 w-4 tabular-nums">
-                            {idx + 1}
-                          </span>
-                          <div
-                            className={`w-8 h-8 rounded-lg ${av.bgClass} flex items-center justify-center text-sm shrink-0`}
-                            aria-hidden="true"
-                          >
-                            {av.emoji}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1">
-                              <span className="text-xs font-bold text-white truncate">
-                                {p.name}
-                              </span>
-                              {p.isBot && (
-                                <Bot className="w-3 h-3 text-indigo-300 shrink-0" />
-                              )}
-                            </div>
-                            {isTurn && (
-                              <span className="text-[10px] font-semibold text-amber-300">
-                                دوره الآن
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <span className="font-mono text-xs font-bold text-amber-300 tabular-nums shrink-0">
-                          {game.matchScores[p.id] ?? 0} ن
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </motion.section>
-        )}
-
-        {/* ================= PHASE 2: TURN SUMMARY ================= */}
-        {game.phase === 'turn-summary' && game.turnSummary && (
-          <motion.section
-            key={`summary-${game.turnIndex}`}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            className="space-y-6"
-          >
-            <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 space-y-6">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-                <div className="space-y-2">
+        {/* 5 Hint Slots */}
+        <div className="space-y-2.5">
+          {game.currentCharacter.hints.map((hintText, idx) => {
+            const hintNum = idx + 1;
+            const isRevealed = hintNum <= revealedCount;
+            const tierPts = WHO_AM_I_HINT_POINTS[idx];
+            return (
+              <motion.div
+                key={hintNum}
+                initial={false}
+                animate={{ opacity: isRevealed ? 1 : 0.45 }}
+                className={`rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
+                  isRevealed
+                    ? hintNum === revealedCount
+                      ? 'bg-[#0E1525] border-amber-400/45 shadow-sm shadow-amber-500/10'
+                      : 'bg-[#0E1525] border-white/[0.08]'
+                    : 'bg-[#0E1525]/50 border-white/[0.04]'
+                }`}
+              >
+                <div className="flex items-start gap-3 min-w-0">
                   <span
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
-                      game.turnSummary.solved
-                        ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
-                        : 'bg-rose-500/15 border-rose-400/35 text-rose-200'
+                    className={`w-7 h-7 rounded-xl text-xs font-extrabold flex items-center justify-center shrink-0 ${
+                      isRevealed
+                        ? 'bg-amber-400/20 text-amber-300 border border-amber-400/35'
+                        : 'bg-white/[0.04] text-slate-500'
                     }`}
                   >
-                    {game.turnSummary.solved ? (
-                      <>
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>
-                          أحسنت يا{' '}
-                          {playersMap[game.turnSummary.playerId]?.name ?? 'بطل'}
-                          ! تم كشف الشخصية
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <XCircle className="w-3.5 h-3.5" />
-                        <span>
-                          {game.turnSummary.reason === 'timeout'
-                            ? 'انتهى الوقت!'
-                            : game.turnSummary.reason === 'out-of-guesses'
-                              ? 'نفدت المحاولات الثلاث!'
-                              : 'تم تخطي الدور'}
-                        </span>
-                      </>
-                    )}
+                    {hintNum}
                   </span>
-
-                  <h2 className="font-display font-extrabold text-3xl sm:text-4xl text-white">
-                    الشخصية كانت: {game.turnSummary.characterName}
-                  </h2>
-
-                  <p className="text-sm text-slate-300">
-                    التصنيف:{' '}
-                    {getWhoAmIConcreteCategoryLabel(game.turnSummary.category)} ·
-                    التلميحات المستخدمة: {game.turnSummary.hintsUsed}/
-                    {WHO_AM_I_MAX_HINTS} · المحاولات:{' '}
-                    {game.turnSummary.guessesUsed}/{WHO_AM_I_MAX_GUESSES} · الزمن:{' '}
-                    {game.turnSummary.elapsedSec} ثانية
+                  <p
+                    className={`text-sm sm:text-base leading-relaxed ${
+                      isRevealed ? 'text-white font-medium' : 'text-slate-500 italic'
+                    }`}
+                  >
+                    {isRevealed ? hintText : `تلميح #${hintNum} سيظهر لاحقاً...`}
                   </p>
                 </div>
+                <span
+                  className={`text-[11px] font-bold px-2 py-1 rounded-lg shrink-0 ${
+                    isRevealed
+                      ? 'bg-white/[0.05] text-amber-300'
+                      : 'bg-white/[0.03] text-slate-500'
+                  }`}
+                >
+                  {tierPts} ن
+                </span>
+              </motion.div>
+            );
+          })}
+        </div>
 
-                <div className="rounded-2xl bg-[#0E1525] border border-amber-400/30 px-6 py-4 text-center shrink-0">
-                  <p className="text-xs text-slate-400">نقاط الدور</p>
-                  <p className="font-mono font-extrabold text-3xl text-amber-300 tabular-nums">
-                    +{game.turnSummary.pointsEarned}
-                  </p>
-                </div>
+        {/* Guess Input Form */}
+        <div className="pt-2 border-t border-white/[0.06] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="whoami-guess-input"
+              className="text-sm font-bold text-white flex items-center gap-2"
+            >
+              <Target className="w-4 h-4 text-amber-400" />
+              <span>اكتب تخمينك هنا</span>
+            </label>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-slate-400">المحاولات المتبقية:</span>
+              <div className="flex items-center gap-1">
+                {[0, 1, 2].map((slotIdx) => {
+                  const usedGuess = myGuesses[slotIdx];
+                  return (
+                    <span
+                      key={slotIdx}
+                      className={`w-3 h-3 rounded-full border ${
+                        usedGuess
+                          ? usedGuess.isClose
+                            ? 'bg-amber-400 border-amber-300'
+                            : 'bg-rose-500 border-rose-400'
+                          : 'bg-emerald-400/30 border-emerald-400'
+                      }`}
+                    />
+                  );
+                })}
               </div>
+              <span className="text-xs font-bold text-amber-300 mr-1">
+                ({myRemainingGuesses} / {WHO_AM_I_MAX_GUESSES})
+              </span>
+            </div>
+          </div>
 
-              {/* Leaderboard between turns */}
-              <div className="pt-5 border-t border-white/[0.07] space-y-3">
-                <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
-                  <Trophy className="w-4 h-4 text-amber-400" />
-                  <span>جدول الترتيب</span>
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {leaderboard.map((p, idx) => {
-                    const av = getAvatarById(p.avatarId);
-                    return (
-                      <div
-                        key={p.id}
-                        className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#0E1525] border border-white/[0.06]"
+          <form onSubmit={handleGuessSubmit} className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              id="whoami-guess-input"
+              name={`whoami_guess_${game.turnIndex}`}
+              type="text"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              aria-autocomplete="none"
+              disabled={isBusy || myRemainingGuesses <= 0}
+              value={guessInput}
+              onChange={(e) => setGuessInput(e.target.value)}
+              onFocus={(e) => handleInputFocusScroll(e.currentTarget)}
+              placeholder={
+                myRemainingGuesses > 0
+                  ? 'اكتب اسم الشخصية السرية...'
+                  : 'استنفدت تخميناتك الثلاثة لهذه الجولة'
+              }
+              className="flex-1 min-h-[48px] px-4 py-3 rounded-2xl bg-[#0E1525] border border-white/15 focus:border-amber-400 focus:outline-none text-white placeholder:text-slate-500 text-base disabled:opacity-50"
+            />
+            <button
+              type="submit"
+              disabled={isBusy || myRemainingGuesses <= 0 || !guessInput.trim()}
+              className="min-h-[48px] px-6 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0"
+            >
+              <Send className="w-4 h-4" />
+              <span>تخمين</span>
+            </button>
+          </form>
+
+          <AnimatePresence mode="wait">
+            {guessFeedback && (
+              <motion.div
+                key={guessFeedback.type + guessFeedback.message}
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                className={`rounded-2xl px-4 py-3 text-xs sm:text-sm font-bold flex items-center gap-2 border ${
+                  guessFeedback.type === 'close'
+                    ? 'bg-amber-400/15 border-amber-400/50 text-amber-200'
+                    : guessFeedback.type === 'correct'
+                      ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
+                      : 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                }`}
+              >
+                {guessFeedback.type === 'close' ? (
+                  <Flame className="w-4 h-4 text-amber-400 shrink-0" />
+                ) : guessFeedback.type === 'correct' ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                ) : (
+                  <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                )}
+                <span>{guessFeedback.message}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+
+      {/* Bottom Split: Live Guesses Log + Anti-Spoiler Chat */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Live Guesses Feed */}
+        <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
+              <Target className="w-4 h-4 text-amber-400" />
+              <span>محاولات اللاعبين</span>
+            </h3>
+            <span className="text-xs text-slate-400">
+              {game.guesses.length} محاولة
+            </span>
+          </div>
+
+          <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+            {game.guesses.length === 0 ? (
+              <p className="text-xs text-slate-400 py-6 text-center">
+                لم يُرسل أحد تخميناً بعد... كن أول من يخمن!
+              </p>
+            ) : (
+              [...game.guesses].reverse().map((g) => {
+                const p = playerMap[g.playerId];
+                const avatar = p ? getAvatarById(p.avatarId) : null;
+                const isMine = g.playerId === currentPlayerId;
+                return (
+                  <div
+                    key={g.id}
+                    className={`rounded-2xl px-3.5 py-2.5 border flex items-center justify-between gap-2 ${
+                      g.isClose
+                        ? 'bg-amber-400/10 border-amber-400/35'
+                        : 'bg-[#0E1525] border-white/[0.06]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 ${
+                          avatar?.bgClass ?? 'bg-slate-800'
+                        }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="font-mono text-xs font-bold text-amber-300 w-5 tabular-nums">
-                            #{idx + 1}
+                        {avatar?.emoji ?? '😀'}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">
+                          {p?.name ?? 'لاعب'}
+                          <span className="text-slate-400 font-normal mr-1.5">
+                            (محاولة {g.attemptNumber}/{WHO_AM_I_MAX_GUESSES})
                           </span>
-                          <div
-                            className={`w-9 h-9 rounded-xl ${av.bgClass} flex items-center justify-center text-base shrink-0`}
-                            aria-hidden="true"
-                          >
-                            {av.emoji}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-white truncate">
-                              {p.name}
-                            </p>
-                            <p className="text-[11px] text-slate-400 tabular-nums">
-                              عرف {game.solvedCountByPlayer[p.id] ?? 0} شخصيات
-                            </p>
-                          </div>
-                        </div>
-                        <span className="font-mono font-extrabold text-sm text-amber-300 tabular-nums">
-                          {game.matchScores[p.id] ?? 0}
+                        </p>
+                        {isMine && (
+                          <p className="text-xs text-slate-300 truncate">
+                            تخمينك: {g.text}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <span
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
+                        g.isClose
+                          ? 'bg-amber-400/20 text-amber-300 border border-amber-400/35'
+                          : 'bg-rose-500/15 text-rose-300'
+                      }`}
+                    >
+                      {g.isClose ? 'قريب جداً!' : 'خطأ'}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Anti-Spoiler Round Chat */}
+        <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 flex flex-col justify-between gap-3">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
+                <MessageCircle className="w-4 h-4 text-amber-400" />
+                <span>دردشة الجولة</span>
+              </h3>
+              <span className="text-[11px] text-slate-400">
+                يُمنع كتابة الإجابة
+              </span>
+            </div>
+
+            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+              {chatMessages.length === 0 ? (
+                <p className="text-xs text-slate-400 py-6 text-center">
+                  تفاعل مع أصدقائك هنا — الدردشة محمية تلقائياً ضد كشف الإجابة.
+                </p>
+              ) : (
+                chatMessages.map((m) => {
+                  const p = playerMap[m.playerId];
+                  const avatar = p ? getAvatarById(p.avatarId) : null;
+                  return (
+                    <div
+                      key={m.id}
+                      className="rounded-2xl bg-[#0E1525] border border-white/[0.06] px-3 py-2 flex items-start gap-2.5"
+                    >
+                      <span
+                        className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs shrink-0 mt-0.5 ${
+                          avatar?.bgClass ?? 'bg-slate-800'
+                        }`}
+                      >
+                        {avatar?.emoji ?? '😀'}
+                      </span>
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-bold text-amber-300 ml-1.5">
+                          {p?.name ?? 'لاعب'}:
+                        </span>
+                        <span className="text-xs text-slate-200 break-words">
+                          {m.text}
                         </span>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="pt-4 border-t border-white/[0.07] flex justify-end">
-                {isHost ? (
-                  <button
-                    type="button"
-                    onClick={() => void onNextTurn()}
-                    className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <span>
-                      {game.turnIndex + 1 >= game.turnOrder.length
-                        ? 'عرض النتائج النهائية'
-                        : 'الدور التالي'}
-                    </span>
-                    <ArrowLeft className="w-4 h-4" />
-                  </button>
-                ) : (
-                  <p className="text-xs text-slate-400">
-                    بانتظار صاحب الغرفة للانتقال للدور التالي...
-                  </p>
-                )}
-              </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
-          </motion.section>
-        )}
+          </div>
 
-        {/* ================= PHASE 3: FINAL RESULTS ================= */}
-        {game.phase === 'final-results' && (
-          <WinnerPodium
-            key="final-results"
-            title={
-              leaderboard[0]
-                ? `بطل «من أنا؟»: ${leaderboard[0].name}`
-                : 'نهاية جولة «من أنا؟»'
-            }
-            subtitle={`نهاية التحدي · ${game.turnOrder.length} أدوار`}
-            entries={leaderboard.map((p) => ({
-              id: p.id,
-              name: p.name,
-              avatarId: p.avatarId,
-              isBot: p.isBot,
-              score: game.matchScores[p.id] ?? 0,
-              subtitle: `اكتشف ${game.solvedCountByPlayer[p.id] ?? 0} شخصية`,
-            }))}
-            currentPlayerId={currentPlayerId}
-            isHost={isHost}
-            playAgainLabel="لعب جولة جديدة"
-            lobbyLabel="رجوع للغرفة"
-            waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للغرفة..."
-            onPlayAgain={() => void onRestartGame()}
-            onReturnToLobby={onReturnToLobby}
-          />
-        )}
-      </AnimatePresence>
+          <div className="space-y-2">
+            {chatWarning && (
+              <div className="rounded-xl bg-rose-500/15 border border-rose-400/40 px-3 py-2 text-xs text-rose-200 font-semibold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{chatWarning}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleChatSubmit} className="flex gap-2">
+              <input
+                name={`whoami_chat_${game.turnIndex}`}
+                type="text"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                disabled={isChatBusy}
+                value={chatInput}
+                onChange={(e) => {
+                  setChatInput(e.target.value);
+                  if (chatWarning) setChatWarning(null);
+                }}
+                onFocus={(e) => handleInputFocusScroll(e.currentTarget)}
+                placeholder="اكتب رسالة (ممنوع كتابة الإجابة)..."
+                className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0E1525] border border-white/10 focus:border-amber-400 focus:outline-none text-white placeholder:text-slate-500 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={isChatBusy || !chatInput.trim()}
+                className="min-h-[42px] px-4 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-40 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>إرسال</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
     </motion.div>
   );
 }

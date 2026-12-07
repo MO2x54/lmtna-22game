@@ -3,12 +3,15 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  SkipForward,
   Sparkles,
+  UserX,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getMeenConcreteCategoryLabel } from '../../data/meenQuestions';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
+import { MEEN_SKIP_VOTE_VALUE } from '../../lib/meenEngine';
 import type { ConnectionMode, MeenGameState, Player } from '../../types/game';
 
 interface MeenVotingProps {
@@ -19,6 +22,7 @@ interface MeenVotingProps {
   mode: ConnectionMode;
   onCastVote: (targetPlayerId: string) => void;
   onRevealRound: () => void;
+  onSkipRound: () => Promise<void> | void;
   onSimulateDemoVotes?: () => void;
 }
 
@@ -30,6 +34,7 @@ export function MeenVoting({
   mode: _mode,
   onCastVote,
   onRevealRound,
+  onSkipRound,
   onSimulateDemoVotes: _onSimulateDemoVotes,
 }: MeenVotingProps) {
   const [remainingSeconds, setRemainingSeconds] = useState<number>(() => {
@@ -60,13 +65,26 @@ export function MeenVoting({
     tick();
     const interval = window.setInterval(tick, 200);
     return () => window.clearInterval(interval);
-  }, [game.roundNumber, game.votingDurationSec, game.votingEndsAt, isHost, onRevealRound]);
+  }, [
+    game.roundNumber,
+    game.currentQuestion.id,
+    game.votingDurationSec,
+    game.votingEndsAt,
+    isHost,
+    onRevealRound,
+  ]);
 
   const myVoteTargetId = game.votes[currentPlayerId] ?? null;
-  const myVotedPlayer = myVoteTargetId
-    ? players.find((p) => p.id === myVoteTargetId)
-    : null;
-  const votedCount = players.filter((p) => Boolean(game.votes[p.id])).length;
+  const isMyVoteSkipped = myVoteTargetId === MEEN_SKIP_VOTE_VALUE;
+  const myVotedPlayer =
+    myVoteTargetId && !isMyVoteSkipped
+      ? players.find((p) => p.id === myVoteTargetId)
+      : null;
+  const playerIdSet = new Set(players.map((p) => p.id));
+  const votedCount = players.filter((p) => {
+    const v = game.votes[p.id];
+    return Boolean(v && (v === MEEN_SKIP_VOTE_VALUE || playerIdSet.has(v)));
+  }).length;
   const everyoneVoted = players.length > 0 && votedCount === players.length;
 
   useEffect(() => {
@@ -75,11 +93,12 @@ export function MeenVoting({
     onRevealRound();
   }, [everyoneVoted, isHost, onRevealRound]);
 
+  const hasTimer = Boolean(game.votingEndsAt);
   const progressRatio =
-    game.votingDurationSec > 0
+    hasTimer && game.votingDurationSec > 0
       ? Math.min(1, remainingSeconds / game.votingDurationSec)
       : 0;
-  const isUrgent = remainingSeconds <= 7;
+  const isUrgent = hasTimer && remainingSeconds <= 7;
 
   return (
     <motion.div
@@ -104,36 +123,56 @@ export function MeenVoting({
           {game.currentQuestion.text}
         </h2>
 
-        {/* Synced Countdown Bar */}
-        <div className="max-w-md mx-auto space-y-2 pt-1">
-          <div className="flex items-center justify-between text-xs sm:text-sm tabular-nums">
-            <span
-              className={`inline-flex items-center gap-1.5 font-semibold ${
-                isUrgent ? 'text-rose-300' : 'text-slate-300'
-              }`}
-            >
-              <Clock className="w-4 h-4" />
-              <span>{isUrgent ? 'ثوانٍ أخيرة!' : 'وقت التصويت'}</span>
-            </span>
-            <span
-              dir="ltr"
-              className={`font-mono font-bold text-base ${
-                isUrgent ? 'text-rose-300' : 'text-amber-300'
-              }`}
-            >
-              00:{String(remainingSeconds).padStart(2, '0')}
-            </span>
-          </div>
+        {/* Synced Countdown Bar or Untimed Status */}
+        {hasTimer ? (
+          <div className="max-w-md mx-auto space-y-2 pt-1">
+            <div className="flex items-center justify-between text-xs sm:text-sm tabular-nums">
+              <span
+                className={`inline-flex items-center gap-1.5 font-semibold ${
+                  isUrgent ? 'text-rose-300' : 'text-slate-300'
+                }`}
+              >
+                <Clock className="w-4 h-4" />
+                <span>{isUrgent ? 'ثوانٍ أخيرة!' : 'وقت التصويت'}</span>
+              </span>
+              <span
+                dir="ltr"
+                className={`font-mono font-bold text-base ${
+                  isUrgent ? 'text-rose-300' : 'text-amber-300'
+                }`}
+              >
+                00:{String(remainingSeconds).padStart(2, '0')}
+              </span>
+            </div>
 
-          <div className="h-2 w-full rounded-full bg-[#0E1525] overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-transform duration-200 origin-right ${
-                isUrgent ? 'bg-rose-400' : 'bg-amber-400'
-              }`}
-              style={{ transform: `scaleX(${progressRatio})` }}
-            />
+            <div className="h-2 w-full rounded-full bg-[#0E1525] overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-transform duration-200 origin-right ${
+                  isUrgent ? 'bg-rose-400' : 'bg-amber-400'
+                }`}
+                style={{ transform: `scaleX(${progressRatio})` }}
+              />
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#0E1525] border border-white/[0.08] text-xs font-semibold text-amber-300">
+            <Clock className="w-3.5 h-3.5" />
+            <span>بدون مؤقت</span>
+          </div>
+        )}
+
+        {isHost && (
+          <div className="pt-1 flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void onSkipRound()}
+              className="min-h-[38px] px-4 rounded-xl bg-[#0E1525] border border-white/10 hover:border-amber-400/50 text-xs font-bold text-slate-200 hover:text-amber-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <SkipForward className="w-3.5 h-3.5 text-amber-400" />
+              <span>تخطي السؤال</span>
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Voting Area + Live Status */}
@@ -145,9 +184,11 @@ export function MeenVoting({
               اختار أكتر واحد ينطبق عليه السؤال
             </h3>
             <span className="text-xs text-slate-400">
-              {myVotedPlayer
-                ? `اخترت ${myVotedPlayer.name} — تقدر تغير اختيارك قبل انتهاء الوقت`
-                : 'تقدر تصوّت لأي لاعب أو حتى لنفسك'}
+              {isMyVoteSkipped
+                ? 'اخترت تخطي التصويت — يمكنك التراجع واختيار لاعب قبل كشف النتائج'
+                : myVotedPlayer
+                  ? `اخترت ${myVotedPlayer.name} — تقدر تغير اختيارك أو تختار تخطي قبل كشف النتائج`
+                  : 'تقدر تصوّت لأي لاعب، لنفسك، أو تختار تخطي / لا أختار'}
             </span>
           </div>
 
@@ -199,6 +240,40 @@ export function MeenVoting({
                 </motion.button>
               );
             })}
+
+            {/* Individual Abstain / Skip Option */}
+            <motion.button
+              type="button"
+              role="radio"
+              aria-checked={isMyVoteSkipped}
+              whileTap={{ scale: 0.96 }}
+              onClick={() => onCastVote(MEEN_SKIP_VOTE_VALUE)}
+              className={`relative min-h-[108px] p-4 rounded-2xl flex flex-col items-center justify-center gap-2.5 text-center transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                isMyVoteSkipped
+                  ? 'bg-amber-400/15 border-2 border-amber-400 text-white shadow-md shadow-amber-500/10'
+                  : 'bg-[#0E1525]/90 border border-dashed border-white/20 text-slate-300 hover:border-amber-400/45 hover:bg-[#131C30]'
+              }`}
+            >
+              {isMyVoteSkipped && (
+                <div className="absolute top-2.5 left-2.5 w-6 h-6 rounded-full bg-amber-400 text-[#0D1321] flex items-center justify-center">
+                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                </div>
+              )}
+
+              <div
+                className="w-12 h-12 rounded-2xl bg-slate-800/90 border border-white/10 flex items-center justify-center text-amber-300 select-none"
+                aria-hidden="true"
+              >
+                <UserX className="w-5 h-5" />
+              </div>
+
+              <div className="space-y-0.5 max-w-full">
+                <p className="font-display font-bold text-sm sm:text-base truncate px-1">
+                  تخطي / لا أختار
+                </p>
+                <p className="text-[11px] text-slate-400">امتناع عن التصويت</p>
+              </div>
+            </motion.button>
           </div>
         </section>
 
@@ -214,7 +289,9 @@ export function MeenVoting({
           <ul className="divide-y divide-white/[0.06]">
             {players.map((player) => {
               const avatar = getAvatarById(player.avatarId);
-              const done = Boolean(game.votes[player.id]);
+              const voteTarget = game.votes[player.id];
+              const skipped = voteTarget === MEEN_SKIP_VOTE_VALUE;
+              const done = Boolean(voteTarget && !skipped && playerIdSet.has(voteTarget));
               return (
                 <li
                   key={player.id}
@@ -232,7 +309,12 @@ export function MeenVoting({
                     </span>
                   </div>
 
-                  {done ? (
+                  {skipped ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 shrink-0">
+                      <SkipForward className="w-3.5 h-3.5" />
+                      <span>تخطى</span>
+                    </span>
+                  ) : done ? (
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 shrink-0">
                       <CheckCircle2 className="w-4 h-4" />
                       <span>صوّت</span>

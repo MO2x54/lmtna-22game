@@ -132,7 +132,9 @@ export function computeTileRent(
         game.properties[String(t.index)]?.ownerId === prop.ownerId &&
         !game.properties[String(t.index)]?.mortgaged,
     ).length;
-    return BANK_STATION_RENTS[Math.max(0, Math.min(2, ownedStations - 1))];
+    return BANK_STATION_RENTS[
+      Math.max(0, Math.min(BANK_STATION_RENTS.length - 1, ownedStations - 1))
+    ];
   }
 
   if (tile.kind === 'utility') {

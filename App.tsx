@@ -19,6 +19,7 @@ export default function App() {
     isHost,
     inviteCode,
     isBusy,
+    isGeneratingQuestions,
     error,
     setPlayerName,
     setAvatarId,
@@ -57,6 +58,7 @@ export default function App() {
     castMeenVote,
     revealMeenRound,
     nextMeenRound,
+    skipMeenRound,
     restartMeenGame,
     simulateDemoMeenVotes,
     assignCodenamesPlayer,
@@ -118,6 +120,7 @@ export default function App() {
     startNextDominoRound,
     restartDominoGame,
     drawShayebCard,
+    dropShayebPair,
     restartShayebGame,
     submitSpadesBid,
     playSpadesCard,
@@ -141,8 +144,7 @@ export default function App() {
     restartMeenElaqrabGame,
     revealWhoAmIHint,
     submitWhoAmIGuess,
-    askWhoAmIQuestion,
-    answerWhoAmIQuestion,
+    sendWhoAmIChatMessage,
     endWhoAmITurn,
     nextWhoAmITurn,
     restartWhoAmIGame,
@@ -162,18 +164,25 @@ export default function App() {
     pressBuzzer,
     submitBuzzerAnswer,
     resolveBuzzerTimeout,
+    reviewBuzzerAttempt,
     nextBuzzerRound,
     restartBuzzerGame,
     submitFlagsAnswer,
     revealFlagsRound,
+    adjustFlagsPlayerScore,
     nextFlagsRound,
     restartFlagsGame,
     submitProverbsAnswer,
     revealProverbsRound,
+    adjustProverbsPlayerScore,
     nextProverbsRound,
     restartProverbsGame,
     returnToLobby,
     kickPlayer,
+    updatePlayerAvatar,
+    updateTimerEnabled,
+    updateUseAiQuestions,
+    resetScores,
     addBotPlayer,
   } = useRoom();
 
@@ -191,7 +200,7 @@ export default function App() {
   const activeScreen = !room ? 'home' : room.status === 'playing' ? 'game' : 'lobby';
 
   return (
-    <div className="min-h-dvh flex flex-col">
+    <div className="min-h-svh flex flex-col">
       <Header
         inRoom={Boolean(room)}
         activeGameId={room?.selectedGameId ?? null}
@@ -249,7 +258,12 @@ export default function App() {
               onUpdateProverbsSettings={updateProverbsSettings}
               onAddCustomWyrQuestion={addCustomWyrQuestion}
               onStartGame={startGame}
+              isGeneratingQuestions={isGeneratingQuestions}
               onKickPlayer={kickPlayer}
+              onUpdatePlayerAvatar={updatePlayerAvatar}
+              onUpdateTimerEnabled={updateTimerEnabled}
+              onToggleUseAiQuestions={updateUseAiQuestions}
+              onResetScores={resetScores}
               onAddBot={addBotPlayer}
             />
           )}
@@ -262,6 +276,7 @@ export default function App() {
               currentPlayerId={profile.id}
               isHost={isHost}
               mode={mode}
+              isGeneratingQuestions={isGeneratingQuestions}
               error={error}
               onMarkBaraReady={markBaraReady}
               onBeginBaraDiscussion={beginBaraDiscussion}
@@ -274,6 +289,7 @@ export default function App() {
               onCastMeenVote={castMeenVote}
               onRevealMeenRound={revealMeenRound}
               onNextMeenRound={nextMeenRound}
+              onSkipMeenRound={skipMeenRound}
               onRestartMeenGame={restartMeenGame}
               onSimulateDemoMeenVotes={simulateDemoMeenVotes}
               onAssignCodenamesPlayer={assignCodenamesPlayer}
@@ -335,6 +351,7 @@ export default function App() {
               onNextDominoRound={startNextDominoRound}
               onRestartDominoGame={restartDominoGame}
               onDrawShayebCard={drawShayebCard}
+              onDropShayebPair={dropShayebPair}
               onRestartShayebGame={restartShayebGame}
               onSubmitSpadesBid={submitSpadesBid}
               onPlaySpadesCard={playSpadesCard}
@@ -358,8 +375,7 @@ export default function App() {
               onRestartMeenElaqrabGame={restartMeenElaqrabGame}
               onRevealWhoAmIHint={revealWhoAmIHint}
               onSubmitWhoAmIGuess={submitWhoAmIGuess}
-              onAskWhoAmIQuestion={askWhoAmIQuestion}
-              onAnswerWhoAmIQuestion={answerWhoAmIQuestion}
+              onSendWhoAmIChatMessage={sendWhoAmIChatMessage}
               onEndWhoAmITurn={endWhoAmITurn}
               onNextWhoAmITurn={nextWhoAmITurn}
               onRestartWhoAmIGame={restartWhoAmIGame}
@@ -379,17 +395,21 @@ export default function App() {
               onPressBuzzer={pressBuzzer}
               onSubmitBuzzerAnswer={submitBuzzerAnswer}
               onResolveBuzzerTimeout={resolveBuzzerTimeout}
+              onReviewBuzzerAttempt={reviewBuzzerAttempt}
               onNextBuzzerRound={nextBuzzerRound}
               onRestartBuzzerGame={restartBuzzerGame}
               onSubmitFlagsAnswer={submitFlagsAnswer}
               onRevealFlagsRound={revealFlagsRound}
+              onAdjustFlagsScore={adjustFlagsPlayerScore}
               onNextFlagsRound={nextFlagsRound}
               onRestartFlagsGame={restartFlagsGame}
               onSubmitProverbsAnswer={submitProverbsAnswer}
               onRevealProverbsRound={revealProverbsRound}
+              onAdjustProverbsScore={adjustProverbsPlayerScore}
               onNextProverbsRound={nextProverbsRound}
               onRestartProverbsGame={restartProverbsGame}
               onReturnToLobby={returnToLobby}
+              onKickPlayer={kickPlayer}
             />
           )}
         </AnimatePresence>

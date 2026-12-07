@@ -1,25 +1,31 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  ArrowRight,
   Award,
   Bell,
   CheckCircle2,
   Clock,
+  Keyboard,
   Lightbulb,
+  ListChecks,
   Lock,
+  Send,
+  ShieldCheck,
   Trophy,
   XCircle,
   Zap,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
+import { useAutoAdvance } from '../../hooks/useAutoAdvance';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { getBotDifficultyLabel } from '../../lib/botEngine';
 import {
   BUZZER_CORRECT_BASE_POINTS,
+  BUZZER_FAIRNESS_DELAY_MS,
   BUZZER_OPEN_DURATION_SEC,
   BUZZER_STEAL_BASE_POINTS,
+  BUZZER_STEAL_FAIRNESS_DELAY_MS,
   BUZZER_STEAL_OPEN_DURATION_SEC,
   BUZZER_WRONG_PENALTY,
 } from '../../lib/buzzerEngine';
@@ -33,9 +39,16 @@ interface BuzzerGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
+  isGeneratingQuestions?: boolean;
   onPressBuzzer: () => Promise<boolean> | void;
-  onSubmitAnswer: (optionIndex: number) => Promise<void> | void;
+  onSubmitAnswer: (
+    payload: number | { optionIndex?: number | null; text?: string },
+  ) => Promise<void> | void;
   onResolveTimeout: () => Promise<void> | void;
+  onReviewAttempt: (
+    attemptId: string,
+    decision: 'accept' | 'reject',
+  ) => Promise<void> | void;
   onNextRound: () => Promise<void> | void;
   onRestartGame: () => Promise<void> | void;
   onReturnToLobby: () => void;
@@ -49,15 +62,20 @@ export function BuzzerGame({
   players,
   currentPlayerId,
   isHost,
+  isGeneratingQuestions = false,
   onPressBuzzer,
   onSubmitAnswer,
   onResolveTimeout,
+  onReviewAttempt,
   onNextRound,
   onRestartGame,
   onReturnToLobby,
 }: BuzzerGameProps) {
   const [now, setNow] = useState(() => Date.now());
   const [isPressing, setIsPressing] = useState(false);
+  const [typedAnswer, setTypedAnswer] = useState('');
+  const [isSubmittingText, setIsSubmittingText] = useState(false);
+  const typingInputRef = useRef<HTMLInputElement | null>(null);
   const timeoutGuardRef = useRef<string | null>(null);
   const lastAttemptSoundRef = useRef<string | null>(null);
   const roundResultsSoundRef = useRef<string | null>(null);
@@ -74,6 +92,32 @@ export function BuzzerGame({
   const activeBuzzerPlayer = game.activeBuzzerId
     ? playerMap[game.activeBuzzerId]
     : undefined;
+  const roundMode = game.currentRoundMode ?? 'choices';
+  const isTypingRound = roundMode === 'typing';
+  const correctAnswerText =
+    game.roundSummary?.correctOptionText ??
+    game.currentQuestion.options[game.currentQuestion.correctIndex] ??
+    game.currentQuestion.options[0] ??
+    '';
+  const typedAttempts = useMemo(
+    () =>
+      isTypingRound
+        ? (game.attempts ?? []).filter((a) => Boolean(a.submittedText?.trim()))
+        : [],
+    [game.attempts, isTypingRound],
+  );
+
+  const {
+    autoAdvanceSec,
+    remainingSec: autoAdvanceRemainingSec,
+    cancelAutoAdvance,
+  } = useAutoAdvance({
+    active: game.phase === 'round-results' && Boolean(game.roundSummary),
+    isHost,
+    roundKey: game.roundNumber,
+    autoAdvanceSec: game.autoAdvanceSec,
+    onAdvance: onNextRound,
+  });
 
   const activeDeadline =
     game.phase === 'open-buzz'
@@ -82,6 +126,11 @@ export function BuzzerGame({
         ? game.answerEndsAt
         : null;
 
+  const buzzReadyAt =
+    game.phase === 'open-buzz' && typeof game.buzzReadyAt === 'number'
+      ? game.buzzReadyAt
+      : null;
+
   const totalWindowSec =
     game.phase === 'answering'
       ? game.answerDurationSec
@@ -89,23 +138,43 @@ export function BuzzerGame({
         ? BUZZER_STEAL_OPEN_DURATION_SEC
         : BUZZER_OPEN_DURATION_SEC;
 
-  // High-frequency countdown tick for snappy buzzer urgency
+  // High-frequency tick during countdown OR fairness preparation window
   useEffect(() => {
-    if (!activeDeadline) return;
+    if (!activeDeadline && !buzzReadyAt) return;
     setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 120);
+    const id = window.setInterval(() => setNow(Date.now()), 80);
     return () => window.clearInterval(id);
-  }, [activeDeadline]);
+  }, [activeDeadline, buzzReadyAt]);
 
+  // Reset typed answer on new round or new turn
+  useEffect(() => {
+    setTypedAnswer('');
+    setIsSubmittingText(false);
+  }, [game.roundNumber, game.phase, game.activeBuzzerId]);
+
+  const hasTimer = Boolean(activeDeadline);
   const remainingMs = activeDeadline ? Math.max(0, activeDeadline - now) : 0;
   const remainingSec = Math.ceil(remainingMs / 1000);
   const progressRatio = activeDeadline
     ? Math.max(0, Math.min(1, remainingMs / Math.max(1000, totalWindowSec * 1000)))
     : 0;
 
+  const fairnessTotalMs = game.isStealOpportunity
+    ? BUZZER_STEAL_FAIRNESS_DELAY_MS
+    : BUZZER_FAIRNESS_DELAY_MS;
+  const fairnessRemainingMs = buzzReadyAt ? Math.max(0, buzzReadyAt - now) : 0;
+  const isFairnessLocked = game.phase === 'open-buzz' && fairnessRemainingMs > 0;
+  const fairnessSecDisplay = (fairnessRemainingMs / 1000).toFixed(1);
+  const fairnessProgress = Math.max(
+    0,
+    Math.min(1, 1 - fairnessRemainingMs / Math.max(400, fairnessTotalMs)),
+  );
+
   useCountdownSound(
     remainingSec,
-    game.phase === 'open-buzz' || game.phase === 'answering',
+    hasTimer &&
+      !isFairnessLocked &&
+      (game.phase === 'open-buzz' || game.phase === 'answering'),
   );
 
   // Auto-resolve timeout on deadline expiry (Host or active buzzer holder)
@@ -128,7 +197,14 @@ export function BuzzerGame({
   ]);
 
   const handleBuzzClick = async () => {
-    if (game.phase !== 'open-buzz' || isLockedOut || isPressing) return;
+    if (
+      game.phase !== 'open-buzz' ||
+      isLockedOut ||
+      isFairnessLocked ||
+      isPressing
+    ) {
+      return;
+    }
     setIsPressing(true);
     try {
       const won = await onPressBuzzer();
@@ -140,23 +216,55 @@ export function BuzzerGame({
     }
   };
 
-  // Keyboard shortcuts: Space to buzz during open-buzz; 1..4 to answer when you hold the buzzer
+  const handleTypedSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!isMyAnswerTurn || !isTypingRound || isSubmittingText) return;
+    const clean = typedAnswer.trim();
+    if (!clean) return;
+    setIsSubmittingText(true);
+    try {
+      await onSubmitAnswer({ text: clean });
+      setTypedAnswer('');
+    } finally {
+      setIsSubmittingText(false);
+    }
+  };
+
+  // Keyboard shortcuts: Space to buzz during unlocked open-buzz; 1..4 for choices rounds
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
-      if (game.phase === 'open-buzz' && !isLockedOut && e.code === 'Space') {
+      if (
+        game.phase === 'open-buzz' &&
+        !isLockedOut &&
+        !isFairnessLocked &&
+        e.code === 'Space'
+      ) {
         e.preventDefault();
         void handleBuzzClick();
-      } else if (isMyAnswerTurn && e.key >= '1' && e.key <= '4') {
+      } else if (
+        isMyAnswerTurn &&
+        !isTypingRound &&
+        e.key >= '1' &&
+        e.key <= '4'
+      ) {
         const idx = Number(e.key) - 1;
-        void onSubmitAnswer(idx);
+        void onSubmitAnswer({ optionIndex: idx });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [game.phase, isLockedOut, isMyAnswerTurn, onSubmitAnswer, isPressing]);
+  }, [
+    game.phase,
+    isLockedOut,
+    isFairnessLocked,
+    isMyAnswerTurn,
+    isTypingRound,
+    onSubmitAnswer,
+    isPressing,
+  ]);
 
   const leaderboard = useMemo(() => {
     return [...players].sort((a, b) => {
@@ -220,7 +328,8 @@ export function BuzzerGame({
           })}
           currentPlayerId={currentPlayerId}
           isHost={isHost}
-          playAgainLabel="العب مرة أخرى"
+          isBusy={isGeneratingQuestions}
+          playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'العب مرة أخرى'}
           lobbyLabel="رجوع للغرفة"
           waitingMessage="بانتظار صاحب الغرفة لبدء تحدٍ جديد أو العودة للغرفة"
           onPlayAgain={() => void onRestartGame()}
@@ -237,8 +346,10 @@ export function BuzzerGame({
   const summary = game.roundSummary;
   const isResults = game.phase === 'round-results' && Boolean(summary);
   const isUrgent =
-    (game.phase === 'answering' && remainingSec <= 3) ||
-    (game.phase === 'open-buzz' && remainingSec <= 4);
+    hasTimer &&
+    !isFairnessLocked &&
+    ((game.phase === 'answering' && remainingSec <= 3) ||
+      (game.phase === 'open-buzz' && remainingSec <= 4));
 
   return (
     <motion.div
@@ -258,23 +369,26 @@ export function BuzzerGame({
           <span aria-hidden="true" className="text-slate-600">·</span>
           <span>{question.category}</span>
           <span aria-hidden="true" className="text-slate-600">·</span>
+          <span className="inline-flex items-center gap-1 text-slate-200 font-semibold">
+            {isTypingRound ? (
+              <>
+                <Keyboard className="w-3.5 h-3.5 text-amber-400" />
+                <span>كتابة</span>
+              </>
+            ) : (
+              <>
+                <ListChecks className="w-3.5 h-3.5 text-amber-400" />
+                <span>اختيارات</span>
+              </>
+            )}
+          </span>
+          <span aria-hidden="true" className="text-slate-600">·</span>
           <span className="text-slate-400">
             {game.isStealOpportunity
               ? `خطف +${BUZZER_STEAL_BASE_POINTS}`
               : `إجابة +${BUZZER_CORRECT_BASE_POINTS}`}
           </span>
         </div>
-
-        {isHost && (
-          <button
-            type="button"
-            onClick={onReturnToLobby}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[#161F33] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-slate-300 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ArrowRight className="w-3.5 h-3.5" />
-            <span>رجوع للغرفة</span>
-          </button>
-        )}
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -287,36 +401,51 @@ export function BuzzerGame({
                 <div className="flex items-center justify-between text-xs sm:text-sm tabular-nums">
                   <span className="text-slate-300 font-semibold">
                     {game.phase === 'open-buzz'
-                      ? game.isStealOpportunity
-                        ? 'فرصة خطف السؤال — الجرس مفتوح!'
-                        : 'الجرس مفتوح — اضغط أولاً لحجز الإجابة'
+                      ? isFairnessLocked
+                        ? 'اقرأ السؤال جيداً — يُفتح الجرس خلال لحظة للعدالة'
+                        : game.isStealOpportunity
+                          ? 'فرصة خطف السؤال — الجرس مفتوح!'
+                          : 'الجرس مفتوح — اضغط أولاً لحجز الإجابة'
                       : isMyAnswerTurn
-                        ? 'دورك الآن! اختر الإجابة الصحيحة بسرعة'
+                        ? isTypingRound
+                          ? 'دورك الآن! اكتب الإجابة الصحيحة بسرعة'
+                          : 'دورك الآن! اختر الإجابة الصحيحة بسرعة'
                         : `حجز الجرس: ${activeBuzzerPlayer?.name ?? 'لاعب'}`}
                   </span>
-                  <span
-                    className={`inline-flex items-center gap-1.5 font-mono font-bold ${
-                      isUrgent ? 'text-rose-400' : 'text-amber-300'
-                    }`}
-                  >
-                    <Clock className="w-4 h-4" />
-                    <span>{remainingSec} ثانية</span>
-                  </span>
+                  {hasTimer ? (
+                    <span
+                      className={`inline-flex items-center gap-1.5 font-mono font-bold ${
+                        isUrgent ? 'text-rose-400' : 'text-amber-300'
+                      }`}
+                    >
+                      <Clock className="w-4 h-4" />
+                      <span>{remainingSec} ثانية</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
+                      <Clock className="w-4 h-4" />
+                      <span>بدون مؤقت</span>
+                    </span>
+                  )}
                 </div>
-                <div className="h-2 rounded-full bg-[#0E1525] overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-transform duration-100 origin-right ${
-                      game.phase === 'answering'
-                        ? isUrgent
-                          ? 'bg-rose-500'
-                          : 'bg-emerald-400'
-                        : isUrgent
-                          ? 'bg-rose-500'
-                          : 'bg-amber-400'
-                    }`}
-                    style={{ transform: `scaleX(${progressRatio})` }}
-                  />
-                </div>
+                {hasTimer && (
+                  <div className="h-2 rounded-full bg-[#0E1525] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-transform duration-100 origin-right ${
+                        game.phase === 'answering'
+                          ? isUrgent
+                            ? 'bg-rose-500'
+                            : 'bg-emerald-400'
+                          : isFairnessLocked
+                            ? 'bg-slate-500'
+                            : isUrgent
+                              ? 'bg-rose-500'
+                              : 'bg-amber-400'
+                      }`}
+                      style={{ transform: `scaleX(${progressRatio})` }}
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -345,23 +474,52 @@ export function BuzzerGame({
               <div className="py-4 flex flex-col items-center justify-center gap-5">
                 <motion.button
                   type="button"
-                  disabled={isLockedOut || isPressing}
-                  whileHover={isLockedOut ? undefined : { scale: 1.03 }}
-                  whileTap={isLockedOut ? undefined : { scale: 0.93 }}
+                  disabled={isLockedOut || isFairnessLocked || isPressing}
+                  whileHover={isLockedOut || isFairnessLocked ? undefined : { scale: 1.03 }}
+                  whileTap={isLockedOut || isFairnessLocked ? undefined : { scale: 0.93 }}
                   onClick={() => void handleBuzzClick()}
-                  aria-label={isLockedOut ? 'تم قفل جرسك لهذا السؤال' : 'اضغط الجرس الآن'}
-                  className={`relative w-48 h-48 sm:w-56 sm:h-56 rounded-full flex flex-col items-center justify-center gap-2 border-4 transition-all select-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300 ${
+                  aria-label={
+                    isLockedOut
+                      ? 'تم قفل جرسك لهذا السؤال'
+                      : isFairnessLocked
+                        ? 'فترة قراءة وتهيئة قبل فتح الجرس'
+                        : 'اضغط الجرس الآن'
+                  }
+                  className={`relative w-48 h-48 sm:w-56 sm:h-56 rounded-full flex flex-col items-center justify-center gap-2 border-4 transition-all select-none overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300 ${
                     isLockedOut
                       ? 'bg-[#0E1525] border-slate-700 text-slate-500 cursor-not-allowed'
-                      : 'bg-gradient-to-b from-rose-500 via-red-600 to-rose-800 border-amber-300/80 text-white shadow-[0_0_55px_-8px_rgba(244,63,94,0.65),inset_0_4px_18px_rgba(255,255,255,0.3)] hover:shadow-[0_0_70px_-4px_rgba(251,191,36,0.65),inset_0_4px_18px_rgba(255,255,255,0.35)] cursor-pointer'
+                      : isFairnessLocked
+                        ? 'bg-[#0E1525] border-amber-400/50 text-amber-200 cursor-wait shadow-[0_0_35px_-12px_rgba(251,191,36,0.4)]'
+                        : 'bg-gradient-to-b from-rose-500 via-red-600 to-rose-800 border-amber-300/80 text-white shadow-[0_0_55px_-8px_rgba(244,63,94,0.65),inset_0_4px_18px_rgba(255,255,255,0.3)] hover:shadow-[0_0_70px_-4px_rgba(251,191,36,0.65),inset_0_4px_18px_rgba(255,255,255,0.35)] cursor-pointer'
                   }`}
                 >
+                  {isFairnessLocked && !isLockedOut && (
+                    <div
+                      className="absolute inset-x-0 bottom-0 bg-amber-400/15 transition-all duration-75 pointer-events-none"
+                      style={{ height: `${Math.round(fairnessProgress * 100)}%` }}
+                      aria-hidden="true"
+                    />
+                  )}
+
                   {isLockedOut ? (
                     <>
                       <Lock className="w-11 h-11 text-slate-500" />
                       <span className="font-display font-bold text-base">جرسك مقفول</span>
                       <span className="text-[11px] text-slate-400 px-4 text-center">
                         انتظر محاولة البقية
+                      </span>
+                    </>
+                  ) : isFairnessLocked ? (
+                    <>
+                      <ShieldCheck className="w-11 h-11 text-amber-300 relative z-10" />
+                      <span className="font-display font-extrabold text-base sm:text-lg relative z-10">
+                        استعد للقراءة...
+                      </span>
+                      <span className="font-mono text-sm font-bold text-amber-300 tabular-nums relative z-10">
+                        {fairnessSecDisplay} ث
+                      </span>
+                      <span className="text-[11px] text-slate-400 px-4 text-center relative z-10">
+                        تجهيز عادل للجميع
                       </span>
                     </>
                   ) : (
@@ -378,14 +536,104 @@ export function BuzzerGame({
                 </motion.button>
 
                 <p className="text-xs text-slate-400 text-center">
-                  الإجابة الصحيحة تمنح{' '}
+                  نمط الإجابة في هذه الجولة:{' '}
+                  <strong className="text-slate-200">
+                    {isTypingRound ? 'كتابة سريعة' : 'اختيارات متعددة'}
+                  </strong>{' '}
+                  · الصح يمنح{' '}
                   <strong className="text-emerald-400 tabular-nums">
                     +{game.isStealOpportunity ? BUZZER_STEAL_BASE_POINTS : BUZZER_CORRECT_BASE_POINTS}
                   </strong>{' '}
                   نقطة{game.speedBonus !== false ? ' (+مكافأة سرعة)' : ''}، والخطأ يخصم{' '}
                   <strong className="text-rose-400 tabular-nums">-{BUZZER_WRONG_PENALTY}</strong>{' '}
-                  نقطة ويفتح الفرصة للخطف.
+                  نقطة.
                 </p>
+
+                {isHost && !hasTimer && !isFairnessLocked && (
+                  <button
+                    type="button"
+                    onClick={() => void onResolveTimeout()}
+                    className="min-h-[40px] px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-xs font-bold text-amber-300 transition-colors cursor-pointer"
+                  >
+                    تخطي السؤال وكشف الإجابة
+                  </button>
+                )}
+
+                {isHost && typedAttempts.length > 0 && (
+                  <div className="w-full rounded-2xl bg-[#0E1525] border border-amber-400/35 p-4 space-y-3 text-right">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                        <span>مراجعة إجابات الكتابة (الهوست)</span>
+                      </div>
+                      <span className="text-[11px] text-slate-400">
+                        قبول الإجابة ينهي الجولة فوراً للفائز
+                      </span>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {typedAttempts.map((att) => {
+                        const attPlayer = playerMap[att.playerId];
+                        return (
+                          <div
+                            key={`steal_review_${att.id}`}
+                            className="rounded-xl bg-[#161F33] border border-white/[0.08] p-3 space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-white">
+                                {attPlayer?.name ?? 'لاعب'}
+                              </span>
+                              <span className="text-[11px] font-semibold text-rose-300">
+                                {att.hostOverride === 'rejected'
+                                  ? 'رُفض بواسطة الهوست'
+                                  : 'مرفوضة تلقائياً'}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                              <div className="rounded-lg bg-[#0E1525] border border-white/[0.06] px-2.5 py-2">
+                                <span className="text-[10px] text-slate-400 block">
+                                  إجابة اللاعب
+                                </span>
+                                <span className="font-bold text-white">
+                                  {att.submittedText}
+                                </span>
+                              </div>
+                              <div className="rounded-lg bg-emerald-500/10 border border-emerald-400/25 px-2.5 py-2">
+                                <span className="text-[10px] text-emerald-300 block">
+                                  الإجابة الصحيحة
+                                </span>
+                                <span className="font-bold text-emerald-200">
+                                  {correctAnswerText}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void onReviewAttempt(att.id, 'accept')}
+                                className="min-h-[34px] px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>قبول الإجابة</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={att.outcome === 'wrong' && att.hostOverride === 'rejected'}
+                                onClick={() => void onReviewAttempt(att.id, 'reject')}
+                                className="min-h-[34px] px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-50 border border-rose-400/35 text-rose-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-default"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                <span>رفض الإجابة</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -417,8 +665,12 @@ export function BuzzerGame({
                         </div>
                         <div className="text-xs text-slate-300">
                           {isMyAnswerTurn
-                            ? 'اختر الإجابة الصحيحة الآن (أو اضغط ١–٤)'
-                            : 'بانتظار اختياره قبل انتهاء الثواني...'}
+                            ? isTypingRound
+                              ? 'اكتب الإجابة الصحيحة الآن واضغط إرسال'
+                              : 'اختر الإجابة الصحيحة الآن (أو اضغط ١–٤)'
+                            : isTypingRound
+                              ? 'يكتب إجابته الآن قبل انتهاء الثواني...'
+                              : 'بانتظار اختياره قبل انتهاء الثواني...'}
                         </div>
                       </div>
                     </div>
@@ -426,35 +678,99 @@ export function BuzzerGame({
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  {question.options.map((optionText, idx) => (
-                    <motion.button
-                      key={`${question.id}_bz_opt_${idx}`}
-                      type="button"
-                      disabled={!isMyAnswerTurn}
-                      whileTap={isMyAnswerTurn ? { scale: 0.98 } : undefined}
-                      onClick={() => void onSubmitAnswer(idx)}
-                      className={`min-h-[68px] p-4 rounded-2xl border text-right flex items-center gap-3 transition-colors ${
-                        isMyAnswerTurn
-                          ? 'bg-[#0E1525] border-emerald-400/40 hover:border-emerald-400 hover:bg-[#131D32] text-white cursor-pointer'
-                          : 'bg-[#0E1525]/65 border-white/[0.06] text-slate-400 cursor-default'
-                      } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300`}
-                    >
-                      <span
-                        className={`w-8 h-8 rounded-xl font-display font-bold text-sm flex items-center justify-center shrink-0 ${
+                {isTypingRound ? (
+                  isMyAnswerTurn ? (
+                    <form onSubmit={handleTypedSubmit} className="space-y-3">
+                      <div className="flex flex-col sm:flex-row gap-3">
+                        <input
+                          ref={typingInputRef}
+                          name={`buzzer_typed_answer_${game.roundNumber}_${game.attempts?.length ?? 0}`}
+                          type="text"
+                          autoFocus
+                          autoComplete="off"
+                          autoCorrect="off"
+                          autoCapitalize="off"
+                          spellCheck={false}
+                          aria-autocomplete="none"
+                          data-form-type="other"
+                          enterKeyHint="send"
+                          value={typedAnswer}
+                          onChange={(e) => setTypedAnswer(e.target.value)}
+                          onFocus={(e) => {
+                            const target = e.currentTarget;
+                            window.setTimeout(() => {
+                              target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                            }, 240);
+                          }}
+                          placeholder="اكتب الإجابة الصحيحة هنا..."
+                          maxLength={80}
+                          className="flex-1 min-h-[52px] px-4 rounded-2xl bg-[#0E1525] border border-emerald-400/50 focus:border-emerald-300 text-white placeholder:text-slate-500 text-base font-semibold outline-none"
+                        />
+                        <motion.button
+                          type="submit"
+                          disabled={!typedAnswer.trim() || isSubmittingText}
+                          whileTap={{ scale: 0.97 }}
+                          className="min-h-[52px] px-6 rounded-2xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <Send className="w-4 h-4" />
+                          <span>إرسال الإجابة</span>
+                        </motion.button>
+                      </div>
+                      <p className="text-xs text-slate-400">
+                        يُراعى تقارب الهمزات والتاء المربوطة والأرقام العربية والإنجليزية تلقائياً.
+                      </p>
+                    </form>
+                  ) : (
+                    <div className="p-5 rounded-2xl bg-[#0E1525] border border-white/[0.06] text-center space-y-2">
+                      <Keyboard className="w-6 h-6 text-amber-400 mx-auto" />
+                      <div className="text-sm font-semibold text-slate-200">
+                        {activeBuzzerPlayer?.name ?? 'اللاعب'} يكتب إجابته الآن...
+                      </div>
+                      <div className="text-xs text-slate-400">
+                        إذا أخطأ ستنتقل فرصة الخطف إليكم فوراً!
+                      </div>
+                      {isHost && (
+                        <div className="mt-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-xs text-emerald-200">
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                          <span>
+                            الإجابة الصحيحة للمراقبة:{' '}
+                            <strong className="text-white">{correctAnswerText}</strong>
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {question.options.map((optionText, idx) => (
+                      <motion.button
+                        key={`${question.id}_bz_opt_${idx}`}
+                        type="button"
+                        disabled={!isMyAnswerTurn}
+                        whileTap={isMyAnswerTurn ? { scale: 0.98 } : undefined}
+                        onClick={() => void onSubmitAnswer({ optionIndex: idx })}
+                        className={`min-h-[68px] p-4 rounded-2xl border text-right flex items-center gap-3 transition-colors ${
                           isMyAnswerTurn
-                            ? 'bg-emerald-400 text-[#0D1321]'
-                            : 'bg-white/[0.07] text-slate-400'
-                        }`}
+                            ? 'bg-[#0E1525] border-emerald-400/40 hover:border-emerald-400 hover:bg-[#131D32] text-white cursor-pointer'
+                            : 'bg-[#0E1525]/65 border-white/[0.06] text-slate-400 cursor-default'
+                        } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300`}
                       >
-                        {OPTION_LETTERS[idx]}
-                      </span>
-                      <span className="font-semibold text-sm sm:text-base leading-snug">
-                        {optionText}
-                      </span>
-                    </motion.button>
-                  ))}
-                </div>
+                        <span
+                          className={`w-8 h-8 rounded-xl font-display font-bold text-sm flex items-center justify-center shrink-0 ${
+                            isMyAnswerTurn
+                              ? 'bg-emerald-400 text-[#0D1321]'
+                              : 'bg-white/[0.07] text-slate-400'
+                          }`}
+                        >
+                          {OPTION_LETTERS[idx]}
+                        </span>
+                        <span className="font-semibold text-sm sm:text-base leading-snug">
+                          {optionText}
+                        </span>
+                      </motion.button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -541,61 +857,150 @@ export function BuzzerGame({
                   </div>
                 )}
 
-                {/* Attempts Timeline */}
+                {/* Attempts Timeline & Host Typed Review */}
                 {summary.attempts.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="text-xs text-slate-400">سجل محاولات الجرس في هذه الجولة</div>
-                    <div className="space-y-2">
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+                      <span>سجل محاولات الجرس في هذه الجولة</span>
+                      {isHost && isTypingRound && typedAttempts.length > 0 && (
+                        <span className="text-amber-300 font-semibold">
+                          مراجعة الكتابة متاحة للهوست
+                        </span>
+                      )}
+                    </div>
+                    <div className="space-y-2.5">
                       {summary.attempts.map((att, idx) => {
                         const p = playerMap[att.playerId];
                         const avatar = p ? getAvatarById(p.avatarId) : null;
+                        const hasTypedText =
+                          isTypingRound && Boolean(att.submittedText && att.submittedText.trim());
+                        const canHostReview =
+                          isHost && hasTypedText && att.outcome !== 'left';
+                        const chosenOptionLetter =
+                          !isTypingRound &&
+                          typeof att.optionIndex === 'number' &&
+                          att.optionIndex >= 0
+                            ? OPTION_LETTERS[att.optionIndex]
+                            : null;
+                        const chosenOptionText =
+                          !isTypingRound &&
+                          typeof att.optionIndex === 'number' &&
+                          att.optionIndex >= 0
+                            ? game.currentQuestion.options[att.optionIndex] ?? null
+                            : null;
                         return (
                           <div
                             key={att.id}
-                            className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-[#0E1525] border border-white/[0.06]"
+                            className="p-3 rounded-xl bg-[#0E1525] border border-white/[0.07] space-y-2.5"
                           >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="font-mono text-xs text-slate-500 tabular-nums">
-                                #{idx + 1}
-                              </span>
-                              {avatar && (
-                                <div
-                                  className={`w-8 h-8 rounded-lg ${avatar.bgClass} flex items-center justify-center text-sm shrink-0`}
-                                  aria-hidden="true"
-                                >
-                                  {avatar.emoji}
-                                </div>
-                              )}
-                              <div className="min-w-0">
-                                <div className="text-xs font-bold text-white truncate">
-                                  {p?.name ?? 'لاعب غادر'}
-                                </div>
-                                <div className="text-[11px] text-slate-400">
-                                  {att.outcome === 'correct'
-                                    ? att.isSteal
-                                      ? 'خطف صحيح'
-                                      : 'إجابة صحيحة'
-                                    : att.outcome === 'timeout'
-                                      ? 'انتهى وقته'
-                                      : att.outcome === 'left'
-                                        ? 'غادر الجولة'
-                                        : 'إجابة خاطئة'}
+                            <div className="flex items-center justify-between gap-2.5">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="font-mono text-xs text-slate-500 tabular-nums">
+                                  #{idx + 1}
+                                </span>
+                                {avatar && (
+                                  <div
+                                    className={`w-8 h-8 rounded-lg ${avatar.bgClass} flex items-center justify-center text-sm shrink-0`}
+                                    aria-hidden="true"
+                                  >
+                                    {avatar.emoji}
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-xs font-bold text-white truncate">
+                                      {p?.name ?? 'لاعب غادر'}
+                                    </span>
+                                    {att.hostOverride === 'accepted' && (
+                                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-bold text-emerald-300">
+                                        صُحّح بواسطة الهوست
+                                      </span>
+                                    )}
+                                    {att.hostOverride === 'rejected' && (
+                                      <span className="px-1.5 py-0.5 rounded-md bg-rose-500/15 border border-rose-400/30 text-[10px] font-bold text-rose-300">
+                                        رُفض بواسطة الهوست
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-slate-400 truncate">
+                                    {att.outcome === 'correct'
+                                      ? att.isSteal
+                                        ? 'خطف صحيح'
+                                        : 'إجابة صحيحة'
+                                      : att.outcome === 'timeout'
+                                        ? 'انتهى وقته'
+                                        : att.outcome === 'left'
+                                          ? 'غادر الجولة'
+                                          : 'إجابة خاطئة'}
+                                    {hasTypedText
+                                      ? ` · إجابة اللاعب: «${att.submittedText}»`
+                                      : chosenOptionText
+                                        ? ` · اختياره: [${chosenOptionLetter}] ${chosenOptionText}`
+                                        : ''}
+                                  </div>
                                 </div>
                               </div>
+                              <span
+                                className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
+                                  att.pointsDelta > 0
+                                    ? 'text-emerald-400'
+                                    : att.pointsDelta < 0
+                                      ? 'text-rose-400'
+                                      : 'text-slate-400'
+                                }`}
+                              >
+                                {att.pointsDelta > 0
+                                  ? `+${att.pointsDelta}`
+                                  : att.pointsDelta}
+                              </span>
                             </div>
-                            <span
-                              className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
-                                att.pointsDelta > 0
-                                  ? 'text-emerald-400'
-                                  : att.pointsDelta < 0
-                                    ? 'text-rose-400'
-                                    : 'text-slate-400'
-                              }`}
-                            >
-                              {att.pointsDelta > 0
-                                ? `+${att.pointsDelta}`
-                                : att.pointsDelta}
-                            </span>
+
+                            {canHostReview && (
+                              <>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                                  <div className="rounded-lg bg-[#161F33] border border-white/[0.06] px-2.5 py-1.5">
+                                    <span className="text-[10px] text-slate-400 block">
+                                      إجابة اللاعب
+                                    </span>
+                                    <span className="font-bold text-white">
+                                      {att.submittedText}
+                                    </span>
+                                  </div>
+                                  <div className="rounded-lg bg-emerald-500/10 border border-emerald-400/25 px-2.5 py-1.5">
+                                    <span className="text-[10px] text-emerald-300 block">
+                                      الإجابة الصحيحة
+                                    </span>
+                                    <span className="font-bold text-emerald-200">
+                                      {summary.correctOptionText}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-end gap-2 pt-1.5 border-t border-white/[0.06]">
+                                  <button
+                                    type="button"
+                                    disabled={att.outcome === 'correct'}
+                                    onClick={() => void onReviewAttempt(att.id, 'accept')}
+                                    className="min-h-[32px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-45 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-default"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>قبول الإجابة</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      att.outcome === 'wrong' &&
+                                      att.hostOverride === 'rejected'
+                                    }
+                                    onClick={() => void onReviewAttempt(att.id, 'reject')}
+                                    className="min-h-[32px] px-3 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-45 border border-rose-400/35 text-rose-200 text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-default"
+                                  >
+                                    <XCircle className="w-3.5 h-3.5" />
+                                    <span>رفض الإجابة</span>
+                                  </button>
+                                </div>
+                              </>
+                            )}
                           </div>
                         );
                       })}
@@ -603,27 +1008,45 @@ export function BuzzerGame({
                   </div>
                 )}
 
-                {/* Host Next Button */}
-                <div className="pt-2 flex items-center justify-end">
+                {/* Host Next Button / Auto-Advance Countdown */}
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                  {autoAdvanceSec > 0 ? (
+                    <span className="text-xs font-semibold text-amber-300 tabular-nums inline-flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>
+                        {game.roundNumber >= game.totalRounds
+                          ? `الانتقال للنتائج النهائية تلقائياً خلال ${autoAdvanceRemainingSec} ث...`
+                          : `الانتقال للسؤال التالي تلقائياً خلال ${autoAdvanceRemainingSec} ث...`}
+                      </span>
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+
                   {isHost ? (
                     <motion.button
                       type="button"
                       whileTap={{ scale: 0.97 }}
-                      onClick={() => void onNextRound()}
+                      onClick={() => {
+                        cancelAutoAdvance();
+                        void onNextRound();
+                      }}
                       className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <span>
                         {game.roundNumber >= game.totalRounds
                           ? 'عرض النتائج النهائية'
-                          : 'السؤال التالي'}
+                          : autoAdvanceSec > 0
+                            ? 'السؤال التالي الآن'
+                            : 'السؤال التالي'}
                       </span>
                       <ArrowLeft className="w-4 h-4" />
                     </motion.button>
-                  ) : (
+                  ) : autoAdvanceSec <= 0 ? (
                     <span className="text-xs text-slate-400">
                       بانتظار صاحب الغرفة للانتقال للسؤال التالي...
                     </span>
-                  )}
+                  ) : null}
                 </div>
               </div>
             )}

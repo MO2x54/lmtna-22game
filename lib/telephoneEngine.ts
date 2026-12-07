@@ -139,7 +139,9 @@ export function createTelephoneGamePatch(
     seatOrder,
     totalSteps,
     currentStepIndex: 0,
-    stepEndsAt: now + settings.writeDurationSec * 1000,
+    timerEnabled: room.timerEnabled !== false,
+    stepEndsAt:
+      room.timerEnabled !== false ? now + settings.writeDurationSec * 1000 : null,
     stepSubmissions: {},
     chains,
     activeChainIndex: 0,
@@ -255,7 +257,10 @@ export function finalizeCurrentTelephoneStep(
     telephoneGame: {
       ...game,
       currentStepIndex: nextStepIndex,
-      stepEndsAt: Date.now() + nextDurationSec * 1000,
+      stepEndsAt:
+        game.timerEnabled !== false && room.timerEnabled !== false
+          ? Date.now() + nextDurationSec * 1000
+          : null,
       stepSubmissions: {},
       chains: nextChains,
     },

@@ -5,6 +5,7 @@ import {
   normalizeFlagsCategoryId,
   pickFlagsQuestionDeck,
 } from '../data/flagsData';
+import { normalizeAutoAdvanceSec } from './autoAdvance';
 import type {
   BotDifficulty,
   FlagsGameState,
@@ -40,7 +41,12 @@ export function normalizeArabicFlagText(input: string): string {
 }
 
 function stripDefiniteArticle(s: string): string {
-  return s.replace(/^ال/, '').trim();
+  return s
+    .split(' ')
+    .filter(Boolean)
+    .map((tok) => (tok.startsWith('ال') && tok.length > 3 ? tok.slice(2) : tok))
+    .join(' ')
+    .trim();
 }
 
 function editDistance(a: string, b: string): number {
@@ -73,8 +79,19 @@ export function isFlagsTextCorrect(
   if (!normalizedInput) return false;
   const inputNoAl = stripDefiniteArticle(normalizedInput);
 
-  const candidates = [question.nameAr, ...(question.acceptedAliases ?? [])];
-  for (const cand of candidates) {
+  const rawCandidates = [question.nameAr, ...(question.acceptedAliases ?? [])];
+  const expanded = new Set<string>();
+  for (const cand of rawCandidates) {
+    if (!cand) continue;
+    expanded.add(cand);
+    const noParens = cand.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+    if (noParens) expanded.add(noParens);
+    for (const m of cand.matchAll(/\(([^)]+)\)/g)) {
+      if (m[1]) expanded.add(m[1].trim());
+    }
+  }
+
+  for (const cand of expanded) {
     const normCand = normalizeArabicFlagText(cand);
     if (!normCand) continue;
     const candNoAl = stripDefiniteArticle(normCand);
@@ -88,8 +105,11 @@ export function isFlagsTextCorrect(
       return true;
     }
 
-    if (candNoAl.length >= 4 && editDistance(inputNoAl, candNoAl) <= 1) {
-      return true;
+    const maxDist = candNoAl.length >= 8 ? 2 : candNoAl.length >= 4 ? 1 : 0;
+    if (maxDist > 0 && Math.abs(inputNoAl.length - candNoAl.length) <= maxDist) {
+      if (editDistance(inputNoAl, candNoAl) <= maxDist) {
+        return true;
+      }
     }
   }
 
@@ -127,7 +147,10 @@ export function haveAllActiveFlagsPlayersAnswered(
   return activeIds.every((id) => isValidPlayerAnswer(answers[id], roundMode));
 }
 
-export function createFlagsGamePatch(room: RoomState): {
+export function createFlagsGamePatch(
+  room: RoomState,
+  aiDeckOverride?: FlagsQuestion[],
+): {
   flagsSettings: FlagsSettings;
   flagsGame: FlagsGameState;
   usedFlagIds: string[];
@@ -150,6 +173,7 @@ export function createFlagsGamePatch(room: RoomState): {
       ? Math.max(10, Math.min(60, Math.round(raw.questionDurationSec)))
       : DEFAULT_FLAGS_SETTINGS.questionDurationSec;
   const speedBonus = typeof raw.speedBonus === 'boolean' ? raw.speedBonus : true;
+  const autoAdvanceSec = normalizeAutoAdvanceSec(raw.autoAdvanceSec);
   const category = normalizeFlagsCategoryId(raw.category);
   const answerMode = normalizeFlagsAnswerMode(raw.answerMode);
 
@@ -159,14 +183,24 @@ export function createFlagsGamePatch(room: RoomState): {
     category,
     answerMode,
     speedBonus,
+    autoAdvanceSec,
   };
 
-  const { deck, nextUsedIds } = pickFlagsQuestionDeck(
-    category,
-    totalRounds,
-    answerMode,
-    room.usedFlagIds ?? [],
-  );
+  let deck: FlagsQuestion[];
+  let nextUsedIds: string[];
+  if (Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0) {
+    deck = aiDeckOverride.slice(0, totalRounds);
+    nextUsedIds = room.usedFlagIds ?? [];
+  } else {
+    const picked = pickFlagsQuestionDeck(
+      category,
+      totalRounds,
+      answerMode,
+      room.usedFlagIds ?? [],
+    );
+    deck = picked.deck;
+    nextUsedIds = picked.nextUsedIds;
+  }
 
   const fallbackFlag = FLAGS_BANK[0];
   const safeDeck: FlagsQuestion[] =
@@ -205,20 +239,24 @@ export function createFlagsGamePatch(room: RoomState): {
     if (typeof scores[id] !== 'number') scores[id] = 0;
   }
 
+  const timerEnabled = room.timerEnabled !== false;
+
   return {
     flagsSettings: settings,
     flagsGame: {
       roundNumber: 1,
       totalRounds: safeDeck.length,
       questionDurationSec,
+      timerEnabled,
       category,
       answerMode,
       speedBonus,
+      autoAdvanceSec,
       phase: 'question',
       questionDeck: safeDeck,
       currentQuestion: firstQuestion,
       questionStartedAt: now,
-      questionEndsAt: now + questionDurationSec * 1000,
+      questionEndsAt: timerEnabled ? now + questionDurationSec * 1000 : null,
       answers: {},
       roundSummary: null,
       matchScores,
@@ -427,6 +465,7 @@ export function applyNextFlagsRound(game: FlagsGameState): FlagsGameState {
 
   const nextQuestion = game.questionDeck[nextRoundNum - 1];
   const now = Date.now();
+  const timerEnabled = game.timerEnabled !== false;
 
   return {
     ...game,
@@ -434,7 +473,7 @@ export function applyNextFlagsRound(game: FlagsGameState): FlagsGameState {
     phase: 'question',
     currentQuestion: nextQuestion,
     questionStartedAt: now,
-    questionEndsAt: now + game.questionDurationSec * 1000,
+    questionEndsAt: timerEnabled ? now + game.questionDurationSec * 1000 : null,
     answers: {},
     roundSummary: null,
   };
@@ -493,5 +532,118 @@ export function chooseFlagsBotAnswer(
   const wrongIndices = [0, 1, 2, 3].filter((idx) => idx !== question.correctIndex);
   return {
     optionIndex: wrongIndices[Math.floor(Math.random() * wrongIndices.length)] ?? 0,
+  };
+}
+
+export type FlagsHostAdjustAction = 'toggle-correct' | 'add-10' | 'sub-10';
+
+export function applyFlagsHostAdjustEntry(
+  room: RoomState,
+  game: FlagsGameState,
+  hostId: string,
+  targetPlayerId: string,
+  action: FlagsHostAdjustAction,
+): { flagsGame: FlagsGameState; scores: Record<string, number> } {
+  if (
+    room.hostId !== hostId ||
+    game.phase !== 'round-results' ||
+    !game.roundSummary
+  ) {
+    return { flagsGame: game, scores: room.scores ?? {} };
+  }
+
+  const summary = game.roundSummary;
+  if (summary.roundMode !== 'typing') {
+    return { flagsGame: game, scores: room.scores ?? {} };
+  }
+  const entryIdx = summary.entries.findIndex((e) => e.playerId === targetPlayerId);
+  if (entryIdx === -1) {
+    return { flagsGame: game, scores: room.scores ?? {} };
+  }
+
+  const target = summary.entries[entryIdx];
+  const nextMatchScores = { ...(game.matchScores ?? {}) };
+  const nextCorrectCounts = { ...(game.correctCounts ?? {}) };
+  const nextRoomScores = { ...(room.scores ?? {}) };
+
+  let nextIsCorrect = target.isCorrect;
+  let nextPoints = target.pointsEarned;
+
+  if (action === 'toggle-correct') {
+    if (!target.isCorrect) {
+      const award =
+        target.pointsEarned > 0 ? target.pointsEarned : FLAGS_BASE_CORRECT_POINTS;
+      const diff = award - target.pointsEarned;
+      nextIsCorrect = true;
+      nextPoints = award;
+      nextCorrectCounts[targetPlayerId] =
+        (nextCorrectCounts[targetPlayerId] ?? 0) + 1;
+      nextMatchScores[targetPlayerId] = Math.max(
+        0,
+        (nextMatchScores[targetPlayerId] ?? 0) + diff,
+      );
+      nextRoomScores[targetPlayerId] = Math.max(
+        0,
+        (nextRoomScores[targetPlayerId] ?? 0) + diff,
+      );
+    } else {
+      const deduct = target.pointsEarned;
+      nextIsCorrect = false;
+      nextPoints = 0;
+      nextCorrectCounts[targetPlayerId] = Math.max(
+        0,
+        (nextCorrectCounts[targetPlayerId] ?? 0) - 1,
+      );
+      nextMatchScores[targetPlayerId] = Math.max(
+        0,
+        (nextMatchScores[targetPlayerId] ?? 0) - deduct,
+      );
+      nextRoomScores[targetPlayerId] = Math.max(
+        0,
+        (nextRoomScores[targetPlayerId] ?? 0) - deduct,
+      );
+    }
+  } else if (action === 'add-10') {
+    nextPoints = target.pointsEarned + 10;
+    nextMatchScores[targetPlayerId] =
+      (nextMatchScores[targetPlayerId] ?? 0) + 10;
+    nextRoomScores[targetPlayerId] =
+      (nextRoomScores[targetPlayerId] ?? 0) + 10;
+  } else if (action === 'sub-10') {
+    nextPoints = Math.max(0, target.pointsEarned - 10);
+    nextMatchScores[targetPlayerId] = Math.max(
+      0,
+      (nextMatchScores[targetPlayerId] ?? 0) - 10,
+    );
+    nextRoomScores[targetPlayerId] = Math.max(
+      0,
+      (nextRoomScores[targetPlayerId] ?? 0) - 10,
+    );
+  }
+
+  const nextEntries = summary.entries.map((entry, idx) =>
+    idx === entryIdx
+      ? {
+          ...entry,
+          isCorrect: nextIsCorrect,
+          pointsEarned: nextPoints,
+        }
+      : entry,
+  );
+
+  const nextCorrectCount = nextEntries.filter((e) => e.isCorrect).length;
+
+  return {
+    flagsGame: {
+      ...game,
+      roundSummary: {
+        ...summary,
+        entries: nextEntries,
+        correctCount: nextCorrectCount,
+      },
+      matchScores: nextMatchScores,
+      correctCounts: nextCorrectCounts,
+    },
+    scores: nextRoomScores,
   };
 }

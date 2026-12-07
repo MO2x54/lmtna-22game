@@ -67,6 +67,7 @@ export function createNextBaraRoundPatch(room: RoomState): {
     outsiderId: outsider.id,
     guessOptions,
     discussionMinutes: settings.discussionMinutes,
+    timerEnabled: room.timerEnabled !== false,
     discussionEndsAt: null,
     readyPlayerIds,
     votes: {},

@@ -3,10 +3,12 @@ import {
   pickIkhdaahomDeck,
 } from '../data/ikhdaahomQuestions';
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
+import { normalizeAutoAdvanceSec } from './autoAdvance';
 import type {
   BotDifficulty,
   IkhdaahomGameState,
   IkhdaahomOption,
+  IkhdaahomQuestion,
   IkhdaahomRoundSummary,
   IkhdaahomSettings,
   Player,
@@ -81,6 +83,7 @@ export function getEffectiveIkhdaahomSettings(room: RoomState): IkhdaahomSetting
       raw?.category ?? DEFAULT_IKHDAAHOM_SETTINGS.category,
     ),
     speedBonus: typeof raw?.speedBonus === 'boolean' ? raw.speedBonus : true,
+    autoAdvanceSec: normalizeAutoAdvanceSec(raw?.autoAdvanceSec),
   };
 }
 
@@ -112,7 +115,10 @@ export function haveAllActiveIkhdaahomVotesCast(
   });
 }
 
-export function createIkhdaahomGamePatch(room: RoomState): {
+export function createIkhdaahomGamePatch(
+  room: RoomState,
+  aiDeckOverride?: IkhdaahomQuestion[],
+): {
   ikhdaahomGame: IkhdaahomGameState;
   ikhdaahomSettings: IkhdaahomSettings;
   usedIkhdaahomQuestionIds: string[];
@@ -124,11 +130,20 @@ export function createIkhdaahomGamePatch(room: RoomState): {
   }
 
   const settings = getEffectiveIkhdaahomSettings(room);
-  const { deck, nextUsedIds } = pickIkhdaahomDeck(
-    settings.totalRounds,
-    room.usedIkhdaahomQuestionIds ?? [],
-    settings.category,
-  );
+  let deck: IkhdaahomQuestion[];
+  let nextUsedIds: string[];
+  if (Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0) {
+    deck = aiDeckOverride.slice(0, settings.totalRounds);
+    nextUsedIds = room.usedIkhdaahomQuestionIds ?? [];
+  } else {
+    const picked = pickIkhdaahomDeck(
+      settings.totalRounds,
+      room.usedIkhdaahomQuestionIds ?? [],
+      settings.category,
+    );
+    deck = picked.deck;
+    nextUsedIds = picked.nextUsedIds;
+  }
 
   const matchScores: Record<string, number> = {};
   const roomScores: Record<string, number> = { ...(room.scores ?? {}) };
@@ -141,17 +156,20 @@ export function createIkhdaahomGamePatch(room: RoomState): {
   }
 
   const now = Date.now();
+  const timerEnabled = room.timerEnabled !== false;
   const ikhdaahomGame: IkhdaahomGameState = {
     roundNumber: 1,
     totalRounds: deck.length,
     bluffDurationSec: settings.bluffDurationSec,
     voteDurationSec: settings.voteDurationSec,
+    timerEnabled,
     category: settings.category,
     speedBonus: settings.speedBonus !== false,
+    autoAdvanceSec: settings.autoAdvanceSec,
     phase: 'writing-bluff',
     questionDeck: deck,
     currentQuestion: deck[0],
-    phaseEndsAt: now + settings.bluffDurationSec * 1000,
+    phaseEndsAt: timerEnabled ? now + settings.bluffDurationSec * 1000 : null,
     votingStartedAt: null,
     bluffs: {},
     options: [],
@@ -240,6 +258,7 @@ export function transitionIkhdaahomToVoting(
   }
 
   const now = Date.now();
+  const timerEnabled = game.timerEnabled !== false;
   return {
     ...game,
     phase: 'voting',
@@ -247,7 +266,7 @@ export function transitionIkhdaahomToVoting(
     votes: {},
     voteSubmittedAt: {},
     votingStartedAt: now,
-    phaseEndsAt: now + game.voteDurationSec * 1000,
+    phaseEndsAt: timerEnabled ? now + game.voteDurationSec * 1000 : null,
   };
 }
 
@@ -436,12 +455,13 @@ export function advanceIkhdaahomRound(
     };
   }
 
+  const timerEnabled = game.timerEnabled !== false;
   return {
     ...game,
     roundNumber: nextRound,
     phase: 'writing-bluff',
     currentQuestion: nextQuestion,
-    phaseEndsAt: Date.now() + game.bluffDurationSec * 1000,
+    phaseEndsAt: timerEnabled ? Date.now() + game.bluffDurationSec * 1000 : null,
     votingStartedAt: null,
     bluffs: {},
     options: [],

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
-  ArrowRight,
   Bot,
   Check,
   CheckCircle2,
@@ -236,12 +235,13 @@ export function LetterChallengeGame({
 
   if (!game) return null;
 
+  const hasTimer = Boolean(game.writingEndsAt);
   const totalDurationMs = game.durationSec * 1000;
   const progressPct =
-    totalDurationMs > 0
+    hasTimer && totalDurationMs > 0
       ? Math.max(0, Math.min(100, (remainingMs / totalDurationMs) * 100))
       : 0;
-  const isLowTime = game.phase === 'writing' && remainingMs <= 10_000;
+  const isLowTime = game.phase === 'writing' && hasTimer && remainingMs <= 10_000;
 
   const filledValidCount = game.categories.filter((cat) =>
     doesAnswerMatchLetter(drafts[cat.id] ?? '', game.currentLetter),
@@ -318,17 +318,6 @@ export function LetterChallengeGame({
             حرف «{game.currentLetter}»
           </span>
         </div>
-
-        {isHost && (
-          <button
-            type="button"
-            onClick={() => void onReturnToLobby()}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[#0E1525] border border-white/10 hover:border-white/25 text-slate-300 hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <ArrowRight className="w-3.5 h-3.5" />
-            <span>رجوع للوبي</span>
-          </button>
-        )}
       </header>
 
       <AnimatePresence mode="wait">
@@ -369,29 +358,38 @@ export function LetterChallengeGame({
                   </div>
                 </div>
 
-                <div
-                  className={`rounded-2xl px-4 py-3 border flex items-center justify-center gap-2.5 shrink-0 tabular-nums transition-colors ${
-                    isLowTime
-                      ? 'bg-rose-500/15 border-rose-400/50 text-rose-200'
-                      : 'bg-[#0E1525] border-white/10 text-amber-300'
-                  }`}
-                >
-                  <Clock className={`w-5 h-5 ${isLowTime ? 'animate-pulse text-rose-300' : ''}`} />
-                  <span dir="ltr" className="font-mono font-extrabold text-2xl sm:text-3xl">
-                    {formatTimer(remainingMs)}
-                  </span>
-                </div>
+                {hasTimer ? (
+                  <div
+                    className={`rounded-2xl px-4 py-3 border flex items-center justify-center gap-2.5 shrink-0 tabular-nums transition-colors ${
+                      isLowTime
+                        ? 'bg-rose-500/15 border-rose-400/50 text-rose-200'
+                        : 'bg-[#0E1525] border-white/10 text-amber-300'
+                    }`}
+                  >
+                    <Clock className={`w-5 h-5 ${isLowTime ? 'animate-pulse text-rose-300' : ''}`} />
+                    <span dir="ltr" className="font-mono font-extrabold text-2xl sm:text-3xl">
+                      {formatTimer(remainingMs)}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl px-4 py-3 border bg-[#0E1525] border-white/10 text-amber-300 flex items-center justify-center gap-2 shrink-0">
+                    <Clock className="w-4 h-4" />
+                    <span className="text-xs font-bold">بدون مؤقت</span>
+                  </div>
+                )}
               </div>
 
               {/* Timer Progress Bar */}
-              <div className="h-2 rounded-full bg-[#0E1525] overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    isLowTime ? 'bg-rose-400' : 'bg-amber-400'
-                  }`}
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
+              {hasTimer && (
+                <div className="h-2 rounded-full bg-[#0E1525] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      isLowTime ? 'bg-rose-400' : 'bg-amber-400'
+                    }`}
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              )}
             </div>
 
             {/* Active Player Input Sheet vs Submitted Waiting View */}
@@ -547,11 +545,22 @@ export function LetterChallengeGame({
 
             {/* Live Players Progress Strip */}
             <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-3">
-              <div className="flex items-center justify-between text-xs text-slate-400 tabular-nums">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 tabular-nums">
                 <span className="font-semibold text-slate-300">حالة اللاعبين في هذه الجولة</span>
-                <span>
-                  أنهى {submittedCount} / {players.length}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span>
+                    أنهى {submittedCount} / {players.length}
+                  </span>
+                  {isHost && !hasTimer && (
+                    <button
+                      type="button"
+                      onClick={() => void onEndWriting()}
+                      className="min-h-[34px] px-3 rounded-xl bg-amber-400/15 border border-amber-400/35 hover:bg-amber-400/25 text-amber-200 font-bold transition-colors cursor-pointer"
+                    >
+                      الانتقال للفرز الآن
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
                 {players.map((p) => {

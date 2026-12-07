@@ -1,16 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type DragEvent } from 'react';
 import {
-  ArrowRight,
+  ArrowDownToLine,
   Bot,
   CheckCircle2,
   Crown,
   Hand,
   RotateCcw,
   Skull,
+  Sparkles,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import {
+  findShayebPairsInHand,
   getActiveShayebTurnPlayerId,
   getShayebDonorPlayerId,
 } from '../../lib/shayebEngine';
@@ -31,6 +33,7 @@ interface ShayebGameProps {
   currentPlayerId: string;
   isHost: boolean;
   onDrawCard: (cardIndex: number) => Promise<void> | void;
+  onDropPair: (cardIds: [string, string]) => Promise<void> | void;
   onRestartGame: () => Promise<void> | void;
   onReturnToLobby: () => void;
 }
@@ -45,19 +48,71 @@ const SUIT_META: Record<
   clubs: { symbol: '♣', colorClass: 'text-slate-900', label: 'سباتي' },
 };
 
-function PlayingCardFace({ card }: { card: ShayebCard }) {
+function PlayingCardFace({
+  card,
+  isSelected,
+  isPairable,
+  isNewlyDrawn,
+  draggable,
+  onClick,
+  onDragStart,
+  onDragEnd,
+  onDragOver,
+  onDrop,
+}: {
+  card: ShayebCard;
+  isSelected: boolean;
+  isPairable: boolean;
+  isNewlyDrawn: boolean;
+  draggable: boolean;
+  onClick: () => void;
+  onDragStart: (e: DragEvent<HTMLButtonElement>) => void;
+  onDragEnd: () => void;
+  onDragOver: (e: DragEvent<HTMLButtonElement>) => void;
+  onDrop: (e: DragEvent<HTMLButtonElement>) => void;
+}) {
   const suit = SUIT_META[card.suit];
   const isShayeb = Boolean(card.isShayeb || card.rank === 'K');
 
   return (
-    <div
+    <button
+      type="button"
       dir="ltr"
-      className={`w-16 h-24 sm:w-20 sm:h-28 rounded-2xl border-2 p-2 flex flex-col justify-between shadow-lg select-none shrink-0 ${
+      draggable={draggable}
+      onClick={onClick}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      aria-pressed={isSelected}
+      aria-label={`ورقة ${card.rank} ${suit.label}${isPairable ? ' — قابلة لتكوين زوج' : ''}`}
+      className={`relative w-16 h-24 sm:w-20 sm:h-28 rounded-2xl border-2 p-2 flex flex-col justify-between shadow-lg select-none shrink-0 transition-transform duration-150 cursor-pointer ${
         isShayeb
           ? 'bg-gradient-to-br from-amber-100 via-white to-amber-200 border-amber-500 ring-2 ring-amber-400/50'
-          : 'bg-gradient-to-br from-white to-slate-100 border-slate-300'
+          : isSelected
+            ? 'bg-gradient-to-br from-amber-50 via-white to-amber-100 border-amber-400 ring-4 ring-amber-400/55 -translate-y-2.5'
+            : isPairable
+              ? 'bg-gradient-to-br from-emerald-50 via-white to-slate-100 border-emerald-400 ring-2 ring-emerald-400/35 [@media(hover:hover)]:hover:-translate-y-1.5'
+              : 'bg-gradient-to-br from-white to-slate-100 border-slate-300 [@media(hover:hover)]:hover:-translate-y-1'
       }`}
     >
+      {isNewlyDrawn && !isSelected && (
+        <span
+          dir="rtl"
+          className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-amber-400 text-[#0D1321] text-[9px] font-display font-extrabold whitespace-nowrap shadow"
+        >
+          مسحوبة
+        </span>
+      )}
+      {isPairable && !isNewlyDrawn && !isSelected && (
+        <span
+          dir="rtl"
+          className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-emerald-400 text-[#0D1321] text-[9px] font-display font-extrabold whitespace-nowrap shadow"
+        >
+          زوج
+        </span>
+      )}
+
       <div className={`flex items-center justify-between text-xs sm:text-sm font-mono font-extrabold leading-none ${suit.colorClass}`}>
         <span>{card.rank}</span>
         <span>{suit.symbol}</span>
@@ -78,7 +133,7 @@ function PlayingCardFace({ card }: { card: ShayebCard }) {
         <span>{card.rank}</span>
         <span>{suit.symbol}</span>
       </div>
-    </div>
+    </button>
   );
 }
 
@@ -89,10 +144,15 @@ export function ShayebGame({
   currentPlayerId,
   isHost,
   onDrawCard,
+  onDropPair,
   onRestartGame,
   onReturnToLobby,
 }: ShayebGameProps) {
   const [isBusy, setIsBusy] = useState(false);
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
+  const [isDropZoneActive, setIsDropZoneActive] = useState(false);
+  const [pairHint, setPairHint] = useState<string | null>(null);
 
   const playersMap = useMemo(() => {
     const map: Record<string, Player> = {};
@@ -102,13 +162,33 @@ export function ShayebGame({
 
   const activeDrawerId = getActiveShayebTurnPlayerId(room.players ?? {}, game);
   const donorId = activeDrawerId ? getShayebDonorPlayerId(game, activeDrawerId) : null;
+  const turnStage = game.turnStage ?? 'draw';
   const isMyTurn = game.phase === 'playing' && activeDrawerId === currentPlayerId;
+  const canDrawFromDonor = isMyTurn && turnStage === 'draw';
+  const isWaitingMyPairDrop = isMyTurn && turnStage === 'discard-pair';
 
   const activeDrawer = activeDrawerId ? playersMap[activeDrawerId] : undefined;
   const donorPlayer = donorId ? playersMap[donorId] : undefined;
   const donorCardCount = donorId ? (game.hands[donorId]?.length ?? 0) : 0;
-  const myHand = game.hands[currentPlayerId] ?? [];
+  const myHand = useMemo(
+    () => game.hands[currentPlayerId] ?? [],
+    [game.hands, currentPlayerId],
+  );
   const loserPlayer = game.loserId ? playersMap[game.loserId] : undefined;
+
+  const availablePairs = useMemo(() => findShayebPairsInHand(myHand), [myHand]);
+  const pairableRanks = useMemo(() => {
+    const set = new Set<string>();
+    for (const [c] of availablePairs) {
+      set.add(c.rank);
+    }
+    return set;
+  }, [availablePairs]);
+
+  const validSelectedCardId = useMemo(
+    () => (selectedCardId && myHand.some((c) => c.id === selectedCardId) ? selectedCardId : null),
+    [selectedCardId, myHand],
+  );
 
   const podiumEntries: PodiumEntry[] = useMemo(() => {
     const entries: PodiumEntry[] = game.winnersOrder.map((wid, idx) => {
@@ -139,14 +219,106 @@ export function ShayebGame({
   }, [game.winnersOrder, game.loserId, game.turnOrder.length, playersMap]);
 
   const handlePickCard = async (idx: number) => {
-    if (!isMyTurn || isBusy) return;
+    if (!canDrawFromDonor || isBusy) return;
     setIsBusy(true);
+    setSelectedCardId(null);
+    setPairHint(null);
     try {
       await onDrawCard(idx);
       sound.click();
     } finally {
       window.setTimeout(() => setIsBusy(false), 260);
     }
+  };
+
+  const handleDropPairAction = async (cardIds: [string, string]) => {
+    if (game.phase !== 'playing' || isBusy) return;
+    setIsBusy(true);
+    setSelectedCardId(null);
+    setDraggedCardId(null);
+    setIsDropZoneActive(false);
+    setPairHint(null);
+    try {
+      await onDropPair(cardIds);
+    } finally {
+      window.setTimeout(() => setIsBusy(false), 220);
+    }
+  };
+
+  const handleHandCardClick = async (card: ShayebCard) => {
+    if (game.phase !== 'playing' || isBusy) return;
+    if (card.isShayeb || card.rank === 'K') {
+      setSelectedCardId(null);
+      setPairHint('ورقة الشايب مفردة ولا تتطابق مع أي ورقة أخرى.');
+      sound.wrong();
+      return;
+    }
+
+    if (!validSelectedCardId) {
+      setSelectedCardId(card.id);
+      setPairHint(
+        pairableRanks.has(card.rank)
+          ? `اختر الورقة الثانية برقم ${card.rank} لإنزال الزوج`
+          : 'لا توجد ورقة ثانية مطابقة لهذه الورقة في يدك الآن',
+      );
+      sound.click();
+      return;
+    }
+
+    if (validSelectedCardId === card.id) {
+      setSelectedCardId(null);
+      setPairHint(null);
+      return;
+    }
+
+    const firstCard = myHand.find((c) => c.id === validSelectedCardId);
+    if (firstCard && firstCard.rank === card.rank && !firstCard.isShayeb) {
+      await handleDropPairAction([firstCard.id, card.id]);
+      return;
+    }
+
+    setSelectedCardId(card.id);
+    setPairHint('اختر ورقتين بنفس الرقم لتكوين زوج وإنزاله');
+    sound.click();
+  };
+
+  const handleDropOntoCard = async (targetCard: ShayebCard) => {
+    if (!draggedCardId || draggedCardId === targetCard.id || isBusy) return;
+    const dragged = myHand.find((c) => c.id === draggedCardId);
+    setDraggedCardId(null);
+    if (
+      !dragged ||
+      dragged.isShayeb ||
+      targetCard.isShayeb ||
+      dragged.rank === 'K' ||
+      dragged.rank !== targetCard.rank
+    ) {
+      setPairHint('يجب سحب ورقة فوق ورقة تطابقها في الرقم فقط');
+      sound.wrong();
+      return;
+    }
+    await handleDropPairAction([dragged.id, targetCard.id]);
+  };
+
+  const handleDropOntoZone = async () => {
+    setIsDropZoneActive(false);
+    if (!draggedCardId || isBusy) return;
+    const dragged = myHand.find((c) => c.id === draggedCardId);
+    setDraggedCardId(null);
+    if (!dragged || dragged.isShayeb || dragged.rank === 'K') {
+      setPairHint('لا يمكن إنزال الشايب أو ورقة مفردة');
+      sound.wrong();
+      return;
+    }
+    const partner = myHand.find(
+      (c) => c.id !== dragged.id && !c.isShayeb && c.rank === dragged.rank,
+    );
+    if (!partner) {
+      setPairHint(`لا يوجد معك ورقة أخرى برقم ${dragged.rank}`);
+      sound.wrong();
+      return;
+    }
+    await handleDropPairAction([dragged.id, partner.id]);
   };
 
   return (
@@ -181,16 +353,6 @@ export function ShayebGame({
               <span>توزيع جديد</span>
             </button>
           )}
-          {isHost && (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="min-h-[40px] px-3.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 text-amber-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>رجوع للغرفة</span>
-            </button>
-          )}
         </div>
       </header>
 
@@ -201,7 +363,7 @@ export function ShayebGame({
           const avatar = getAvatarById(p?.avatarId ?? 'fox');
           const count = game.hands[pid]?.length ?? 0;
           const isTurn = game.phase === 'playing' && pid === activeDrawerId;
-          const isDonor = game.phase === 'playing' && pid === donorId;
+          const isDonor = game.phase === 'playing' && pid === donorId && turnStage === 'draw';
           const isSafe = count === 0;
           const isLoser = game.phase === 'finished' && game.loserId === pid;
 
@@ -241,7 +403,7 @@ export function ShayebGame({
 
               {isTurn && (
                 <span className="block text-center text-[10px] font-bold text-amber-300 bg-amber-400/15 rounded-lg py-0.5">
-                  دور السحب
+                  {turnStage === 'discard-pair' ? 'إنزال الزوج' : 'دور السحب'}
                 </span>
               )}
               {isDonor && !isTurn && (
@@ -284,19 +446,24 @@ export function ShayebGame({
           <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Hand className="w-5 h-5 text-amber-400" />
+                <Hand className="w-5 h-5 text-amber-400 shrink-0" />
                 <h2 className="font-display font-bold text-base sm:text-lg text-white">
-                  {isMyTurn
-                    ? `دورك! اختر ورقة واحدة من يد ${donorPlayer?.name ?? 'اللاعب'}`
-                    : `بانتظار ${activeDrawer?.name ?? '...'} ليسحب ورقة من ${donorPlayer?.name ?? '...'}`}
+                  {isWaitingMyPairDrop
+                    ? 'لديك زوج متشابه! أنزله من يدك بالأسفل قبل انتقال الدور'
+                    : canDrawFromDonor
+                      ? `دورك! اختر ورقة واحدة من يد ${donorPlayer?.name ?? 'اللاعب'}`
+                      : turnStage === 'discard-pair'
+                        ? `${activeDrawer?.name ?? '...'} ينزل الزوج المتشابه من يده...`
+                        : `بانتظار ${activeDrawer?.name ?? '...'} ليسحب ورقة من ${donorPlayer?.name ?? '...'}`}
                 </h2>
               </div>
 
               {game.lastMove && (
                 <span className="text-xs text-slate-300">
-                  {playersMap[game.lastMove.drawerId]?.name ?? 'لاعب'} سحب من{' '}
-                  {playersMap[game.lastMove.donorId]?.name ?? 'لاعب'}
-                  {game.lastMove.matchedPair ? ' وكون زوجاً!' : ''}
+                  {game.lastMove.drawerId === game.lastMove.donorId &&
+                  game.lastMove.matchedPair
+                    ? `${playersMap[game.lastMove.drawerId]?.name ?? 'لاعب'} أنزل زوجاً متطابقاً`
+                    : `${playersMap[game.lastMove.drawerId]?.name ?? 'لاعب'} سحب ورقة من ${playersMap[game.lastMove.donorId]?.name ?? 'لاعب'}`}
                 </span>
               )}
             </div>
@@ -304,24 +471,22 @@ export function ShayebGame({
             {donorCardCount > 0 && (
               <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 py-3">
                 {Array.from({ length: donorCardCount }).map((_, idx) => (
-                  <motion.button
-                    key={`donor-card-${idx}`}
+                  <button
+                    key={`donor-card-${donorId ?? 'none'}-${donorCardCount}-${idx}`}
                     type="button"
-                    disabled={!isMyTurn || isBusy}
-                    whileHover={isMyTurn ? { y: -8 } : undefined}
-                    whileTap={isMyTurn ? { scale: 0.96 } : undefined}
+                    disabled={!canDrawFromDonor || isBusy}
                     onClick={() => handlePickCard(idx)}
                     aria-label={`سحب الورقة رقم ${idx + 1}`}
-                    className={`w-14 h-22 sm:w-16 sm:h-24 rounded-2xl border-2 flex items-center justify-center transition-all shadow-md ${
-                      isMyTurn
-                        ? 'bg-gradient-to-br from-amber-500/25 via-[#1C2A48] to-[#0E1525] border-amber-400/70 hover:border-amber-300 cursor-pointer'
-                        : 'bg-gradient-to-br from-[#1A2640] to-[#0E1525] border-white/15 opacity-75 cursor-default'
+                    className={`w-14 h-22 sm:w-16 sm:h-24 rounded-2xl border-2 flex items-center justify-center transition-transform duration-150 shadow-md select-none ${
+                      canDrawFromDonor
+                        ? 'bg-gradient-to-br from-amber-500/25 via-[#1C2A48] to-[#0E1525] border-amber-400/70 hover:border-amber-300 [@media(hover:hover)]:hover:-translate-y-2 active:scale-95 cursor-pointer'
+                        : 'bg-gradient-to-br from-[#1A2640] to-[#0E1525] border-white/15 opacity-70 cursor-default'
                     }`}
                   >
                     <span className="font-display font-extrabold text-lg text-amber-300/80">
                       ؟
                     </span>
-                  </motion.button>
+                  </button>
                 ))}
               </div>
             )}
@@ -329,7 +494,10 @@ export function ShayebGame({
             {game.lastDiscardedPair && (
               <div className="pt-3 border-t border-white/[0.07] flex items-center justify-center gap-3 text-xs text-slate-400">
                 <span>آخر زوج مستبعد:</span>
-                <span className="px-2.5 py-1 rounded-xl bg-[#0E1525] border border-white/10 font-mono font-bold text-white" dir="ltr">
+                <span
+                  className="px-2.5 py-1 rounded-xl bg-[#0E1525] border border-white/10 font-mono font-bold text-white"
+                  dir="ltr"
+                >
                   {game.lastDiscardedPair[0].rank}
                   {SUIT_META[game.lastDiscardedPair[0].suit].symbol} +{' '}
                   {game.lastDiscardedPair[1].rank}
@@ -339,12 +507,20 @@ export function ShayebGame({
             )}
           </section>
 
-          {/* My Hand */}
+          {/* My Hand + Manual Pair Drop Zone */}
           <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display font-bold text-base text-white">
-                أوراقك الحالية ({myHand.length})
-              </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <h3 className="font-display font-bold text-base text-white">
+                  أوراقك الحالية ({myHand.length})
+                </h3>
+                {availablePairs.length > 0 && (
+                  <p className="text-xs text-emerald-300 font-medium">
+                    معك {availablePairs.length === 1 ? 'زوج متشابه' : `${availablePairs.length} أزواج متشابهة`} — اضغط الورقتين المتطابقتين أو اسحبهما للإنزال
+                  </p>
+                )}
+              </div>
+
               {myHand.some((c) => c.isShayeb || c.rank === 'K') && (
                 <span className="px-3 py-1 rounded-full bg-rose-500/15 border border-rose-400/35 text-rose-200 text-xs font-bold">
                   انتبه: الشايب في يدك الآن!
@@ -352,15 +528,104 @@ export function ShayebGame({
               )}
             </div>
 
+            {/* Interactive Drop Zone / Quick Pair Actions when player holds matching pairs */}
+            {availablePairs.length > 0 && (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDropZoneActive(true);
+                }}
+                onDragLeave={() => setIsDropZoneActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  void handleDropOntoZone();
+                }}
+                className={`rounded-2xl border-2 border-dashed p-3.5 sm:p-4 transition-colors space-y-3 ${
+                  isDropZoneActive
+                    ? 'bg-emerald-500/20 border-emerald-300'
+                    : isWaitingMyPairDrop
+                      ? 'bg-emerald-500/10 border-emerald-400/60'
+                      : 'bg-[#0E1525]/80 border-emerald-400/35'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-200">
+                    <ArrowDownToLine className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>
+                      اسحب الورقة إلى هنا أو فوق توأمها لإنزال الزوج المتشابه
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {availablePairs.map(([c1, c2]) => (
+                      <button
+                        key={`${c1.id}-${c2.id}`}
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleDropPairAction([c1.id, c2.id])}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 text-[#0D1321] text-xs font-display font-extrabold inline-flex items-center gap-1.5 shadow transition-colors cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span dir="ltr">
+                          {c1.rank}
+                          {SUIT_META[c1.suit].symbol} + {c2.rank}
+                          {SUIT_META[c2.suit].symbol}
+                        </span>
+                        <span>إنزال الزوج</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {pairHint && (
+              <p className="text-xs text-amber-300 font-semibold text-center">
+                {pairHint}
+              </p>
+            )}
+
             {myHand.length === 0 ? (
               <div className="py-6 text-center text-emerald-300 font-display font-bold text-base">
                 تخلصت من جميع أوراقك وأنت في أمان!
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
-                {myHand.map((card) => (
-                  <PlayingCardFace key={card.id} card={card} />
-                ))}
+              <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 pt-2">
+                {myHand.map((card) => {
+                  const isPairable = pairableRanks.has(card.rank);
+                  const isNewlyDrawn = game.lastDrawnCardId === card.id;
+                  return (
+                    <PlayingCardFace
+                      key={card.id}
+                      card={card}
+                      isSelected={validSelectedCardId === card.id}
+                      isPairable={isPairable}
+                      isNewlyDrawn={isNewlyDrawn}
+                      draggable={!isBusy && !card.isShayeb && card.rank !== 'K'}
+                      onClick={() => {
+                        void handleHandCardClick(card);
+                      }}
+                      onDragStart={(e) => {
+                        setDraggedCardId(card.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', card.id);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedCardId(null);
+                        setIsDropZoneActive(false);
+                      }}
+                      onDragOver={(e) => {
+                        if (draggedCardId && draggedCardId !== card.id) {
+                          e.preventDefault();
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        void handleDropOntoCard(card);
+                      }}
+                    />
+                  );
+                })}
               </div>
             )}
           </section>

@@ -1,4 +1,3 @@
-import { ArrowRight } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import { getBaraCategoryLabel } from '../../data/baraWords';
 import type { BaraPhase, ConnectionMode, Player, RoomState } from '../../types/game';
@@ -16,7 +15,7 @@ interface BaraElSalfaGameProps {
   mode: ConnectionMode;
   onMarkReady: () => void;
   onBeginDiscussion: () => void;
-  onBeginVoting: () => void;
+  onBeginVoting: () => Promise<void> | void;
   onCastVote: (targetPlayerId: string) => void;
   onFinalizeVoting: () => void;
   onSubmitOutsiderGuess: (word: string) => void;
@@ -65,66 +64,40 @@ export function BaraElSalfaGame({
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-9 space-y-6">
       {/* Compact Game Top Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-white/[0.07]">
-        <div className="flex items-center justify-between md:justify-start gap-4">
-          <div>
-            <div className="flex items-center gap-2 text-xs text-slate-400 tabular-nums">
-              <span>غرفة {room.code}</span>
-              <span aria-hidden="true">·</span>
-              <span>الجولة {game.roundNumber}</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-amber-300">{categoryLabel}</span>
-            </div>
-            <h1 className="font-display font-extrabold text-2xl text-white">
-              برا السالفة
-            </h1>
+        <div>
+          <div className="flex items-center gap-2 text-xs text-slate-400 tabular-nums">
+            <span>غرفة {room.code}</span>
+            <span aria-hidden="true">·</span>
+            <span>الجولة {game.roundNumber}</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-amber-300">{categoryLabel}</span>
           </div>
-
-          {isHost && game.phase !== 'results' && (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="md:hidden min-h-[40px] px-3 rounded-xl bg-[#161F33] border border-white/10 text-xs font-semibold text-slate-300 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>للوبي</span>
-            </button>
-          )}
+          <h1 className="font-display font-extrabold text-2xl text-white">
+            برا السالفة
+          </h1>
         </div>
 
         {/* Clean Unboxed Phase Stepper */}
-        <div className="flex items-center justify-between md:justify-end gap-4">
-          <nav aria-label="مراحل اللعبة" className="flex items-center gap-3 sm:gap-5 text-xs sm:text-sm overflow-x-auto">
-            {PHASE_STEPS.map((step, idx) => {
-              const isCurrent = idx === activeStepIndex;
-              const isPast = idx < activeStepIndex;
-              return (
-                <span
-                  key={step.id}
-                  className={`whitespace-nowrap shrink-0 transition-colors ${
-                    isCurrent
-                      ? 'text-amber-300 font-display font-bold'
-                      : isPast
-                        ? 'text-slate-300'
-                        : 'text-slate-500'
-                  }`}
-                >
-                  {step.label}
-                </span>
-              );
-            })}
-          </nav>
-
-          {isHost && game.phase !== 'results' && (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="hidden md:inline-flex min-h-[40px] px-3.5 rounded-xl bg-[#161F33] border border-white/10 hover:border-white/25 text-xs font-semibold text-slate-300 hover:text-white items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>رجوع للوبي</span>
-            </button>
-          )}
-        </div>
+        <nav aria-label="مراحل اللعبة" className="flex items-center gap-3 sm:gap-5 text-xs sm:text-sm overflow-x-auto">
+          {PHASE_STEPS.map((step, idx) => {
+            const isCurrent = idx === activeStepIndex;
+            const isPast = idx < activeStepIndex;
+            return (
+              <span
+                key={step.id}
+                className={`whitespace-nowrap shrink-0 transition-colors ${
+                  isCurrent
+                    ? 'text-amber-300 font-display font-bold'
+                    : isPast
+                      ? 'text-slate-300'
+                      : 'text-slate-500'
+                }`}
+              >
+                {step.label}
+              </span>
+            );
+          })}
+        </nav>
       </div>
 
       {/* Active Phase Content */}

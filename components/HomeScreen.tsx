@@ -152,7 +152,7 @@ export function HomeScreen({
                 <span className="text-slate-400 text-xs">{selectedAvatar.label}</span>
               </div>
               <div
-                className="grid grid-cols-6 gap-2 sm:gap-2.5"
+                className="grid grid-cols-4 sm:grid-cols-7 gap-2 sm:gap-2.5"
                 role="radiogroup"
                 aria-label="اختيار الأفاتار"
               >
@@ -167,13 +167,18 @@ export function HomeScreen({
                       aria-label={avatar.label}
                       whileTap={{ scale: 0.92 }}
                       onClick={() => onAvatarChange(avatar.id)}
-                      className={`min-h-[48px] rounded-2xl flex items-center justify-center text-2xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                      className={`min-h-[58px] py-1.5 px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                         isSelected
                           ? 'bg-amber-400/20 border-2 border-amber-400 shadow-sm shadow-amber-500/15 scale-[1.03]'
                           : 'bg-[#0E1525] border border-white/[0.07] hover:border-white/20 hover:bg-[#1A253D]'
                       }`}
                     >
-                      <span aria-hidden="true">{avatar.emoji}</span>
+                      <span className="text-2xl leading-none" aria-hidden="true">
+                        {avatar.emoji}
+                      </span>
+                      <span className="text-[10px] font-semibold text-slate-300 leading-tight truncate max-w-full px-0.5">
+                        {avatar.label}
+                      </span>
                     </motion.button>
                   );
                 })}

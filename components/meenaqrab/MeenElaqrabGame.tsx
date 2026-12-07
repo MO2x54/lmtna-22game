@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  ArrowRight,
   Bot,
   CheckCircle2,
   Clock,
@@ -12,6 +11,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getSharedQuizCategoryLabel } from '../../data/quizCategories';
+import { useAutoAdvance } from '../../hooks/useAutoAdvance';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import {
   formatMeenElaqrabNumber,
@@ -65,6 +65,18 @@ export function MeenElaqrabGame({
   const myGuess = game.guesses[currentPlayerId];
   const hasSubmitted = typeof myGuess === 'number' && Number.isFinite(myGuess);
 
+  const {
+    autoAdvanceSec,
+    remainingSec: autoAdvanceRemainingSec,
+    cancelAutoAdvance,
+  } = useAutoAdvance({
+    active: game.phase === 'round-results' && Boolean(game.roundSummary),
+    isHost,
+    roundKey: game.roundNumber,
+    autoAdvanceSec: game.autoAdvanceSec,
+    onAdvance: onNextRound,
+  });
+
   const playersMap = useMemo(() => {
     const map: Record<string, Player> = {};
     for (const p of players) map[p.id] = p;
@@ -90,7 +102,7 @@ export function MeenElaqrabGame({
     }
   }, [game.phase, game.roundNumber, currentPlayerId, game.roundSummary]);
 
-  useCountdownSound(remainingSec, game.phase === 'guessing');
+  useCountdownSound(remainingSec, game.phase === 'guessing' && Boolean(game.phaseEndsAt));
 
   useEffect(() => {
     if (game.phase !== 'guessing' || !game.phaseEndsAt) {
@@ -165,6 +177,7 @@ export function MeenElaqrabGame({
     });
   }, [players, game.matchScores]);
 
+  const hasTimer = Boolean(game.phaseEndsAt);
   const guessedCount = players.filter(
     (p) => typeof game.guesses[p.id] === 'number',
   ).length;
@@ -202,29 +215,24 @@ export function MeenElaqrabGame({
         </div>
 
         <div className="flex items-center gap-2.5">
-          {game.phase === 'guessing' && (
-            <div
-              className={`min-h-[40px] px-3.5 rounded-xl border flex items-center gap-1.5 font-mono font-bold text-sm tabular-nums ${
-                remainingSec <= 5
-                  ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
-                  : 'bg-[#0E1525] border-white/10 text-amber-300'
-              }`}
-            >
-              <Clock className="w-4 h-4" />
-              <span dir="ltr">{formatSec(remainingSec)}</span>
-            </div>
-          )}
-
-          {isHost && (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="min-h-[40px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>رجوع للغرفة</span>
-            </button>
-          )}
+          {game.phase === 'guessing' &&
+            (hasTimer ? (
+              <div
+                className={`min-h-[40px] px-3.5 rounded-xl border flex items-center gap-1.5 font-mono font-bold text-sm tabular-nums ${
+                  remainingSec <= 5
+                    ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                    : 'bg-[#0E1525] border-white/10 text-amber-300'
+                }`}
+              >
+                <Clock className="w-4 h-4" />
+                <span dir="ltr">{formatSec(remainingSec)}</span>
+              </div>
+            ) : (
+              <div className="min-h-[40px] px-3.5 rounded-xl border bg-[#0E1525] border-white/10 text-slate-300 flex items-center gap-1.5 text-xs font-bold">
+                <Clock className="w-4 h-4 text-slate-400" />
+                <span>بدون مؤقت</span>
+              </div>
+            ))}
         </div>
       </header>
 
@@ -248,7 +256,7 @@ export function MeenElaqrabGame({
                 </h2>
               </div>
 
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
                 <div className="space-y-2">
                   <label
                     htmlFor="meen-elaqrab-input"
@@ -259,11 +267,26 @@ export function MeenElaqrabGame({
                   <div className="flex flex-col sm:flex-row gap-3">
                     <input
                       id="meen-elaqrab-input"
+                      name={`meen_elaqrab_guess_${game.roundNumber}_${game.startedAt ?? 0}`}
                       type="text"
                       inputMode="decimal"
                       dir="ltr"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      aria-autocomplete="none"
+                      data-form-type="other"
+                      data-lpignore="true"
+                      enterKeyHint="send"
                       value={rawInput}
                       onChange={(e) => setRawInput(e.target.value)}
+                      onFocus={(e) => {
+                        const target = e.currentTarget;
+                        window.setTimeout(() => {
+                          target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                        }, 240);
+                      }}
                       placeholder="0"
                       className="flex-1 h-14 px-4 rounded-2xl bg-[#0E1525] border border-white/10 text-white text-xl font-mono font-bold text-center focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20"
                     />
@@ -300,9 +323,22 @@ export function MeenElaqrabGame({
                 <span className="text-xs text-slate-400">
                   أجاب {guessedCount} من {players.length} لاعبين
                 </span>
-                <span className="text-xs text-slate-400">
-                  تُكشف الإجابة تلقائياً عند إجابة الجميع أو انتهاء الوقت.
-                </span>
+                {isHost && !hasTimer ? (
+                  <button
+                    type="button"
+                    onClick={() => void onRevealRound()}
+                    className="min-h-[38px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <span>كشف الإجابة الآن</span>
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <span className="text-xs text-slate-400">
+                    {hasTimer
+                      ? 'تُكشف الإجابة تلقائياً عند إجابة الجميع أو انتهاء الوقت.'
+                      : 'تُكشف الإجابة تلقائياً عند إجابة الجميع.'}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -478,25 +514,43 @@ export function MeenElaqrabGame({
                 </div>
               )}
 
-              <div className="pt-3 border-t border-white/[0.07] flex justify-end">
+              <div className="pt-3 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
+                {autoAdvanceSec > 0 ? (
+                  <span className="text-xs font-semibold text-amber-300 tabular-nums inline-flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>
+                      {game.roundNumber >= game.totalRounds
+                        ? `الانتقال للنتيجة النهائية تلقائياً خلال ${autoAdvanceRemainingSec} ث...`
+                        : `الانتقال للسؤال التالي تلقائياً خلال ${autoAdvanceRemainingSec} ث...`}
+                    </span>
+                  </span>
+                ) : (
+                  <span />
+                )}
+
                 {isHost ? (
                   <button
                     type="button"
-                    onClick={onNextRound}
+                    onClick={() => {
+                      cancelAutoAdvance();
+                      void onNextRound();
+                    }}
                     className="min-h-[46px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
                   >
                     <span>
                       {game.roundNumber >= game.totalRounds
                         ? 'عرض النتيجة النهائية'
-                        : 'السؤال التالي'}
+                        : autoAdvanceSec > 0
+                          ? 'السؤال التالي الآن'
+                          : 'السؤال التالي'}
                     </span>
                     <ArrowLeft className="w-4 h-4" />
                   </button>
-                ) : (
+                ) : autoAdvanceSec <= 0 ? (
                   <span className="text-xs text-slate-400">
                     بانتظار صاحب الغرفة للانتقال للسؤال التالي...
                   </span>
-                )}
+                ) : null}
               </div>
             </div>
           </motion.section>

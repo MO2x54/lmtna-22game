@@ -165,7 +165,7 @@ export function pickCategorizedDeck<T extends CategorizedQuizItem>(params: {
 
   const nextUsedIds = Array.from(
     new Set([...baseUsed, ...chosen.map((c) => c.id)]),
-  ).slice(-160);
+  ).slice(-450);
 
   return { deck: chosen, nextUsedIds };
 }

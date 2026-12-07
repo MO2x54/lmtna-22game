@@ -216,7 +216,8 @@ export function TelephoneStepView({
     onSubmitDrawing(localStrokes);
   };
 
-  const isUrgent = remainingSec <= 10 && remainingSec > 0;
+  const hasTimer = Boolean(game.stepEndsAt);
+  const isUrgent = hasTimer && remainingSec <= 10 && remainingSec > 0;
   const stepTitle =
     stepType === 'write'
       ? 'اكتب جملتك السرية'
@@ -261,17 +262,36 @@ export function TelephoneStepView({
           </div>
         </div>
 
-        <div
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl border self-start sm:self-center shrink-0 tabular-nums transition-colors ${
-            isUrgent
-              ? 'bg-rose-500/15 border-rose-400/45 text-rose-200'
-              : 'bg-[#0E1525] border-white/[0.08] text-amber-300'
-          }`}
-        >
-          <Clock className="w-4 h-4 shrink-0" />
-          <span dir="ltr" className="font-mono font-bold text-lg">
-            {formatTimer(remainingSec)}
-          </span>
+        <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+          {hasTimer ? (
+            <div
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl border tabular-nums transition-colors ${
+                isUrgent
+                  ? 'bg-rose-500/15 border-rose-400/45 text-rose-200'
+                  : 'bg-[#0E1525] border-white/[0.08] text-amber-300'
+              }`}
+            >
+              <Clock className="w-4 h-4 shrink-0" />
+              <span dir="ltr" className="font-mono font-bold text-lg">
+                {formatTimer(remainingSec)}
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl border bg-[#0E1525] border-white/[0.08] text-amber-300">
+              <Clock className="w-4 h-4 shrink-0" />
+              <span className="text-xs font-bold">بدون مؤقت</span>
+            </div>
+          )}
+
+          {isHost && !hasTimer && (
+            <button
+              type="button"
+              onClick={onAdvanceStep}
+              className="min-h-[40px] px-3.5 rounded-xl bg-amber-400/15 border border-amber-400/35 hover:bg-amber-400/25 text-xs font-bold text-amber-200 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              الانتقال للمرحلة التالية
+            </button>
+          )}
         </div>
       </div>
 

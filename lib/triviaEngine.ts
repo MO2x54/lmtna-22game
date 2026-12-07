@@ -1,4 +1,5 @@
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
+import { normalizeAutoAdvanceSec } from './autoAdvance';
 import {
   DEFAULT_TRIVIA_SETTINGS,
   pickTriviaQuestionDeck,
@@ -43,7 +44,10 @@ export function haveAllActiveTriviaPlayersAnswered(
   });
 }
 
-export function createTriviaGamePatch(room: RoomState): {
+export function createTriviaGamePatch(
+  room: RoomState,
+  aiDeckOverride?: TriviaQuestion[],
+): {
   triviaSettings: TriviaSettings;
   triviaGame: TriviaGameState;
   usedTriviaQuestionIds: string[];
@@ -66,19 +70,31 @@ export function createTriviaGamePatch(room: RoomState): {
       ? Math.max(10, Math.min(60, Math.round(raw.questionDurationSec)))
       : DEFAULT_TRIVIA_SETTINGS.questionDurationSec;
   const speedBonus = typeof raw.speedBonus === 'boolean' ? raw.speedBonus : true;
+  const autoAdvanceSec = normalizeAutoAdvanceSec(raw.autoAdvanceSec);
   const category = normalizeSharedQuizCategoryId(raw.category);
+  const timerEnabled = room.timerEnabled !== false;
   const settings: TriviaSettings = {
     totalRounds,
     questionDurationSec,
     category,
     speedBonus,
+    autoAdvanceSec,
   };
 
-  const { deck, nextUsedIds } = pickTriviaQuestionDeck(
-    category,
-    totalRounds,
-    room.usedTriviaQuestionIds ?? [],
-  );
+  let deck: TriviaQuestion[];
+  let nextUsedIds: string[];
+  if (Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0) {
+    deck = aiDeckOverride.slice(0, totalRounds);
+    nextUsedIds = room.usedTriviaQuestionIds ?? [];
+  } else {
+    const picked = pickTriviaQuestionDeck(
+      category,
+      totalRounds,
+      room.usedTriviaQuestionIds ?? [],
+    );
+    deck = picked.deck;
+    nextUsedIds = picked.nextUsedIds;
+  }
   const safeDeck = deck.length > 0 ? deck : [TRIVIA_QUESTIONS[0]];
   const firstQuestion = safeDeck[0];
 
@@ -105,11 +121,13 @@ export function createTriviaGamePatch(room: RoomState): {
       questionDurationSec,
       category,
       speedBonus,
+      autoAdvanceSec,
+      timerEnabled,
       phase: 'question',
       questionDeck: safeDeck,
       currentQuestion: firstQuestion,
       questionStartedAt: now,
-      questionEndsAt: now + questionDurationSec * 1000,
+      questionEndsAt: timerEnabled ? now + questionDurationSec * 1000 : null,
       answers: {},
       roundSummary: null,
       matchScores,
@@ -302,7 +320,8 @@ export function applyNextTriviaRound(
     phase: 'question',
     currentQuestion: nextQuestion,
     questionStartedAt: now,
-    questionEndsAt: now + game.questionDurationSec * 1000,
+    questionEndsAt:
+      game.timerEnabled !== false ? now + game.questionDurationSec * 1000 : null,
     answers: {},
     roundSummary: null,
   };

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
-  ArrowRight,
   Award,
   BookOpen,
   CheckCircle2,
@@ -18,6 +17,7 @@ import {
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getProverbsCategoryLabel } from '../../data/proverbsData';
+import { useAutoAdvance } from '../../hooks/useAutoAdvance';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { getBotDifficultyLabel } from '../../lib/botEngine';
 import { sound } from '../../lib/sound';
@@ -30,11 +30,16 @@ interface ProverbsGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
+  isGeneratingQuestions?: boolean;
   onSubmitAnswer: (payload: {
     optionIndex?: number | null;
     text?: string;
   }) => Promise<void> | void;
   onRevealRound: () => Promise<void> | void;
+  onAdjustScore: (
+    targetPlayerId: string,
+    action: 'toggle-correct' | 'add-10' | 'sub-10',
+  ) => Promise<void> | void;
   onNextRound: () => Promise<void> | void;
   onRestartGame: () => Promise<void> | void;
   onReturnToLobby: () => void;
@@ -54,8 +59,10 @@ export function ProverbsGame({
   players,
   currentPlayerId,
   isHost,
+  isGeneratingQuestions = false,
   onSubmitAnswer,
   onRevealRound,
+  onAdjustScore,
   onNextRound,
   onRestartGame,
   onReturnToLobby,
@@ -84,7 +91,12 @@ export function ProverbsGame({
 
   useEffect(() => {
     setTypedCompletion('');
-    if (game.phase === 'question' && isTypingRound) {
+    if (
+      game.phase === 'question' &&
+      isTypingRound &&
+      typeof window !== 'undefined' &&
+      window.matchMedia('(pointer: fine)').matches
+    ) {
       const id = window.setTimeout(() => typingInputRef.current?.focus(), 60);
       return () => window.clearTimeout(id);
     }
@@ -99,6 +111,7 @@ export function ProverbsGame({
     return () => window.clearInterval(id);
   }, [game.phase, game.questionEndsAt]);
 
+  const hasTimer = Boolean(game.questionEndsAt);
   const remainingMs =
     game.phase === 'question' && game.questionEndsAt
       ? Math.max(0, game.questionEndsAt - now)
@@ -106,7 +119,9 @@ export function ProverbsGame({
   const remainingSec = Math.ceil(remainingMs / 1000);
   const totalMs = Math.max(1000, game.questionDurationSec * 1000);
   const progressRatio =
-    game.phase === 'question' ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
+    game.phase === 'question' && hasTimer
+      ? Math.max(0, Math.min(1, remainingMs / totalMs))
+      : 0;
 
   // Auto-reveal when countdown reaches zero (driven by Host)
   useEffect(() => {
@@ -153,13 +168,25 @@ export function ProverbsGame({
   }, [players, game.matchScores, game.correctCounts]);
 
   const myStreak = game.streaks?.[currentPlayerId] ?? 0;
-  const isUrgent = game.phase === 'question' && remainingSec <= 5;
+  const isUrgent = game.phase === 'question' && hasTimer && remainingSec <= 5;
 
-  useCountdownSound(remainingSec, game.phase === 'question');
+  useCountdownSound(remainingSec, game.phase === 'question' && hasTimer);
 
   const summary = game.roundSummary;
   const isResults = game.phase === 'round-results' && Boolean(summary);
   const myEntry = summary?.entries.find((e) => e.playerId === currentPlayerId);
+
+  const {
+    autoAdvanceSec,
+    remainingSec: autoAdvanceRemainingSec,
+    cancelAutoAdvance,
+  } = useAutoAdvance({
+    active: isResults,
+    isHost,
+    roundKey: game.roundNumber,
+    autoAdvanceSec: game.autoAdvanceSec,
+    onAdvance: onNextRound,
+  });
 
   useEffect(() => {
     if (!isResults) return;
@@ -200,7 +227,8 @@ export function ProverbsGame({
           })}
           currentPlayerId={currentPlayerId}
           isHost={isHost}
-          playAgainLabel="العب مرة أخرى"
+          isBusy={isGeneratingQuestions}
+          playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'العب مرة أخرى'}
           lobbyLabel="رجوع للغرفة"
           waitingMessage="بانتظار صاحب الغرفة لبدء مسابقة جديدة أو العودة للغرفة"
           onPlayAgain={() => void onRestartGame()}
@@ -239,25 +267,14 @@ export function ProverbsGame({
           <span className="text-slate-400">{getDifficultyLabel(question.difficulty)}</span>
         </div>
 
-        <div className="flex items-center gap-3">
-          {myStreak >= 2 && (
+        {myStreak >= 2 && (
+          <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-300 tabular-nums">
               <Flame className="w-4 h-4 text-orange-400" />
               <span>سلسلة ×{myStreak}</span>
             </span>
-          )}
-
-          {isHost && (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#161F33] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-slate-300 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>رجوع للغرفة</span>
-            </button>
-          )}
-        </div>
+          </div>
+        )}
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -271,23 +288,32 @@ export function ProverbsGame({
                   <span className="text-slate-400">
                     تمت الإجابة: <strong className="text-white">{answeredCount}</strong> / {players.length}
                   </span>
-                  <span
-                    className={`inline-flex items-center gap-1.5 font-mono font-bold ${
-                      isUrgent ? 'text-rose-400' : 'text-amber-300'
-                    }`}
-                  >
-                    <Clock className="w-4 h-4" />
-                    <span>{remainingSec} ثانية</span>
-                  </span>
+                  {hasTimer ? (
+                    <span
+                      className={`inline-flex items-center gap-1.5 font-mono font-bold ${
+                        isUrgent ? 'text-rose-400' : 'text-amber-300'
+                      }`}
+                    >
+                      <Clock className="w-4 h-4" />
+                      <span>{remainingSec} ثانية</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
+                      <Clock className="w-4 h-4" />
+                      <span>بدون مؤقت</span>
+                    </span>
+                  )}
                 </div>
-                <div className="h-2 rounded-full bg-[#0E1525] overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-transform duration-200 origin-right ${
-                      isUrgent ? 'bg-rose-500' : 'bg-amber-400'
-                    }`}
-                    style={{ transform: `scaleX(${progressRatio})` }}
-                  />
-                </div>
+                {hasTimer && (
+                  <div className="h-2 rounded-full bg-[#0E1525] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-transform duration-200 origin-right ${
+                        isUrgent ? 'bg-rose-500' : 'bg-amber-400'
+                      }`}
+                      style={{ transform: `scaleX(${progressRatio})` }}
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -333,9 +359,21 @@ export function ProverbsGame({
                   <form onSubmit={handleTypingSubmit} className="flex flex-col sm:flex-row gap-3">
                     <input
                       ref={typingInputRef}
+                      name={`proverbs_input_${game.roundNumber}`}
                       type="text"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      enterKeyHint="send"
                       value={typedCompletion}
                       onChange={(e) => setTypedCompletion(e.target.value)}
+                      onFocus={(e) => {
+                        const target = e.currentTarget;
+                        window.setTimeout(() => {
+                          target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                        }, 240);
+                      }}
                       disabled={hasAnswered}
                       placeholder={
                         hasAnswered
@@ -343,7 +381,7 @@ export function ProverbsGame({
                           : 'اكتب التكملة الناقصة للمثل هنا...'
                       }
                       maxLength={80}
-                      className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#0E1525] border border-white/15 focus:border-amber-400 text-white placeholder:text-slate-500 text-sm sm:text-base font-semibold outline-none disabled:opacity-70"
+                      className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#0E1525] border border-white/15 focus:border-amber-400 text-white placeholder:text-slate-500 text-base font-semibold outline-none disabled:opacity-70"
                     />
                     <motion.button
                       type="submit"
@@ -516,70 +554,208 @@ export function ProverbsGame({
                       if (!p) return null;
                       const avatar = getAvatarById(p.avatarId);
                       const isFastest = summary.fastestCorrectId === entry.playerId;
+                      const isTypingSummary = summary.roundMode === 'typing';
+                      const optionLetter =
+                        !isTypingSummary &&
+                        entry.optionIndex !== null &&
+                        entry.optionIndex >= 0
+                          ? OPTION_LETTERS[entry.optionIndex]
+                          : null;
+                      const playerAnswerDisplay = isTypingSummary
+                        ? entry.text?.trim() || null
+                        : entry.optionIndex !== null &&
+                            entry.optionIndex >= 0 &&
+                            question.options[entry.optionIndex]
+                          ? question.options[entry.optionIndex]
+                          : null;
                       return (
                         <div
                           key={entry.playerId}
-                          className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-[#0E1525] border border-white/[0.06]"
+                          className="p-3 rounded-xl bg-[#0E1525] border border-white/[0.06] space-y-2.5"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div
-                              className={`w-8 h-8 rounded-lg ${avatar.bgClass} flex items-center justify-center text-sm shrink-0`}
-                              aria-hidden="true"
+                          <div className="flex items-center justify-between gap-2.5">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div
+                                className={`w-8 h-8 rounded-lg ${avatar.bgClass} flex items-center justify-center text-sm shrink-0`}
+                                aria-hidden="true"
+                              >
+                                {avatar.emoji}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                                  <span>{p.name}</span>
+                                  {isFastest && (
+                                    <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-slate-400 truncate tabular-nums">
+                                  {entry.isCorrect
+                                    ? `إجابة صحيحة · ${((entry.responseMs ?? 0) / 1000).toFixed(1)} ث`
+                                    : playerAnswerDisplay
+                                      ? 'إجابة غير صحيحة'
+                                      : 'لم يُجب'}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
+                                entry.pointsEarned > 0 ? 'text-emerald-400' : 'text-slate-500'
+                              }`}
                             >
-                              {avatar.emoji}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-white truncate flex items-center gap-1">
-                                <span>{p.name}</span>
-                                {isFastest && (
-                                  <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                                )}
-                              </div>
-                              <div className="text-[11px] text-slate-400 truncate tabular-nums">
-                                {entry.isCorrect
-                                  ? `صح · ${((entry.responseMs ?? 0) / 1000).toFixed(1)} ث`
-                                  : entry.text
-                                    ? `كتب: ${entry.text}`
-                                    : entry.optionIndex === null
-                                      ? 'لم يُجب'
-                                      : 'خطأ'}
-                              </div>
-                            </div>
+                              {entry.pointsEarned > 0 ? `+${entry.pointsEarned}` : '0'}
+                            </span>
                           </div>
-                          <span
-                            className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
-                              entry.pointsEarned > 0 ? 'text-emerald-400' : 'text-slate-500'
-                            }`}
-                          >
-                            {entry.pointsEarned > 0 ? `+${entry.pointsEarned}` : '0'}
-                          </span>
+
+                          {/* Multiple-choice: show player's chosen option clearly for everyone */}
+                          {!isTypingSummary && (
+                            <div
+                              className={`rounded-lg px-2.5 py-1.5 text-xs flex items-center gap-2 border ${
+                                entry.isCorrect
+                                  ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-200'
+                                  : playerAnswerDisplay
+                                    ? 'bg-rose-500/10 border-rose-400/20 text-rose-200'
+                                    : 'bg-[#161F33] border-white/[0.06] text-slate-400'
+                              }`}
+                            >
+                              {optionLetter && (
+                                <span className="w-5 h-5 rounded-md bg-white/[0.08] font-display font-extrabold text-[11px] flex items-center justify-center shrink-0">
+                                  {optionLetter}
+                                </span>
+                              )}
+                              <span className="font-semibold break-words leading-snug">
+                                {playerAnswerDisplay ?? 'لم يُجب'}
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Typing round: Non-hosts see player's typed answer cleanly */}
+                          {isTypingSummary && !isHost && (
+                            <div
+                              className={`rounded-lg px-2.5 py-1.5 text-xs border ${
+                                entry.isCorrect
+                                  ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-200'
+                                  : playerAnswerDisplay
+                                    ? 'bg-[#161F33] border-white/[0.06] text-slate-200'
+                                    : 'bg-[#161F33] border-white/[0.06] text-slate-400'
+                              }`}
+                            >
+                              <span className="font-semibold break-words">
+                                {playerAnswerDisplay
+                                  ? `إجابته: «${playerAnswerDisplay}»`
+                                  : 'لم يُجب'}
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Typing round + Host ONLY: direct side-by-side comparison & review */}
+                          {isTypingSummary && isHost && (
+                            <>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                                <div className="rounded-lg bg-[#161F33] border border-white/[0.06] px-2.5 py-1.5">
+                                  <span className="text-[10px] text-slate-400 block">
+                                    إجابة اللاعب
+                                  </span>
+                                  <span className="font-bold text-white break-words">
+                                    {playerAnswerDisplay ?? 'لم يُجب'}
+                                  </span>
+                                </div>
+                                <div className="rounded-lg bg-emerald-500/10 border border-emerald-400/25 px-2.5 py-1.5">
+                                  <span className="text-[10px] text-emerald-300 block">
+                                    الإجابة الصحيحة
+                                  </span>
+                                  <span className="font-bold text-emerald-200 break-words">
+                                    {summary.missingPart}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1.5 border-t border-white/[0.05]">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void onAdjustScore(entry.playerId, 'toggle-correct')
+                                  }
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                    entry.isCorrect
+                                      ? 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-400/30'
+                                      : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35'
+                                  }`}
+                                >
+                                  {entry.isCorrect ? (
+                                    <>
+                                      <XCircle className="w-3 h-3" />
+                                      <span>رفض الإجابة</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CheckCircle2 className="w-3 h-3" />
+                                      <span>قبول الإجابة</span>
+                                    </>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void onAdjustScore(entry.playerId, 'add-10')}
+                                  className="px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border border-amber-400/25 transition-colors cursor-pointer"
+                                >
+                                  +١٠
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={entry.pointsEarned < 10}
+                                  onClick={() => void onAdjustScore(entry.playerId, 'sub-10')}
+                                  className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-40 text-slate-300 border border-white/10 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                                >
+                                  -١٠
+                                </button>
+                              </div>
+                            </>
+                          )}
                         </div>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Host Next Button */}
-                <div className="pt-2 flex items-center justify-end">
+                {/* Host Next Button / Auto-Advance Countdown */}
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                  {autoAdvanceSec > 0 ? (
+                    <span className="text-xs font-semibold text-amber-300 tabular-nums inline-flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>
+                        {game.roundNumber >= game.totalRounds
+                          ? `الانتقال للنتائج النهائية تلقائياً خلال ${autoAdvanceRemainingSec} ث...`
+                          : `الانتقال للمثل التالي تلقائياً خلال ${autoAdvanceRemainingSec} ث...`}
+                      </span>
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+
                   {isHost ? (
                     <motion.button
                       type="button"
                       whileTap={{ scale: 0.97 }}
-                      onClick={() => void onNextRound()}
+                      onClick={() => {
+                        cancelAutoAdvance();
+                        void onNextRound();
+                      }}
                       className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <span>
                         {game.roundNumber >= game.totalRounds
                           ? 'عرض النتائج النهائية'
-                          : 'المثل التالي'}
+                          : autoAdvanceSec > 0
+                            ? 'المثل التالي الآن'
+                            : 'المثل التالي'}
                       </span>
                       <ArrowLeft className="w-4 h-4" />
                     </motion.button>
-                  ) : (
+                  ) : autoAdvanceSec <= 0 ? (
                     <span className="text-xs text-slate-400">
                       بانتظار صاحب الغرفة للانتقال للمثل التالي...
                     </span>
-                  )}
+                  ) : null}
                 </div>
               </div>
             )}

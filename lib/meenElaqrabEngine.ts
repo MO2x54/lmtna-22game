@@ -4,6 +4,7 @@ import {
   pickMeenElaqrabDeck,
 } from '../data/meenElaqrabQuestions';
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
+import { normalizeAutoAdvanceSec } from './autoAdvance';
 import type {
   BotDifficulty,
   MeenElaqrabEntry,
@@ -83,7 +84,10 @@ export function haveAllActiveMeenElaqrabPlayersGuessed(
   );
 }
 
-export function createMeenElaqrabGamePatch(room: RoomState): {
+export function createMeenElaqrabGamePatch(
+  room: RoomState,
+  aiDeckOverride?: MeenElaqrabQuestion[],
+): {
   meenElaqrabSettings: MeenElaqrabSettings;
   meenElaqrabGame: MeenElaqrabGameState;
   usedMeenElaqrabQuestionIds: string[];
@@ -99,6 +103,7 @@ export function createMeenElaqrabGamePatch(room: RoomState): {
       ? Math.max(10, Math.min(60, Math.round(raw.guessDurationSec)))
       : DEFAULT_MEEN_ELAQRAB_SETTINGS.guessDurationSec;
   const speedBonus = typeof raw.speedBonus === 'boolean' ? raw.speedBonus : true;
+  const autoAdvanceSec = normalizeAutoAdvanceSec(raw.autoAdvanceSec);
   const settings: MeenElaqrabSettings = {
     totalRounds,
     guessDurationSec,
@@ -106,13 +111,23 @@ export function createMeenElaqrabGamePatch(room: RoomState): {
       raw.category ?? DEFAULT_MEEN_ELAQRAB_SETTINGS.category,
     ),
     speedBonus,
+    autoAdvanceSec,
   };
 
-  const { deck: questionDeck, nextUsedIds } = pickMeenElaqrabDeck(
-    settings.totalRounds,
-    room.usedMeenElaqrabQuestionIds ?? [],
-    settings.category,
-  );
+  let questionDeck: MeenElaqrabQuestion[];
+  let nextUsedIds: string[];
+  if (Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0) {
+    questionDeck = aiDeckOverride.slice(0, settings.totalRounds);
+    nextUsedIds = room.usedMeenElaqrabQuestionIds ?? [];
+  } else {
+    const picked = pickMeenElaqrabDeck(
+      settings.totalRounds,
+      room.usedMeenElaqrabQuestionIds ?? [],
+      settings.category,
+    );
+    questionDeck = picked.deck;
+    nextUsedIds = picked.nextUsedIds;
+  }
   const currentQuestion = questionDeck[0] ?? MEEN_ELAQRAB_QUESTIONS[0];
 
   const scores: Record<string, number> = { ...(room.scores ?? {}) };
@@ -123,19 +138,22 @@ export function createMeenElaqrabGamePatch(room: RoomState): {
   }
 
   const now = Date.now();
+  const timerEnabled = room.timerEnabled !== false;
   return {
     meenElaqrabSettings: settings,
     meenElaqrabGame: {
       roundNumber: 1,
       totalRounds: questionDeck.length,
       guessDurationSec: settings.guessDurationSec,
+      timerEnabled,
       category: settings.category,
       speedBonus,
+      autoAdvanceSec,
       phase: 'guessing',
       questionDeck,
       currentQuestion,
       roundStartedAt: now,
-      phaseEndsAt: now + settings.guessDurationSec * 1000,
+      phaseEndsAt: timerEnabled ? now + settings.guessDurationSec * 1000 : null,
       guesses: {},
       guessSubmittedAt: {},
       roundSummary: null,
@@ -317,7 +335,7 @@ export function advanceMeenElaqrabRound(
     phase: 'guessing',
     currentQuestion: nextQuestion,
     roundStartedAt: now,
-    phaseEndsAt: now + game.guessDurationSec * 1000,
+    phaseEndsAt: game.timerEnabled !== false ? now + game.guessDurationSec * 1000 : null,
     guesses: {},
     guessSubmittedAt: {},
     roundSummary: null,

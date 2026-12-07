@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
   ArrowUpRight,
   Bot,
   Crown,
@@ -485,17 +484,6 @@ export function SnakesLaddersGame({
             {game.speed === 'fast' ? 'سرعة سريعة' : 'سرعة عادية'}
           </span>
         </div>
-
-        {isHost && (
-          <button
-            type="button"
-            onClick={() => void onReturnToLobby()}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[#0E1525] border border-white/10 hover:border-white/25 text-slate-300 hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <ArrowRight className="w-3.5 h-3.5" />
-            <span>رجوع للوبي</span>
-          </button>
-        )}
       </header>
 
       {game.phase === 'finished' && (

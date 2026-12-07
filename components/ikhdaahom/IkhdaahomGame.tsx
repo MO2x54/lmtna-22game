@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
-  ArrowRight,
   Bot,
   Check,
   CheckCircle2,
@@ -16,6 +15,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getSharedQuizCategoryLabel } from '../../data/quizCategories';
+import { useAutoAdvance } from '../../hooks/useAutoAdvance';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import {
   haveAllActiveIkhdaahomBluffsSubmitted,
@@ -105,6 +105,18 @@ export function IkhdaahomGame({
   const mySubmittedBluff = game.bluffs[currentPlayerId] ?? '';
   const myVoteOptionId = game.votes[currentPlayerId] ?? null;
 
+  const {
+    autoAdvanceSec,
+    remainingSec: autoAdvanceRemainingSec,
+    cancelAutoAdvance,
+  } = useAutoAdvance({
+    active: game.phase === 'round-results' && Boolean(game.roundSummary),
+    isHost,
+    roundKey: game.roundNumber,
+    autoAdvanceSec: game.autoAdvanceSec,
+    onAdvance: onNextRound,
+  });
+
   useEffect(() => {
     setLocalError(null);
     setIsSubmitting(false);
@@ -128,7 +140,8 @@ export function IkhdaahomGame({
 
   useCountdownSound(
     remainingSec,
-    game.phase === 'writing-bluff' || game.phase === 'voting',
+    Boolean(game.phaseEndsAt) &&
+      (game.phase === 'writing-bluff' || game.phase === 'voting'),
   );
 
   // Synced phase countdown timer
@@ -208,9 +221,10 @@ export function IkhdaahomGame({
     });
   }, [game.matchScores, players]);
 
+  const hasTimer = Boolean(game.phaseEndsAt);
   const activeBluffCount = players.filter((p) => Boolean(game.bluffs[p.id]?.trim())).length;
   const activeVoteCount = players.filter((p) => Boolean(game.votes[p.id])).length;
-  const isUrgent = remainingSec > 0 && remainingSec <= 5;
+  const isUrgent = hasTimer && remainingSec > 0 && remainingSec <= 5;
   const isLastRound = game.roundNumber >= game.totalRounds;
 
   const handleBluffSubmit = async (e: React.FormEvent) => {
@@ -291,31 +305,26 @@ export function IkhdaahomGame({
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          {(game.phase === 'writing-bluff' || game.phase === 'voting') && (
-            <div
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border tabular-nums transition-colors ${
-                isUrgent
-                  ? 'bg-rose-500/15 border-rose-400/45 text-rose-200'
-                  : 'bg-[#0E1525] border-white/[0.08] text-amber-300'
-              }`}
-            >
-              <Clock className="w-4 h-4 shrink-0" />
-              <span dir="ltr" className="font-mono font-bold text-sm sm:text-base">
-                {formatSec(remainingSec)}
-              </span>
-            </div>
-          )}
-
-          {isHost && (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="min-h-[42px] px-4 rounded-xl bg-[#0E1525] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <ArrowRight className="w-4 h-4" />
-              <span>رجوع للوبي</span>
-            </button>
-          )}
+          {(game.phase === 'writing-bluff' || game.phase === 'voting') &&
+            (hasTimer ? (
+              <div
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border tabular-nums transition-colors ${
+                  isUrgent
+                    ? 'bg-rose-500/15 border-rose-400/45 text-rose-200'
+                    : 'bg-[#0E1525] border-white/[0.08] text-amber-300'
+                }`}
+              >
+                <Clock className="w-4 h-4 shrink-0" />
+                <span dir="ltr" className="font-mono font-bold text-sm sm:text-base">
+                  {formatSec(remainingSec)}
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl border bg-[#0E1525] border-white/[0.08] text-slate-300">
+                <Clock className="w-4 h-4 shrink-0 text-slate-400" />
+                <span className="font-display font-bold text-xs">بدون مؤقت</span>
+              </div>
+            ))}
         </div>
       </header>
 
@@ -513,9 +522,22 @@ export function IkhdaahomGame({
                     كتب {activeBluffCount} من {players.length} لاعبين أكاذيبهم حتى الآن
                   </span>
                 </div>
-                <span className="text-xs text-slate-400">
-                  ينتقل اللعب للتصويت تلقائياً عند انتهاء الجميع أو انتهاء الوقت.
-                </span>
+                {isHost && !hasTimer ? (
+                  <button
+                    type="button"
+                    onClick={() => void onAdvanceToVoting()}
+                    className="min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-xs inline-flex items-center gap-1.5 transition-colors self-start sm:self-center cursor-pointer"
+                  >
+                    <span>الانتقال للتصويت الآن</span>
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <span className="text-xs text-slate-400">
+                    {hasTimer
+                      ? 'ينتقل اللعب للتصويت تلقائياً عند انتهاء الجميع أو انتهاء الوقت.'
+                      : 'ينتقل اللعب للتصويت تلقائياً عند انتهاء الجميع.'}
+                  </span>
+                )}
               </div>
             </section>
           </motion.div>
@@ -608,9 +630,22 @@ export function IkhdaahomGame({
                   {activeVoteCount} من {players.length}
                 </span>
               </div>
-              <span className="text-xs text-slate-400">
-                تُكشف الإجابات تلقائياً فور تصويت الجميع أو انتهاء الوقت.
-              </span>
+              {isHost && !hasTimer ? (
+                <button
+                  type="button"
+                  onClick={() => void onRevealRound()}
+                  className="min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-xs inline-flex items-center gap-1.5 transition-colors self-start sm:self-center cursor-pointer"
+                >
+                  <span>كشف الإجابات الآن</span>
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <span className="text-xs text-slate-400">
+                  {hasTimer
+                    ? 'تُكشف الإجابات تلقائياً فور تصويت الجميع أو انتهاء الوقت.'
+                    : 'تُكشف الإجابات تلقائياً فور تصويت الجميع.'}
+                </span>
+              )}
             </section>
           </motion.div>
         )}
@@ -769,12 +804,23 @@ export function IkhdaahomGame({
                 <p className="text-sm font-bold text-white">
                   {isLastRound ? 'اكتملت جميع الجولات!' : 'نقاط الجولة حُسبت بنجاح'}
                 </p>
-                <p className="text-xs text-slate-400">
-                  {isHost
-                    ? isLastRound
+                <p className="text-xs text-slate-400 tabular-nums">
+                  {autoAdvanceSec > 0 ? (
+                    <span className="text-amber-300 font-semibold inline-flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>
+                        {isLastRound
+                          ? `الانتقال للنتائج النهائية تلقائياً خلال ${autoAdvanceRemainingSec} ث...`
+                          : `الانتقال للسؤال التالي تلقائياً خلال ${autoAdvanceRemainingSec} ث...`}
+                      </span>
+                    </span>
+                  ) : isHost ? (
+                    isLastRound
                       ? 'اضغط لعرض الترتيب النهائي وبطل الخداع.'
                       : 'عندما تكونوا جاهزين، انتقل للسؤال التالي.'
-                    : 'ينتقل صاحب الغرفة للخطوة التالية...'}
+                  ) : (
+                    'ينتقل صاحب الغرفة للخطوة التالية...'
+                  )}
                 </p>
               </div>
 
@@ -782,11 +828,18 @@ export function IkhdaahomGame({
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.97 }}
-                  onClick={() => void onNextRound()}
+                  onClick={() => {
+                    cancelAutoAdvance();
+                    void onNextRound();
+                  }}
                   className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>
-                    {isLastRound ? 'عرض النتائج النهائية' : 'الجولة التالية'}
+                    {isLastRound
+                      ? 'عرض النتائج النهائية'
+                      : autoAdvanceSec > 0
+                        ? 'السؤال التالي الآن'
+                        : 'الجولة التالية'}
                   </span>
                   <ArrowLeft className="w-4 h-4" />
                 </motion.button>

@@ -1,7 +1,8 @@
-import { ArrowLeft, Crown, Sparkles, Trophy } from 'lucide-react';
+import { ArrowLeft, Clock, Crown, Sparkles, Trophy } from 'lucide-react';
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
-import { MEEN_POINTS_PER_VOTE } from '../../lib/meenEngine';
+import { useAutoAdvance } from '../../hooks/useAutoAdvance';
+import { MEEN_POINTS_PER_VOTE, MEEN_SKIP_VOTE_VALUE } from '../../lib/meenEngine';
 import type { MeenGameState, Player } from '../../types/game';
 
 interface MeenRoundResultsProps {
@@ -19,6 +20,18 @@ export function MeenRoundResults({
   isHost,
   onNextRound,
 }: MeenRoundResultsProps) {
+  const {
+    autoAdvanceSec,
+    remainingSec: autoAdvanceRemainingSec,
+    cancelAutoAdvance,
+  } = useAutoAdvance({
+    active: game.phase === 'round-results' && Boolean(game.roundResult),
+    isHost,
+    roundKey: game.roundNumber,
+    autoAdvanceSec: game.autoAdvanceSec,
+    onAdvance: onNextRound,
+  });
+
   const result = game.roundResult;
   if (!result) return null;
 
@@ -27,11 +40,16 @@ export function MeenRoundResults({
   const winnerSet = new Set(result.winnerIds);
   const winners = players.filter((p) => winnerSet.has(p.id));
 
-  // Map who voted for each target player
+  // Map who voted for each target player and track abstain/skip voters
   const votersByTarget = new Map<string, Player[]>();
+  const skippedVoters: Player[] = [];
   for (const player of players) {
     const targetId = game.votes[player.id];
     if (!targetId) continue;
+    if (targetId === MEEN_SKIP_VOTE_VALUE) {
+      skippedVoters.push(player);
+      continue;
+    }
     const list = votersByTarget.get(targetId) ?? [];
     list.push(player);
     votersByTarget.set(targetId, list);
@@ -199,6 +217,12 @@ export function MeenRoundResults({
             );
           })}
         </ul>
+
+        {skippedVoters.length > 0 && (
+          <p className="pt-3 border-t border-white/[0.06] text-xs text-slate-400">
+            تخطى التصويت: {skippedVoters.map((p) => p.name).join('، ')}
+          </p>
+        )}
       </section>
 
       {/* Bottom Advance Bar */}
@@ -206,16 +230,30 @@ export function MeenRoundResults({
         {isHost ? (
           <>
             <p className="text-sm text-slate-300 tabular-nums">
-              {isLastRound
-                ? 'انتهت جميع الجولات — جاهز لإعلان الترتيب النهائي!'
-                : `تبقّى ${game.totalRounds - game.roundNumber} ${
-                    game.totalRounds - game.roundNumber === 1 ? 'جولة' : 'جولات'
-                  } في اللعبة`}
+              {autoAdvanceSec > 0 ? (
+                <span className="text-amber-300 font-semibold inline-flex items-center gap-1.5">
+                  <Clock className="w-4 h-4" />
+                  <span>
+                    {isLastRound
+                      ? `الانتقال للنتيجة النهائية تلقائياً خلال ${autoAdvanceRemainingSec} ث...`
+                      : `الانتقال للجولة التالية تلقائياً خلال ${autoAdvanceRemainingSec} ث...`}
+                  </span>
+                </span>
+              ) : isLastRound ? (
+                'انتهت جميع الجولات — جاهز لإعلان الترتيب النهائي!'
+              ) : (
+                `تبقّى ${game.totalRounds - game.roundNumber} ${
+                  game.totalRounds - game.roundNumber === 1 ? 'جولة' : 'جولات'
+                } في اللعبة`
+              )}
             </p>
             <motion.button
               type="button"
               whileTap={{ scale: 0.97 }}
-              onClick={onNextRound}
+              onClick={() => {
+                cancelAutoAdvance();
+                onNextRound();
+              }}
               className="w-full sm:w-auto min-h-[52px] px-8 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isLastRound ? (
@@ -225,17 +263,30 @@ export function MeenRoundResults({
                 </>
               ) : (
                 <>
-                  <span>الجولة التالية</span>
+                  <span>
+                    {autoAdvanceSec > 0 ? 'الجولة التالية الآن' : 'الجولة التالية'}
+                  </span>
                   <ArrowLeft className="w-5 h-5" />
                 </>
               )}
             </motion.button>
           </>
         ) : (
-          <p className="text-sm text-slate-400 text-center w-full">
-            {isLastRound
-              ? 'بانتظار صاحب الغرفة لعرض النتيجة النهائية...'
-              : 'بانتظار صاحب الغرفة للانتقال إلى الجولة التالية...'}
+          <p className="text-sm text-slate-400 text-center w-full tabular-nums">
+            {autoAdvanceSec > 0 ? (
+              <span className="text-amber-300 font-semibold inline-flex items-center justify-center gap-1.5">
+                <Clock className="w-4 h-4" />
+                <span>
+                  {isLastRound
+                    ? `الانتقال للنتيجة النهائية تلقائياً خلال ${autoAdvanceRemainingSec} ث...`
+                    : `الانتقال للجولة التالية تلقائياً خلال ${autoAdvanceRemainingSec} ث...`}
+                </span>
+              </span>
+            ) : isLastRound ? (
+              'بانتظار صاحب الغرفة لعرض النتيجة النهائية...'
+            ) : (
+              'بانتظار صاحب الغرفة للانتقال إلى الجولة التالية...'
+            )}
           </p>
         )}
       </section>

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
   Bot,
   Dices,
   Flame,
@@ -97,37 +96,57 @@ function DiceFace({ value, isRolling }: { value: number; isRolling: boolean }) {
   );
 }
 
-function getClusterOffsets(indexInGroup: number, groupSize: number): { dx: number; dy: number; scale: number } {
-  if (groupSize <= 1) return { dx: 0, dy: 0, scale: 1 };
+function getClusterOffsets(
+  indexInGroup: number,
+  groupSize: number,
+  isHome = false,
+): { dx: number; dy: number; scale: number } {
+  if (groupSize <= 1) return { dx: 0, dy: 0, scale: isHome ? 0.72 : 1 };
+  const spread = isHome ? 1.15 : 1;
   if (groupSize === 2) {
     const offsets = [
-      { dx: -1.15, dy: -0.75 },
-      { dx: 1.15, dy: 0.75 },
+      { dx: -1.42 * spread, dy: -1.05 * spread },
+      { dx: 1.42 * spread, dy: 1.05 * spread },
     ];
-    return { ...offsets[indexInGroup], scale: 0.82 };
+    return { ...(offsets[indexInGroup] ?? offsets[0]), scale: isHome ? 0.64 : 0.72 };
   }
   if (groupSize === 3) {
     const offsets = [
-      { dx: 0, dy: -1.25 },
-      { dx: -1.2, dy: 0.9 },
-      { dx: 1.2, dy: 0.9 },
+      { dx: 0, dy: -1.35 * spread },
+      { dx: -1.45 * spread, dy: 1.15 * spread },
+      { dx: 1.45 * spread, dy: 1.15 * spread },
     ];
-    return { ...(offsets[indexInGroup] ?? offsets[0]), scale: 0.76 };
+    return { ...(offsets[indexInGroup] ?? offsets[0]), scale: isHome ? 0.56 : 0.62 };
   }
   if (groupSize === 4) {
     const offsets = [
-      { dx: -1.15, dy: -1.15 },
-      { dx: 1.15, dy: -1.15 },
-      { dx: -1.15, dy: 1.15 },
-      { dx: 1.15, dy: 1.15 },
+      { dx: -1.45 * spread, dy: -1.45 * spread },
+      { dx: 1.45 * spread, dy: -1.45 * spread },
+      { dx: -1.45 * spread, dy: 1.45 * spread },
+      { dx: 1.45 * spread, dy: 1.45 * spread },
     ];
-    return { ...(offsets[indexInGroup] ?? offsets[0]), scale: 0.72 };
+    return { ...(offsets[indexInGroup] ?? offsets[0]), scale: isHome ? 0.52 : 0.56 };
   }
-  const angle = (indexInGroup / groupSize) * Math.PI * 2;
+  if (groupSize <= 6) {
+    const offsets = [
+      { dx: -1.75 * spread, dy: -1.15 * spread },
+      { dx: 0, dy: -1.15 * spread },
+      { dx: 1.75 * spread, dy: -1.15 * spread },
+      { dx: -1.75 * spread, dy: 1.15 * spread },
+      { dx: 0, dy: 1.15 * spread },
+      { dx: 1.75 * spread, dy: 1.15 * spread },
+    ];
+    return { ...(offsets[indexInGroup] ?? offsets[0]), scale: 0.44 };
+  }
+  const cols = Math.ceil(Math.sqrt(groupSize));
+  const rows = Math.ceil(groupSize / cols);
+  const col = indexInGroup % cols;
+  const row = Math.floor(indexInGroup / cols);
+  const step = 1.35 * spread;
   return {
-    dx: Math.cos(angle) * 1.45,
-    dy: Math.sin(angle) * 1.45,
-    scale: 0.64,
+    dx: (col - (cols - 1) / 2) * step,
+    dy: (row - (rows - 1) / 2) * step,
+    scale: 0.38,
   };
 }
 
@@ -435,21 +454,30 @@ export function LudoGame({
       }
     }
 
-    // Group by cellKey to offset co-located pieces cleanly
+    // Group by cellKey and sort deterministically to offset co-located pieces cleanly
     const byCell = new Map<string, PieceRenderItem[]>();
     for (const item of items) {
       const list = byCell.get(item.cellKey);
       if (list) list.push(item);
       else byCell.set(item.cellKey, [item]);
     }
+    for (const list of byCell.values()) {
+      list.sort((a, b) => {
+        if (a.color !== b.color) {
+          return LUDO_COLOR_ORDER.indexOf(a.color) - LUDO_COLOR_ORDER.indexOf(b.color);
+        }
+        return a.pieceIndex - b.pieceIndex;
+      });
+    }
 
     return items.map((item) => {
       const group = byCell.get(item.cellKey) ?? [item];
       const idxInGroup = group.indexOf(item);
+      const isHome = item.progress === LUDO_HOME_PROGRESS;
       const offset =
         item.progress < 0
           ? { dx: 0, dy: 0, scale: 1 }
-          : getClusterOffsets(idxInGroup, group.length);
+          : getClusterOffsets(idxInGroup, group.length, isHome);
 
       return {
         ...item,
@@ -542,16 +570,6 @@ export function LudoGame({
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>إعادة الجولة</span>
-            </button>
-          )}
-          {isHost && (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="min-h-[40px] px-3.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 text-amber-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>الرجوع للغرفة</span>
             </button>
           )}
         </div>
@@ -647,7 +665,7 @@ export function LudoGame({
 
                       {isColorTurn && (
                         <span
-                          className="w-2 h-2 rounded-full animate-pulse shrink-0"
+                          className="w-2 h-2 rounded-full shrink-0 ring-2 ring-white/40"
                           style={{ backgroundColor: theme.lightHex }}
                         />
                       )}
@@ -794,14 +812,13 @@ export function LudoGame({
             <AnimatePresence>
               {captureFlashCoord && (
                 <motion.div
-                  initial={{ scale: 0.4, opacity: 1 }}
-                  animate={{ scale: 2.1, opacity: 0 }}
+                  initial={{ x: '-50%', y: '-50%', scale: 0.4, opacity: 1 }}
+                  animate={{ x: '-50%', y: '-50%', scale: 2.1, opacity: 0 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.65 }}
                   style={{
                     left: `${captureFlashCoord.xPercent}%`,
                     top: `${captureFlashCoord.yPercent}%`,
-                    transform: 'translate(-50%, -50%)',
                   }}
                   className="absolute w-10 h-10 rounded-full border-4 border-rose-400 bg-rose-500/30 pointer-events-none z-30"
                 />
@@ -820,16 +837,17 @@ export function LudoGame({
                   disabled={!piece.isMovable}
                   onClick={() => handleMovePieceClick(piece.pieceIndex)}
                   aria-label={`قطعة ${theme.label} رقم ${piece.pieceIndex + 1}`}
+                  initial={false}
                   animate={{
                     left: `${piece.renderX}%`,
                     top: `${piece.renderY}%`,
+                    x: '-50%',
+                    y: '-50%',
                     scale: piece.isMovable
-                      ? [piece.scale * 1.05, piece.scale * 1.18, piece.scale * 1.05]
+                      ? [piece.scale * 1.04, piece.scale * 1.15, piece.scale * 1.04]
                       : piece.isAnimating
-                        ? piece.scale * 1.2
-                        : isFinished
-                          ? piece.scale * 0.72
-                          : piece.scale,
+                        ? piece.scale * 1.18
+                        : piece.scale,
                   }}
                   transition={
                     piece.isMovable
@@ -845,19 +863,18 @@ export function LudoGame({
                         }
                   }
                   style={{
-                    width: '5.5%',
-                    height: '5.5%',
-                    transform: 'translate(-50%, -50%)',
-                    background: `radial-gradient(circle at 32% 30%, ${theme.lightHex}, ${theme.hex} 60%, ${theme.darkHex})`,
+                    width: '4.5%',
+                    height: '4.5%',
+                    background: `radial-gradient(circle at 32% 30%, ${theme.lightHex}, ${theme.hex} 62%, ${theme.darkHex})`,
                     zIndex: piece.isAnimating ? 40 : piece.isMovable ? 35 : isFinished ? 15 : 20,
                   }}
-                  className={`absolute rounded-full border-2 flex items-center justify-center shadow-[0_3px_10px_rgba(0,0,0,0.65)] transition-shadow ${
+                  className={`absolute rounded-full border-[1.5px] sm:border-2 flex items-center justify-center shadow-[0_2px_7px_rgba(0,0,0,0.72)] transition-shadow ${
                     piece.isMovable
-                      ? 'border-white ring-4 ring-white/55 cursor-pointer hover:brightness-110'
-                      : 'border-white/85 cursor-default'
+                      ? 'border-white ring-3 sm:ring-4 ring-white/55 cursor-pointer hover:brightness-110'
+                      : 'border-white/90 cursor-default'
                   }`}
                 >
-                  <span className="w-[46%] h-[46%] rounded-full bg-white/30 border border-white/55 flex items-center justify-center text-[8px] sm:text-[10px] font-mono font-extrabold text-[#0D1321] leading-none">
+                  <span className="w-[56%] h-[56%] rounded-full bg-white/35 border border-white/65 flex items-center justify-center text-[8px] sm:text-[9px] font-mono font-extrabold text-[#0D1321] leading-none">
                     {piece.pieceIndex + 1}
                   </span>
                 </motion.button>

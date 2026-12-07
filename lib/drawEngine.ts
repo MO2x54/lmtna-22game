@@ -156,6 +156,7 @@ export function createDrawGamePatch(room: RoomState): {
     drawerId: turnOrder[0],
     wordOptions: options,
     currentWord: null,
+    timerEnabled: room.timerEnabled !== false,
     turnEndsAt: null,
     strokes: [],
     messages: [],
@@ -197,7 +198,10 @@ export function applyChooseDrawWord(
       ...game,
       phase: 'drawing',
       currentWord: entry,
-      turnEndsAt: now + game.drawDurationSec * 1000,
+      turnEndsAt:
+        game.timerEnabled !== false && room.timerEnabled !== false
+          ? now + game.drawDurationSec * 1000
+          : null,
       strokes: [],
       messages: [startMessage],
       guessedPlayerIds: {},

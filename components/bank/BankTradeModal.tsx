@@ -246,17 +246,28 @@ export function BankTradeModal({
                       <div className="flex items-center gap-2">
                         <input
                           id="offer-cash-input"
-                          type="number"
-                          min={0}
-                          max={myCash}
-                          step={10}
-                          value={offerCash}
-                          onChange={(e) =>
+                          name={`bank_offer_cash_${targetId}`}
+                          type="text"
+                          inputMode="numeric"
+                          dir="ltr"
+                          autoComplete="off"
+                          autoCorrect="off"
+                          autoCapitalize="off"
+                          spellCheck={false}
+                          aria-autocomplete="none"
+                          data-form-type="other"
+                          data-lpignore="true"
+                          value={offerCash === 0 ? '' : String(offerCash)}
+                          placeholder="0"
+                          onChange={(e) => {
+                            const digits = e.target.value
+                              .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+                              .replace(/[^\d]/g, '');
                             setOfferCash(
-                              Math.min(myCash, Math.max(0, Number(e.target.value) || 0)),
-                            )
-                          }
-                          className="w-full min-h-[38px] rounded-xl bg-[#161F33] border border-white/10 px-3 text-sm font-mono text-white focus:outline-none focus:border-amber-400"
+                              Math.min(myCash, Math.max(0, Number(digits) || 0)),
+                            );
+                          }}
+                          className="w-full min-h-[38px] rounded-xl bg-[#161F33] border border-white/10 px-3 text-base sm:text-sm font-mono text-white focus:outline-none focus:border-amber-400"
                         />
                         {offerCash > 0 && (
                           <button
@@ -360,17 +371,28 @@ export function BankTradeModal({
                       <div className="flex items-center gap-2">
                         <input
                           id="request-cash-input"
-                          type="number"
-                          min={0}
-                          max={targetCash}
-                          step={10}
-                          value={requestCash}
-                          onChange={(e) =>
+                          name={`bank_request_cash_${targetId}`}
+                          type="text"
+                          inputMode="numeric"
+                          dir="ltr"
+                          autoComplete="off"
+                          autoCorrect="off"
+                          autoCapitalize="off"
+                          spellCheck={false}
+                          aria-autocomplete="none"
+                          data-form-type="other"
+                          data-lpignore="true"
+                          value={requestCash === 0 ? '' : String(requestCash)}
+                          placeholder="0"
+                          onChange={(e) => {
+                            const digits = e.target.value
+                              .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+                              .replace(/[^\d]/g, '');
                             setRequestCash(
-                              Math.min(targetCash, Math.max(0, Number(e.target.value) || 0)),
-                            )
-                          }
-                          className="w-full min-h-[38px] rounded-xl bg-[#161F33] border border-white/10 px-3 text-sm font-mono text-white focus:outline-none focus:border-amber-400"
+                              Math.min(targetCash, Math.max(0, Number(digits) || 0)),
+                            );
+                          }}
+                          className="w-full min-h-[38px] rounded-xl bg-[#161F33] border border-white/10 px-3 text-base sm:text-sm font-mono text-white focus:outline-none focus:border-amber-400"
                         />
                         {requestCash > 0 && (
                           <button

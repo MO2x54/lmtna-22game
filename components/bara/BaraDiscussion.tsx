@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Clock,
   Crown,
   Eye,
@@ -20,7 +21,7 @@ interface BaraDiscussionProps {
   hostId: string;
   currentPlayerId: string;
   isHost: boolean;
-  onBeginVoting: () => void;
+  onBeginVoting: () => Promise<void> | void;
 }
 
 function formatClock(totalSeconds: number): string {
@@ -44,18 +45,25 @@ export function BaraDiscussion({
     return Math.max(0, Math.ceil((game.discussionEndsAt - Date.now()) / 1000));
   });
   const [peekSecret, setPeekSecret] = useState(false);
+  const [isAdvancing, setIsAdvancing] = useState(false);
   const autoEndedRef = useRef(false);
 
   const isOutsider = currentPlayerId === game.outsiderId;
   const categoryLabel = getBaraCategoryLabel(game.categoryId);
 
-  useCountdownSound(remainingSeconds, Boolean(game.discussionEndsAt));
+  useCountdownSound(
+    remainingSeconds,
+    game.phase === 'discussion' && Boolean(game.discussionEndsAt) && !isAdvancing,
+  );
 
   useEffect(() => {
     autoEndedRef.current = false;
+    setIsAdvancing(false);
+    if (game.phase !== 'discussion') return;
+
     const updateRemaining = () => {
-      if (!game.discussionEndsAt) {
-        setRemainingSeconds(totalSeconds);
+      if (!game.discussionEndsAt || autoEndedRef.current) {
+        if (!game.discussionEndsAt) setRemainingSeconds(totalSeconds);
         return;
       }
       const next = Math.max(0, Math.ceil((game.discussionEndsAt - Date.now()) / 1000));
@@ -63,17 +71,39 @@ export function BaraDiscussion({
 
       if (next === 0 && isHost && !autoEndedRef.current) {
         autoEndedRef.current = true;
-        onBeginVoting();
+        setIsAdvancing(true);
+        void Promise.resolve(onBeginVoting())
+          .catch(() => {
+            autoEndedRef.current = false;
+          })
+          .finally(() => {
+            setIsAdvancing(false);
+          });
       }
     };
 
     updateRemaining();
     const timer = window.setInterval(updateRemaining, 250);
     return () => window.clearInterval(timer);
-  }, [game.discussionEndsAt, isHost, onBeginVoting, totalSeconds]);
+  }, [game.discussionEndsAt, game.phase, game.roundNumber, isHost, onBeginVoting, totalSeconds]);
 
-  const progressRatio = totalSeconds > 0 ? Math.min(1, remainingSeconds / totalSeconds) : 0;
-  const isUrgent = remainingSeconds <= 30;
+  const handleManualBeginVoting = async () => {
+    if (!isHost || game.phase !== 'discussion' || isAdvancing) return;
+    autoEndedRef.current = true;
+    setIsAdvancing(true);
+    try {
+      await Promise.resolve(onBeginVoting());
+    } catch {
+      autoEndedRef.current = false;
+    } finally {
+      setIsAdvancing(false);
+    }
+  };
+
+  const hasTimer = Boolean(game.discussionEndsAt);
+  const progressRatio =
+    hasTimer && totalSeconds > 0 ? Math.min(1, remainingSeconds / totalSeconds) : 1;
+  const isUrgent = hasTimer && remainingSeconds <= 30;
   const radius = 78;
   const circumference = 2 * Math.PI * radius;
   const strokeOffset = circumference * (1 - progressRatio);
@@ -100,47 +130,90 @@ export function BaraDiscussion({
           </h2>
         </div>
 
-        {/* Countdown Ring */}
-        <div className="py-4 flex flex-col items-center justify-center gap-3">
-          <div className="relative w-48 h-48 flex items-center justify-center">
-            <svg className="w-full h-full -rotate-90" viewBox="0 0 180 180" aria-hidden="true">
-              <circle
-                cx="90"
-                cy="90"
-                r={radius}
-                fill="none"
-                stroke="rgba(255,255,255,0.08)"
-                strokeWidth="10"
-              />
-              <circle
-                cx="90"
-                cy="90"
-                r={radius}
-                fill="none"
-                stroke={isUrgent ? '#FB7185' : '#FBBF24'}
-                strokeWidth="10"
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={strokeOffset}
-                className="transition-[stroke-dashoffset] duration-300 ease-linear"
-              />
-            </svg>
+        {/* Countdown Ring or Untimed Badge */}
+        {hasTimer ? (
+          <div className="py-3 flex flex-col items-center justify-center gap-3">
+            <div className="relative w-44 h-44 sm:w-48 sm:h-48 flex items-center justify-center">
+              <svg className="w-full h-full -rotate-90" viewBox="0 0 180 180" aria-hidden="true">
+                <circle
+                  cx="90"
+                  cy="90"
+                  r={radius}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.08)"
+                  strokeWidth="10"
+                />
+                <circle
+                  cx="90"
+                  cy="90"
+                  r={radius}
+                  fill="none"
+                  stroke={isUrgent ? '#FB7185' : '#FBBF24'}
+                  strokeWidth="10"
+                  strokeLinecap="round"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={strokeOffset}
+                  className="transition-[stroke-dashoffset] duration-300 ease-linear"
+                />
+              </svg>
 
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span
-                dir="ltr"
-                className={`font-mono text-4xl sm:text-5xl font-bold tabular-nums tracking-tight ${
-                  isUrgent ? 'text-rose-300' : 'text-white'
-                }`}
-              >
-                {formatClock(remainingSeconds)}
-              </span>
-              <span className="text-xs text-slate-400 mt-1 flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" />
-                <span>{isUrgent ? 'الوقت يوشك على الانتهاء!' : 'الوقت المتبقي'}</span>
-              </span>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span
+                  dir="ltr"
+                  className={`font-mono text-4xl sm:text-5xl font-bold tabular-nums tracking-tight ${
+                    isUrgent ? 'text-rose-300' : 'text-white'
+                  }`}
+                >
+                  {formatClock(remainingSeconds)}
+                </span>
+                <span className="text-xs text-slate-400 mt-1 flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>{isUrgent ? 'الوقت يوشك على الانتهاء!' : 'الوقت المتبقي'}</span>
+                </span>
+              </div>
             </div>
           </div>
+        ) : (
+          <div className="py-5 flex flex-col items-center justify-center gap-2 text-center rounded-2xl bg-[#0E1525] border border-white/[0.07]">
+            <Clock className="w-8 h-8 text-amber-400" />
+            <span className="font-display font-bold text-lg text-amber-300">
+              نقاش حر · بدون مؤقت
+            </span>
+            <p className="text-xs text-slate-400">
+              خذوا راحتكم في الأسئلة ثم يبدأ صاحب الغرفة التصويت.
+            </p>
+          </div>
+        )}
+
+        {/* Discussion End / Manual Start Voting CTA */}
+        <div className="flex flex-col items-center gap-2">
+          {isHost ? (
+            <>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.97 }}
+                disabled={isAdvancing}
+                onClick={() => void handleManualBeginVoting()}
+                className="w-full min-h-[52px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-[#0D1321] font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-wait shadow-lg shadow-amber-500/10"
+              >
+                <span>
+                  {isAdvancing ? 'جاري الانتقال للتصويت...' : 'إنهاء النقاش والانتقال للتصويت'}
+                </span>
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+              </motion.button>
+              {hasTimer && (
+                <p className="text-[11px] text-slate-400 text-center">
+                  يمكنك إنهاء النقاش فوراً عند انتهاء الأسئلة دون انتظار اكتمال العداد.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-slate-400 text-center">
+              {hasTimer
+                ? 'سينتقل للتصويت تلقائياً عند انتهاء العداد أو فور إنهاء صاحب الغرفة للنقاش.'
+                : 'بانتظار صاحب الغرفة لإنهاء النقاش وبدء التصويت...'}
+            </p>
+          )}
         </div>
 
         {/* Quick Private Role Reminder */}
@@ -182,13 +255,6 @@ export function BaraDiscussion({
               )}
             </div>
           )}
-        </div>
-
-        {/* Automatic Countdown Info */}
-        <div className="pt-2">
-          <p className="text-sm text-slate-400 text-center">
-            سينتقل التصويت تلقائياً عند انتهاء عداد النقاش.
-          </p>
         </div>
       </section>
 

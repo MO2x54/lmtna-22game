@@ -69,7 +69,9 @@ import {
 } from './dominoEngine';
 import {
   applyShayebDraw,
+  applyShayebDropPair,
   chooseBotShayebDrawIndex,
+  findShayebPairsInHand,
   getActiveShayebTurnPlayerId,
 } from './shayebEngine';
 import {
@@ -96,11 +98,9 @@ import {
   chooseMeenElaqrabBotGuess,
 } from './meenElaqrabEngine';
 import {
-  answerWhoAmIQuestionByBot,
-  applyWhoAmIAnswerQuestion,
   applyWhoAmIGuess,
-  applyWhoAmIRevealHint,
-  chooseWhoAmIBotStep,
+  chooseWhoAmIBotGuess,
+  WHO_AM_I_MAX_GUESSES,
 } from './whoAmIEngine';
 import {
   applyMazadAnswerSubmission,
@@ -952,20 +952,10 @@ export function hasPendingBotAction(room: RoomState | null): boolean {
   if (room.selectedGameId === 'who-am-i' && room.whoAmIGame) {
     const game = room.whoAmIGame;
     if (game.phase !== 'playing-turn') return false;
-
-    const activePlayer = players[game.activePlayerId];
-    if (isAutomatedPlayer(activePlayer)) {
-      return true;
-    }
-
-    const spectatorBots = bots.filter((b) => b.id !== game.activePlayerId);
-    if (spectatorBots.length > 0) {
-      const hasUnansweredQ = game.questions.some(
-        (q) => !spectatorBots.some((b) => Boolean(q.replies?.[b.id])),
-      );
-      if (hasUnansweredQ) return true;
-    }
-    return false;
+    return bots.some(
+      (b) =>
+        game.guesses.filter((g) => g.playerId === b.id).length < WHO_AM_I_MAX_GUESSES,
+    );
   }
 
   if (room.selectedGameId === 'mazad' && room.mazadGame) {
@@ -1809,6 +1799,34 @@ export function applySingleBotTick(room: RoomState): {
       return { changed: false, nextRoom: room };
     }
 
+    if ((game.turnStage ?? 'draw') === 'discard-pair') {
+      const pairs = findShayebPairsInHand(game.hands[activeId] ?? []);
+      if (pairs.length > 0) {
+        const [c1, c2] = pairs[0];
+        const resolved = applyShayebDropPair(room, game, activeId, [c1.id, c2.id]);
+        return {
+          changed: true,
+          nextRoom: {
+            ...room,
+            shayebGame: resolved.shayebGame,
+            scores: resolved.scores,
+            updatedAt: Date.now(),
+          },
+        };
+      }
+      return {
+        changed: true,
+        nextRoom: {
+          ...room,
+          shayebGame: {
+            ...game,
+            turnStage: 'draw',
+          },
+          updatedAt: Date.now(),
+        },
+      };
+    }
+
     const difficulty = getEffectiveBotDifficulty(players[activeId]);
     const pickIdx = chooseBotShayebDrawIndex(game, activeId, difficulty);
     if (pickIdx === null) return { changed: false, nextRoom: room };
@@ -1971,64 +1989,32 @@ export function applySingleBotTick(room: RoomState): {
       return { changed: false, nextRoom: room };
     }
 
-    const spectatorBots = bots.filter((b) => b.id !== game.activePlayerId);
-    if (spectatorBots.length > 0) {
-      const pendingQuestion = game.questions.find(
-        (q) => !spectatorBots.some((b) => Boolean(q.replies?.[b.id])),
-      );
-      if (pendingQuestion) {
-        const responderBot = spectatorBots[0];
-        const reply = answerWhoAmIQuestionByBot(
-          game.currentCharacter,
-          pendingQuestion.text,
-        );
-        const nextGame = applyWhoAmIAnswerQuestion(
-          room,
-          game,
-          responderBot.id,
-          pendingQuestion.id,
-          reply,
-        );
-        if (nextGame !== game) {
-          return {
-            changed: true,
-            nextRoom: {
-              ...room,
-              whoAmIGame: nextGame,
-              updatedAt: Date.now(),
-            },
-          };
-        }
-      }
+    const elapsedMs = game.turnStartedAt
+      ? Math.max(0, Date.now() - game.turnStartedAt)
+      : 0;
+    const eligibleBots = bots.filter(
+      (b) =>
+        game.guesses.filter((g) => g.playerId === b.id).length < WHO_AM_I_MAX_GUESSES,
+    );
+    if (eligibleBots.length === 0) {
+      return { changed: false, nextRoom: room };
     }
 
-    const activePlayer = players[game.activePlayerId];
-    if (isAutomatedPlayer(activePlayer)) {
-      const difficulty = getEffectiveBotDifficulty(activePlayer);
-      const step = chooseWhoAmIBotStep(game, difficulty);
-
-      if (step.type === 'reveal-hint') {
-        const nextGame = applyWhoAmIRevealHint(room, game, activePlayer.id);
-        if (nextGame !== game) {
-          return {
-            changed: true,
-            nextRoom: {
-              ...room,
-              whoAmIGame: nextGame,
-              updatedAt: Date.now(),
-            },
-          };
-        }
-      }
-
-      const guessText =
-        step.type === 'guess' ? step.text : game.currentCharacter.name;
-      const resolved = applyWhoAmIGuess(
-        room,
-        game,
-        activePlayer.id,
-        guessText,
+    for (const bot of eligibleBots) {
+      const difficulty = getEffectiveBotDifficulty(bot);
+      const myGuesses = game.guesses.filter((g) => g.playerId === bot.id);
+      const choice = chooseWhoAmIBotGuess(
+        game.currentCharacter,
+        difficulty,
+        game.revealedHintsCount,
+        myGuesses.length,
+        elapsedMs,
+        myGuesses.map((g) => g.text),
+        bot.id,
       );
+      if (!choice.shouldGuessNow || !choice.text) continue;
+
+      const resolved = applyWhoAmIGuess(room, game, bot.id, choice.text);
       if (resolved.whoAmIGame !== game) {
         return {
           changed: true,
@@ -2205,8 +2191,12 @@ export function applySingleBotTick(room: RoomState): {
       }
 
       const difficulty = getEffectiveBotDifficulty(activeBot);
-      const optionIndex = chooseBuzzerBotAnswer(game.currentQuestion, difficulty);
-      const resolved = applyBuzzerAnswer(room, game, activeBot.id, optionIndex);
+      const answerPayload = chooseBuzzerBotAnswer(
+        game.currentQuestion,
+        difficulty,
+        game.currentRoundMode ?? 'choices',
+      );
+      const resolved = applyBuzzerAnswer(room, game, activeBot.id, answerPayload);
       if (resolved.buzzerGame === game) return { changed: false, nextRoom: room };
 
       return {

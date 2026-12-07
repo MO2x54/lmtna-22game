@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
   Bot,
   Hand,
   Layers,
@@ -422,16 +421,6 @@ export function DominoGame({
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>مباراة جديدة</span>
-            </button>
-          )}
-          {isHost && (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="min-h-[40px] px-3.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 text-amber-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>الرجوع للغرفة</span>
             </button>
           )}
         </div>

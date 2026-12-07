@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Anchor,
+  ArrowLeft,
   ArrowLeftRight,
-  ArrowRight,
   Bot,
   Building2,
   Check,
@@ -16,6 +17,7 @@ import {
   Home,
   Landmark,
   Lock,
+  Plane,
   Receipt,
   ScrollText,
   ShieldAlert,
@@ -28,9 +30,11 @@ import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import {
   BANK_BOARD_SIZE,
+  BANK_GRID_SIZE,
   BANK_GROUP_THEMES,
   BANK_JAIL_BAIL,
   BANK_PLAYER_TOKEN_COLORS,
+  BANK_STATION_RENTS,
   BANK_TILES,
   getBankTile,
   isBuyableTile,
@@ -164,19 +168,19 @@ function getEdgeTokenPositionPercent(
   totalOnTile: number,
 ): { xPercent: number; yPercent: number } {
   const tile = getBankTile(tileIndex);
-  const centerX = ((tile.col + 0.5) / 8) * 100;
-  const bottomY = ((tile.row + 0.85) / 8) * 100;
+  const centerX = ((tile.col + 0.5) / BANK_GRID_SIZE) * 100;
+  const bottomY = ((tile.row + 0.87) / BANK_GRID_SIZE) * 100;
   if (totalOnTile <= 1) {
     return { xPercent: centerX, yPercent: bottomY };
   }
   const stepX =
     totalOnTile === 2
-      ? 3.1
+      ? 2.2
       : totalOnTile === 3
-        ? 2.5
+        ? 1.75
         : totalOnTile === 4
-          ? 2.1
-          : 1.7;
+          ? 1.45
+          : 1.2;
   const dx = (slotIndex - (totalOnTile - 1) / 2) * stepX;
   return {
     xPercent: centerX + dx,
@@ -187,26 +191,47 @@ function getEdgeTokenPositionPercent(
 function TileIcon({ tile }: { tile: BankTileDefinition }) {
   switch (tile.kind) {
     case 'start':
-      return <Flag className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-400" />;
+      return (
+        <div className="flex items-center gap-0.5 text-emerald-300">
+          <Flag className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300" />
+        </div>
+      );
     case 'jail':
-      return <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-300" />;
+      return (
+        <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-md border border-slate-400/50 bg-slate-900/80 flex items-center justify-around px-0.5">
+          <span className="w-[1.5px] h-full bg-slate-300/70" />
+          <span className="w-[1.5px] h-full bg-slate-300/70" />
+          <span className="w-[1.5px] h-full bg-slate-300/70" />
+        </div>
+      );
     case 'parking':
-      return <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />;
+      return <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300" />;
     case 'goto-jail':
-      return <AlertTriangle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-rose-400" />;
+      return <AlertTriangle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400" />;
     case 'chance':
-      return <HelpCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />;
+      return (
+        <span className="w-4 h-4 sm:w-5 sm:h-5 rounded-md bg-amber-400/20 border border-amber-400/55 flex items-center justify-center text-[11px] sm:text-xs font-display font-extrabold text-amber-300 leading-none">
+          ؟
+        </span>
+      );
     case 'chest':
-      return <Gift className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-sky-300" />;
+      return <Gift className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300" />;
     case 'tax':
-      return <Receipt className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-rose-300" />;
+      return <Receipt className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-300" />;
     case 'station':
-      return <Train className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-200" />;
+      if (tile.name.includes('مطار')) {
+        return <Plane className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-200" />;
+      }
+      if (tile.name.includes('ميناء')) {
+        return <Anchor className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-200" />;
+      }
+      return <Train className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-200" />;
     case 'utility':
-      return tile.index === 9 ? (
-        <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-yellow-300" />
+      return tile.name.includes('كهرباء') ? (
+        <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-yellow-300" />
       ) : (
-        <Droplets className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-cyan-300" />
+        <Droplets className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300" />
       );
     default:
       return null;
@@ -245,6 +270,17 @@ export function BankAlHazGame({
   const [tradeModalOpen, setTradeModalOpen] = useState(false);
   const [tradeTargetId, setTradeTargetId] = useState<string | null>(null);
   const lastAnimatedMoveIdRef = useRef<string | null>(game.lastMove?.id ?? null);
+  const deedPanelRef = useRef<HTMLElement | null>(null);
+
+  const openTileDeed = (tileIndex: number) => {
+    sound.click();
+    setInspectedTileIndex(tileIndex);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      window.requestAnimationFrame(() => {
+        deedPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
+  };
 
   const playerMap = useMemo(() => {
     const map: Record<string, Player> = {};
@@ -406,17 +442,25 @@ export function BankAlHazGame({
   }, [game, playerMap]);
 
   const inspectedTile =
-    inspectedTileIndex !== null ? getBankTile(inspectedTileIndex) : myCurrentTile;
-  const inspectedProp = game.properties[String(inspectedTile.index)];
+    inspectedTileIndex !== null ? getBankTile(inspectedTileIndex) : null;
+  const inspectedProp = inspectedTile
+    ? game.properties[String(inspectedTile.index)]
+    : undefined;
   const inspectedOwner = inspectedProp ? playerMap[inspectedProp.ownerId] : null;
-  const inspectedGroupTheme = inspectedTile.colorGroup
-    ? BANK_GROUP_THEMES[inspectedTile.colorGroup]
+  const inspectedOwnerColor = inspectedProp
+    ? playerColorMap[inspectedProp.ownerId] ?? '#F59E0B'
     : null;
+  const inspectedGroupTheme =
+    inspectedTile && inspectedTile.colorGroup
+      ? BANK_GROUP_THEMES[inspectedTile.colorGroup]
+      : null;
   const inspectedBuildBlocked =
-    inspectedProp && inspectedProp.ownerId === currentPlayerId
+    inspectedTile && inspectedProp && inspectedProp.ownerId === currentPlayerId
       ? getBuildBlockedReason(game, currentPlayerId, inspectedTile.index)
       : null;
-  const inspectedHasGroupBuildings = hasBuildingsInColorGroup(game, inspectedTile);
+  const inspectedHasGroupBuildings = inspectedTile
+    ? hasBuildingsInColorGroup(game, inspectedTile)
+    : false;
 
   const runSafeAction = async (fn: () => Promise<void> | void) => {
     if (isActionBusy) return;
@@ -541,17 +585,6 @@ export function BankAlHazGame({
             >
               <ArrowLeftRight className="w-3.5 h-3.5" />
               <span>عقد صفقة</span>
-            </button>
-          )}
-
-          {isHost && (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="min-h-[42px] px-3.5 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-amber-400/40 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>اللوبي</span>
             </button>
           )}
         </div>
@@ -706,128 +739,198 @@ export function BankAlHazGame({
         )}
       </AnimatePresence>
 
-      {/* Main 2-Column Stage: Left Square Board + Right Controls/Players/Log */}
+      {/* Main 2-Column Stage: Left Square Board + Right Controls/Deed/Players/Log */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Square 8x8 Board */}
+        {/* Square 11x11 Board */}
         <section
           aria-label="لوحة بنك الحظ"
-          className="lg:col-span-8 rounded-3xl bg-[#0B1222] border border-amber-400/20 p-2 sm:p-3.5 shadow-2xl shadow-black/40"
+          className="lg:col-span-8 rounded-3xl bg-gradient-to-br from-[#0A1328] via-[#070E1E] to-[#0C1732] border-2 border-amber-400/35 p-2 sm:p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.72)]"
         >
-          <div
-            dir="ltr"
-            className="relative aspect-square w-full max-w-[680px] mx-auto grid grid-cols-8 grid-rows-8 gap-1 sm:gap-1.5 select-none"
-          >
-            {/* 28 Perimeter Tiles */}
-            {BANK_TILES.map((tile) => {
-              const prop = game.properties[String(tile.index)];
-              const ownerColor = prop ? playerColorMap[prop.ownerId] : null;
-              const groupTheme = tile.colorGroup
-                ? BANK_GROUP_THEMES[tile.colorGroup]
-                : null;
-              const isSelected = inspectedTile.index === tile.index;
-              const isActivePlayerHere =
-                activePlayerId !== null &&
-                (visualPositions[activePlayerId] ?? game.positions[activePlayerId]) ===
-                  tile.index;
+          <div className="overflow-x-auto pb-1">
+            <div
+              dir="ltr"
+              style={{
+                gridTemplateColumns: 'repeat(11, minmax(0, 1fr))',
+                gridTemplateRows: 'repeat(11, minmax(0, 1fr))',
+              }}
+              className="relative aspect-square w-full min-w-[560px] sm:min-w-0 max-w-[820px] mx-auto grid gap-[2.5px] sm:gap-[3.5px] select-none rounded-2xl bg-amber-500/10 p-[3px] sm:p-1 border border-amber-400/25"
+            >
+              {/* 40 Perimeter Tiles */}
+              {BANK_TILES.map((tile) => {
+                const prop = game.properties[String(tile.index)];
+                const ownerPlayer = prop ? playerMap[prop.ownerId] : null;
+                const ownerColor = prop ? playerColorMap[prop.ownerId] : null;
+                const groupTheme = tile.colorGroup
+                  ? BANK_GROUP_THEMES[tile.colorGroup]
+                  : null;
+                const isSelected = inspectedTile?.index === tile.index;
+                const isActivePlayerHere =
+                  activePlayerId !== null &&
+                  (visualPositions[activePlayerId] ?? game.positions[activePlayerId]) ===
+                    tile.index;
 
-              return (
-                <button
-                  key={tile.index}
-                  type="button"
-                  dir="rtl"
-                  onClick={() => {
-                    sound.click();
-                    setInspectedTileIndex(tile.index);
-                  }}
-                  style={{
-                    gridRow: tile.row + 1,
-                    gridColumn: tile.col + 1,
-                    boxShadow: ownerColor
-                      ? `inset 0 0 0 2px ${ownerColor}`
-                      : undefined,
-                  }}
-                  className={`relative rounded-xl overflow-hidden flex flex-col justify-start text-center transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400 ${
-                    tile.side === 'corner'
-                      ? 'bg-[#17223B] border border-amber-400/30'
-                      : 'bg-[#121B30] border border-white/[0.08] hover:border-amber-400/40'
-                  } ${isSelected ? 'ring-2 ring-amber-400 z-10' : ''} ${
-                    isActivePlayerHere ? 'bg-[#1C2A4A]' : ''
-                  } ${prop?.mortgaged ? 'opacity-60' : ''}`}
-                >
-                  {/* Color Group Top Header Bar */}
-                  {groupTheme && (
-                    <div
-                      className={`w-full h-1.5 sm:h-2.5 ${groupTheme.barClass} flex items-center justify-center gap-0.5 px-0.5 shrink-0`}
-                    >
-                      {prop && prop.level > 0 && prop.level < 4 && (
-                        Array.from({ length: prop.level }).map((_, i) => (
-                          <span
-                            key={i}
-                            className="w-1.5 h-1.5 rounded-xs bg-white shadow-xs"
-                          />
-                        ))
-                      )}
-                      {prop && prop.level >= 4 && (
-                        <span className="w-3 h-1.5 rounded-xs bg-[#0D1321] border border-white/90" />
-                      )}
-                    </div>
-                  )}
+                const tileSurfaceClass =
+                  tile.kind === 'start'
+                    ? 'bg-gradient-to-br from-emerald-950/90 via-[#102438] to-[#0D1A2E] border-emerald-400/45'
+                    : tile.kind === 'parking'
+                      ? 'bg-gradient-to-br from-amber-950/75 via-[#18223A] to-[#0D162B] border-amber-400/45'
+                      : tile.kind === 'goto-jail'
+                        ? 'bg-gradient-to-br from-rose-950/75 via-[#192038] to-[#0D162B] border-rose-400/45'
+                        : tile.kind === 'jail'
+                          ? 'bg-gradient-to-br from-slate-800/90 via-[#152038] to-[#0D1528] border-amber-400/35'
+                          : tile.kind === 'chance'
+                            ? 'bg-gradient-to-b from-amber-500/14 via-[#111C33] to-[#0C1528] border-amber-400/25 hover:border-amber-400/50'
+                            : tile.kind === 'chest'
+                              ? 'bg-gradient-to-b from-sky-500/14 via-[#111C33] to-[#0C1528] border-sky-400/25 hover:border-sky-400/50'
+                              : tile.kind === 'tax'
+                                ? 'bg-gradient-to-b from-rose-500/14 via-[#111C33] to-[#0C1528] border-rose-400/25 hover:border-rose-400/50'
+                                : 'bg-gradient-to-b from-[#131F3A] to-[#0D162B] border-amber-300/15 hover:border-amber-400/45';
 
-                  {/* Tile Upper Content — bottom strip reserved exclusively for player avatars */}
-                  <div
-                    className={`flex-1 w-full flex flex-col items-center justify-start px-0.5 pb-[17px] sm:pb-[24px] min-h-0 ${
-                      groupTheme ? 'pt-0.5 sm:pt-1' : 'pt-1 sm:pt-1.5'
+                return (
+                  <button
+                    key={tile.index}
+                    type="button"
+                    dir="rtl"
+                    onClick={() => openTileDeed(tile.index)}
+                    style={{
+                      gridRow: tile.row + 1,
+                      gridColumn: tile.col + 1,
+                      boxShadow: ownerColor
+                        ? `inset 0 0 0 2.5px ${ownerColor}`
+                        : undefined,
+                    }}
+                    className={`relative rounded-lg sm:rounded-xl overflow-hidden flex flex-col justify-start text-center border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400 ${tileSurfaceClass} ${
+                      isSelected ? 'ring-2 ring-amber-400 z-10' : ''
+                    } ${isActivePlayerHere ? 'brightness-115' : ''} ${
+                      prop?.mortgaged ? 'opacity-65' : ''
                     }`}
                   >
-                    {!groupTheme && (
-                      <div className="mb-0.5 shrink-0">
-                        <TileIcon tile={tile} />
+                    {/* Color Group Top Header Bar + Crisp Emerald Houses / Red Hotel */}
+                    {groupTheme && (
+                      <div
+                        className={`w-full h-2.5 sm:h-3.5 ${groupTheme.barClass} border-b border-black/30 flex items-center justify-center gap-0.5 px-0.5 shrink-0`}
+                      >
+                        {prop && prop.level > 0 && prop.level < 4 && (
+                          Array.from({ length: prop.level }).map((_, i) => (
+                            <span
+                              key={i}
+                              className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-[2px] bg-emerald-400 border border-white shadow-xs flex items-center justify-center"
+                            >
+                              <span className="w-1 h-1 bg-white/80 rounded-[1px]" />
+                            </span>
+                          ))
+                        )}
+                        {prop && prop.level >= 4 && (
+                          <span className="px-1 h-2 sm:h-2.5 rounded-[2px] bg-rose-600 border border-amber-200 shadow-xs flex items-center justify-center text-[6px] sm:text-[7px] font-extrabold text-white leading-none">
+                            فندق
+                          </span>
+                        )}
                       </div>
                     )}
-                    <span className="text-[8.5px] sm:text-[10.5px] font-bold text-slate-100 leading-tight line-clamp-1 w-full">
-                      {tile.shortName}
-                    </span>
-                    {tile.kind === 'parking' && game.parkingPot > 0 && (
-                      <span className="text-[7.5px] sm:text-[9.5px] font-mono font-bold text-amber-300 tabular-nums leading-none mt-0.5">
-                        +{game.parkingPot}
-                      </span>
-                    )}
-                    {tile.price && (
-                      <span className="text-[7.5px] sm:text-[9.5px] font-mono text-slate-400 tabular-nums leading-none mt-0.5">
-                        {prop?.mortgaged ? 'مجمّد' : tile.price}
-                      </span>
-                    )}
-                    {tile.taxAmount && (
-                      <span className="text-[7.5px] sm:text-[9.5px] font-mono text-rose-300 tabular-nums leading-none mt-0.5">
-                        -{tile.taxAmount}
-                      </span>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
 
-            {/* Center 6x6 Tabletop Arena */}
-            <div
-              dir="rtl"
-              style={{ gridRow: '2 / 8', gridColumn: '2 / 8' }}
-              className="rounded-2xl bg-gradient-to-b from-[#131E36] via-[#0F172A] to-[#0C1324] border border-amber-400/20 p-2.5 sm:p-5 flex flex-col items-center justify-between gap-2 sm:gap-3 overflow-hidden relative"
-            >
+                    {/* Subtle Player-Colored Ownership Strip & Badge on Purchased Properties */}
+                    {ownerColor && ownerPlayer && (
+                      <div
+                        className="w-full px-1 py-[1px] flex items-center justify-center gap-0.5 text-[7.5px] sm:text-[8.5px] font-display font-extrabold text-[#070D19] shrink-0 shadow-xs"
+                        style={{ backgroundColor: ownerColor }}
+                        title={`ملك ${ownerPlayer.name}`}
+                      >
+                        <span aria-hidden="true" className="leading-none">
+                          {getAvatarById(ownerPlayer.avatarId).emoji}
+                        </span>
+                        <span className="truncate leading-none">
+                          {ownerPlayer.name.split(' ')[0]}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Tile Content — bottom edge strip reserved exclusively for player pawns */}
+                    <div
+                      className={`flex-1 w-full flex flex-col items-center justify-between px-0.5 pb-[14px] sm:pb-[19px] min-h-0 ${
+                        groupTheme ? 'pt-0.5 sm:pt-1' : 'pt-1 sm:pt-1.5'
+                      }`}
+                    >
+                      {!groupTheme && (
+                        <div className="shrink-0">
+                          <TileIcon tile={tile} />
+                        </div>
+                      )}
+
+                      <div className="w-full min-w-0 my-auto">
+                        <span className="block text-[9.5px] sm:text-[11px] lg:text-[12px] font-display font-extrabold text-white leading-[1.12] break-words px-0.5">
+                          {tile.shortName}
+                        </span>
+                      </div>
+
+                      {tile.kind === 'start' && (
+                        <span className="text-[9px] sm:text-[10.5px] font-mono font-extrabold text-emerald-300 tabular-nums leading-none">
+                          +٢٠٠
+                        </span>
+                      )}
+                      {tile.kind === 'parking' && game.parkingPot > 0 && (
+                        <span className="text-[9px] sm:text-[10.5px] font-mono font-extrabold text-amber-300 tabular-nums leading-none">
+                          +{game.parkingPot}
+                        </span>
+                      )}
+                      {tile.price && (
+                        <span
+                          className={`text-[9.5px] sm:text-[11px] font-mono font-extrabold tabular-nums leading-none px-1 rounded ${
+                            prop?.mortgaged
+                              ? 'text-rose-300 bg-rose-500/15'
+                              : 'text-amber-300'
+                          }`}
+                        >
+                          {prop?.mortgaged ? 'مجمّد' : tile.price}
+                        </span>
+                      )}
+                      {tile.taxAmount && (
+                        <span className="text-[9px] sm:text-[10.5px] font-mono font-extrabold text-rose-300 tabular-nums leading-none">
+                          -{tile.taxAmount}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+
+              {/* Center 9x9 Tabletop Arena */}
               <div
+                dir="rtl"
+                style={{ gridRow: '2 / 11', gridColumn: '2 / 11' }}
+                className="rounded-xl sm:rounded-2xl bg-[radial-gradient(circle_at_center,#142548_0%,#0B152C_62%,#081022_100%)] border border-amber-400/35 ring-1 ring-inset ring-amber-300/10 p-3 sm:p-6 flex flex-col items-center justify-between gap-2.5 sm:gap-4 overflow-hidden relative"
+              >
+              {/* Subtle Royal Geometric Filigree Crest inspired by classic Bank Al-Haz */}
+              <svg
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-16 left-1/2 -translate-x-1/2 w-56 h-56 rounded-full bg-amber-400/10 blur-3xl"
-              />
+                viewBox="0 0 200 200"
+                className="pointer-events-none absolute inset-0 m-auto w-[78%] h-[78%] text-amber-300 opacity-[0.07]"
+              >
+                <circle cx="100" cy="100" r="88" fill="none" stroke="currentColor" strokeWidth="1.2" />
+                <circle cx="100" cy="100" r="68" fill="none" stroke="currentColor" strokeWidth="0.9" strokeDasharray="4 4" />
+                <polygon points="100,14 125,75 186,100 125,125 100,186 75,125 14,100 75,75" fill="none" stroke="currentColor" strokeWidth="1.1" />
+                <polygon points="100,26 118,82 174,100 118,118 100,174 82,118 26,100 82,82" fill="none" stroke="currentColor" strokeWidth="0.8" />
+              </svg>
 
-              {/* Top Center Title + Parking Pot */}
+              {/* Top Center Brand Emblem + Parking Pot */}
               <div className="w-full flex items-center justify-between gap-2 z-10">
-                <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-amber-300">
-                  <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <div className="flex items-center gap-1.5 text-[10px] sm:text-xs font-semibold text-amber-300 bg-amber-400/10 border border-amber-400/25 rounded-full px-2.5 py-0.5">
+                  <Coins className="w-3.5 h-3.5 shrink-0" />
                   <span className="tabular-nums">صندوق الاستراحة: {game.parkingPot}</span>
                 </div>
-                {game.lastMove?.isDoubles && (
-                  <span className="text-[11px] sm:text-xs font-bold text-emerald-300">
+
+                <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#091224]/80 border border-amber-400/30 text-[11px] font-display font-extrabold text-amber-300 tracking-wide">
+                  <Landmark className="w-3 h-3" />
+                  <span>بنك الحظ</span>
+                </span>
+
+                {game.lastMove?.isDoubles ? (
+                  <span className="text-[10px] sm:text-xs font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-400/30 rounded-full px-2 py-0.5">
                     دبل متطابق!
                     {game.consecutiveDoubles > 0 && ` (${game.consecutiveDoubles}/3)`}
+                  </span>
+                ) : (
+                  <span className="hidden sm:block text-[10px] text-slate-400 tabular-nums">
+                    الدور {game.turnCount + 1}
                   </span>
                 )}
               </div>
@@ -1033,198 +1136,356 @@ export function BankAlHazGame({
               })}
             </div>
           </div>
+        </div>
         </section>
 
-        {/* Right Side Column: Inspected Tile, Players Panel, My Properties, Live Log */}
+        {/* Right Side Column: Title Deed ("سند ملكية"), Players Panel, My Properties, Live Log */}
         <aside className="lg:col-span-4 space-y-4">
-          {/* Selected / Current Tile Inspector */}
+          {/* Title Deed Inspector Card */}
           <section
-            aria-label="تفاصيل العقار"
-            className="rounded-3xl bg-[#161F33] border border-white/[0.08] overflow-hidden"
+            ref={deedPanelRef}
+            aria-label="سند ملكية العقار"
+            className="rounded-3xl bg-[#161F33] border border-white/[0.1] overflow-hidden shadow-xl"
           >
-            {inspectedGroupTheme && (
-              <div
-                className={`h-2.5 w-full ${inspectedGroupTheme.barClass}`}
-                aria-hidden="true"
-              />
-            )}
-            <div className="p-4 sm:p-5 space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[11px] text-slate-400">
-                    {inspectedGroupTheme
-                      ? `مجموعة ${inspectedGroupTheme.label}`
-                      : inspectedTile.kind === 'station'
-                        ? 'محطة نقل'
-                        : inspectedTile.kind === 'utility'
-                          ? 'مرفق عام'
-                          : 'خانة خاصة'}
-                  </p>
-                  <h2 className="font-display font-bold text-lg text-white">
-                    {inspectedTile.name}
+            {!inspectedTile ? (
+              <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="font-display font-bold text-base sm:text-lg text-white">
+                    سند الملكية
                   </h2>
+                  <p className="text-xs sm:text-sm text-slate-400 mt-0.5 leading-relaxed">
+                    اضغط على أي مدينة أو خانة في اللوحة لعرض سند الملكية والإيجارات.
+                  </p>
                 </div>
-                {inspectedTile.price && (
-                  <span className="font-mono font-bold text-sm text-amber-300 tabular-nums">
-                    {inspectedTile.price}
-                  </span>
-                )}
+                <button
+                  type="button"
+                  onClick={() => openTileDeed(myCurrentTile.index)}
+                  className="shrink-0 min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-400/15 border border-amber-400/35 hover:bg-amber-400/25 text-amber-200 font-bold text-xs cursor-pointer"
+                >
+                  خانتك ({myCurrentTile.shortName})
+                </button>
               </div>
-
-              {isBuyableTile(inspectedTile) ? (
-                <div className="space-y-2.5 text-xs text-slate-300 tabular-nums">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-400">المالك</span>
-                    <span className="font-semibold text-white">
-                      {inspectedOwner
-                        ? `${inspectedOwner.name}${
-                            inspectedProp?.mortgaged ? ' (مجمّد مؤقتاً — بدون إيجار)' : ''
-                          }`
-                        : 'متاح للشراء'}
-                    </span>
-                  </div>
-
-                  {inspectedTile.kind === 'city' && inspectedTile.rents && (
-                    <div className="grid grid-cols-5 gap-1 pt-1 text-center">
-                      {['أرض', '١ بيت', '٢ بيت', '٣ بيت', 'فندق'].map((lbl, lvl) => {
-                        const activeLvl =
-                          inspectedProp && !inspectedProp.mortgaged && inspectedProp.level === lvl;
-                        return (
-                          <div
-                            key={lbl}
-                            className={`rounded-xl py-1.5 px-1 border ${
-                              activeLvl
-                                ? 'bg-amber-400/15 border-amber-400 text-amber-200 font-bold'
-                                : 'bg-[#0E1525] border-white/[0.06] text-slate-400'
-                            }`}
-                          >
-                            <div className="text-[10px]">{lbl}</div>
-                            <div className="font-mono text-xs text-white">
-                              {inspectedTile.rents?.[lvl]}
-                            </div>
-                          </div>
-                        );
-                      })}
+            ) : (
+              <>
+                {/* Colored Title Deed Header Banner */}
+                <div
+                  className={`relative px-4 sm:px-5 py-3.5 sm:py-4 border-b border-white/15 ${
+                    inspectedGroupTheme
+                      ? inspectedGroupTheme.barClass
+                      : inspectedTile.kind === 'station'
+                        ? 'bg-gradient-to-l from-slate-700 to-slate-800'
+                        : inspectedTile.kind === 'utility'
+                          ? 'bg-gradient-to-l from-cyan-700 to-sky-800'
+                          : 'bg-gradient-to-l from-amber-600/80 to-amber-700/80'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[11px] sm:text-xs font-bold text-white/90 uppercase tracking-wide">
+                        {inspectedGroupTheme
+                          ? `سند ملكية · مجموعة ${inspectedGroupTheme.label}`
+                          : inspectedTile.kind === 'station'
+                            ? 'سند ملكية · محطة نقل'
+                            : inspectedTile.kind === 'utility'
+                              ? 'سند ملكية · مرفق عام'
+                              : 'بطاقة خانة'}
+                      </p>
+                      <h2 className="font-display font-extrabold text-xl sm:text-2xl text-white leading-tight mt-0.5 drop-shadow-sm">
+                        {inspectedTile.name}
+                      </h2>
+                      {inspectedTile.landmark && (
+                        <p className="text-xs sm:text-sm text-white/90 font-medium mt-0.5">
+                          المَعلم: {inspectedTile.landmark}
+                        </p>
+                      )}
                     </div>
-                  )}
 
-                  {inspectedTile.kind === 'station' && (
-                    <p className="text-slate-400">
-                      الإيجار: ٣٥ (محطة) · ٨٠ (محطتان) · ١٦٠ (٣ محطات)
-                    </p>
-                  )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.click();
+                        setInspectedTileIndex(null);
+                      }}
+                      aria-label="إغلاق سند الملكية"
+                      className="w-8 h-8 rounded-full bg-black/30 hover:bg-black/50 border border-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
 
-                  {inspectedTile.kind === 'utility' && (
-                    <p className="text-slate-400">
-                      الإيجار: مجموع الزهر × ٦ (مرفق) أو × ١٤ (مرفقان)
-                    </p>
-                  )}
-
-                  {/* Build / Sell Building / Freeze / Redeem buttons if I own this tile & it's my turn */}
-                  {inspectedProp && inspectedProp.ownerId === currentPlayerId && isMyTurn && (
-                    <div className="space-y-2 pt-2 border-t border-white/[0.07]">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {inspectedTile.kind === 'city' && inspectedTile.houseCost && (
-                          <button
-                            type="button"
-                            disabled={
-                              isActionBusy ||
-                              !canBuildOnTile(game, currentPlayerId, inspectedTile.index)
-                            }
-                            onClick={() =>
-                              void runSafeAction(() =>
-                                onBuildProperty(inspectedTile.index),
-                              )
-                            }
-                            className="min-h-[38px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-400 text-[#0D1321] font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            <Building2 className="w-3.5 h-3.5" />
-                            <span>
-                              {inspectedBuildBlocked === 'max'
-                                ? 'فندق مكتمل'
-                                : inspectedBuildBlocked === 'monopoly'
-                                  ? 'اجمع كل المجموعة للبناء'
-                                  : inspectedBuildBlocked === 'frozen'
-                                    ? 'استرد المجموعة أولاً'
-                                    : inspectedBuildBlocked === 'uneven'
-                                      ? 'ابنِ بقية المجموعة أولاً'
-                                      : `بناء ${inspectedProp.level >= 3 ? 'فندق' : 'بيت'} (-${inspectedTile.houseCost})`}
+                {/* Title Deed Body */}
+                <div className="p-4 sm:p-5 space-y-3.5">
+                  {isBuyableTile(inspectedTile) ? (
+                    <div className="space-y-3 text-sm text-slate-200 tabular-nums">
+                      {/* Price & Ownership Status Row */}
+                      <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3.5 py-2.5">
+                        <span className="text-xs sm:text-sm text-slate-400 font-semibold">
+                          الحالة
+                        </span>
+                        {inspectedOwner && inspectedOwnerColor ? (
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-3 h-3 rounded-full shrink-0 border border-white/40"
+                              style={{ backgroundColor: inspectedOwnerColor }}
+                            />
+                            <span className="font-bold text-sm sm:text-base text-white truncate">
+                              ملك {inspectedOwner.name}
+                              {inspectedProp?.mortgaged ? ' (مجمّد)' : ''}
                             </span>
-                          </button>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 font-bold text-xs sm:text-sm">
+                            <span>متاحة للبيع</span>
+                            {inspectedTile.price && (
+                              <span className="font-mono font-extrabold">
+                                · {inspectedTile.price.toLocaleString('ar-EG')}
+                              </span>
+                            )}
+                          </span>
                         )}
+                      </div>
 
-                        {inspectedTile.kind === 'city' &&
-                          inspectedProp.level > 0 &&
-                          inspectedTile.houseCost && (
+                      {/* City Rent Schedule Table */}
+                      {inspectedTile.kind === 'city' && inspectedTile.rents && (
+                        <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] overflow-hidden divide-y divide-white/[0.06]">
+                          {(() => {
+                            const fullSetRent = Math.round(inspectedTile.rents[0] * 1.5);
+                            const ownerHasFullSet =
+                              inspectedProp &&
+                              !inspectedProp.mortgaged &&
+                              ownsFullColorGroup(game, inspectedProp.ownerId, inspectedTile);
+
+                            const rows = [
+                              {
+                                label: 'الإيجار الأساسي',
+                                value: inspectedTile.rents[0],
+                                active:
+                                  Boolean(inspectedProp) &&
+                                  !inspectedProp?.mortgaged &&
+                                  inspectedProp?.level === 0 &&
+                                  !ownerHasFullSet,
+                              },
+                              {
+                                label: 'المجموعة كاملة',
+                                value: fullSetRent,
+                                active:
+                                  Boolean(inspectedProp) &&
+                                  !inspectedProp?.mortgaged &&
+                                  inspectedProp?.level === 0 &&
+                                  Boolean(ownerHasFullSet),
+                              },
+                              {
+                                label: '١ بيت',
+                                value: inspectedTile.rents[1],
+                                active:
+                                  Boolean(inspectedProp) &&
+                                  !inspectedProp?.mortgaged &&
+                                  inspectedProp?.level === 1,
+                              },
+                              {
+                                label: '٢ بيت',
+                                value: inspectedTile.rents[2],
+                                active:
+                                  Boolean(inspectedProp) &&
+                                  !inspectedProp?.mortgaged &&
+                                  inspectedProp?.level === 2,
+                              },
+                              {
+                                label: '٣ بيوت',
+                                value: inspectedTile.rents[3],
+                                active:
+                                  Boolean(inspectedProp) &&
+                                  !inspectedProp?.mortgaged &&
+                                  inspectedProp?.level === 3,
+                              },
+                              {
+                                label: 'فندق',
+                                value: inspectedTile.rents[4],
+                                active:
+                                  Boolean(inspectedProp) &&
+                                  !inspectedProp?.mortgaged &&
+                                  inspectedProp?.level === 4,
+                              },
+                            ];
+
+                            return rows.map((row) => (
+                              <div
+                                key={row.label}
+                                className={`flex items-center justify-between px-3.5 py-2 transition-colors ${
+                                  row.active
+                                    ? 'bg-amber-400/15 text-amber-200 font-bold'
+                                    : 'text-slate-200'
+                                }`}
+                              >
+                                <span className="text-xs sm:text-sm">{row.label}</span>
+                                <span className="font-mono font-extrabold text-sm sm:text-base text-white">
+                                  {row.value.toLocaleString('ar-EG')}
+                                </span>
+                              </div>
+                            ));
+                          })()}
+
+                          {inspectedTile.houseCost && (
+                            <div className="flex items-center justify-between px-3.5 py-2.5 bg-white/[0.03] text-amber-300">
+                              <span className="text-xs sm:text-sm font-bold">
+                                تكلفة البيت / الفندق
+                              </span>
+                              <span className="font-mono font-extrabold text-sm sm:text-base">
+                                {inspectedTile.houseCost.toLocaleString('ar-EG')}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Station Rent Schedule Table */}
+                      {inspectedTile.kind === 'station' && (
+                        <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] overflow-hidden divide-y divide-white/[0.06]">
+                          {[
+                            { label: 'محطة واحدة', value: BANK_STATION_RENTS[0] },
+                            { label: 'محطتان', value: BANK_STATION_RENTS[1] },
+                            { label: '٣ محطات', value: BANK_STATION_RENTS[2] },
+                            { label: '٤ محطات', value: BANK_STATION_RENTS[3] },
+                          ].map((row) => (
+                            <div
+                              key={row.label}
+                              className="flex items-center justify-between px-3.5 py-2 text-slate-200"
+                            >
+                              <span className="text-xs sm:text-sm">{row.label}</span>
+                              <span className="font-mono font-extrabold text-sm sm:text-base text-white">
+                                {row.value.toLocaleString('ar-EG')}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Utility Rent Schedule Table */}
+                      {inspectedTile.kind === 'utility' && (
+                        <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] overflow-hidden divide-y divide-white/[0.06]">
+                          <div className="flex items-center justify-between px-3.5 py-2.5 text-slate-200">
+                            <span className="text-xs sm:text-sm">عند امتلاك مرفق واحد</span>
+                            <span className="font-bold text-sm sm:text-base text-amber-300">
+                              مجموع الزهر × ٦
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between px-3.5 py-2.5 text-slate-200">
+                            <span className="text-xs sm:text-sm">عند امتلاك المرفقين</span>
+                            <span className="font-bold text-sm sm:text-base text-amber-300">
+                              مجموع الزهر × ١٤
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Build / Sell Building / Freeze / Redeem buttons if I own this tile & it's my turn */}
+                      {inspectedProp && inspectedProp.ownerId === currentPlayerId && isMyTurn && (
+                        <div className="space-y-2 pt-2 border-t border-white/[0.08]">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {inspectedTile.kind === 'city' && inspectedTile.houseCost && (
+                              <button
+                                type="button"
+                                disabled={
+                                  isActionBusy ||
+                                  !canBuildOnTile(game, currentPlayerId, inspectedTile.index)
+                                }
+                                onClick={() =>
+                                  void runSafeAction(() =>
+                                    onBuildProperty(inspectedTile.index),
+                                  )
+                                }
+                                className="min-h-[40px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-400 text-[#0D1321] font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                              >
+                                <Building2 className="w-4 h-4" />
+                                <span>
+                                  {inspectedBuildBlocked === 'max'
+                                    ? 'فندق مكتمل'
+                                    : inspectedBuildBlocked === 'monopoly'
+                                      ? 'اجمع كل المجموعة للبناء'
+                                      : inspectedBuildBlocked === 'frozen'
+                                        ? 'استرد المجموعة أولاً'
+                                        : inspectedBuildBlocked === 'uneven'
+                                          ? 'ابنِ بقية المجموعة أولاً'
+                                          : `بناء ${inspectedProp.level >= 3 ? 'فندق' : 'بيت'} (-${inspectedTile.houseCost})`}
+                                </span>
+                              </button>
+                            )}
+
+                            {inspectedTile.kind === 'city' &&
+                              inspectedProp.level > 0 &&
+                              inspectedTile.houseCost && (
+                                <button
+                                  type="button"
+                                  disabled={
+                                    isActionBusy ||
+                                    !canSellBuildingOnTile(game, currentPlayerId, inspectedTile.index)
+                                  }
+                                  onClick={() =>
+                                    void runSafeAction(() =>
+                                      onSellBuilding(inspectedTile.index),
+                                    )
+                                  }
+                                  className="min-h-[40px] px-3.5 rounded-xl bg-rose-500/15 border border-rose-400/35 hover:bg-rose-500/25 disabled:opacity-40 text-rose-200 font-semibold text-xs sm:text-sm whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                                >
+                                  {canSellBuildingOnTile(game, currentPlayerId, inspectedTile.index)
+                                    ? `بيع مبنى (+${getBuildingSellValue(inspectedTile)})`
+                                    : 'بع الأعلى بالمجموعة أولاً'}
+                                </button>
+                              )}
+
                             <button
                               type="button"
                               disabled={
                                 isActionBusy ||
-                                !canSellBuildingOnTile(game, currentPlayerId, inspectedTile.index)
+                                (inspectedProp.mortgaged
+                                  ? myCash < getUnmortgageCost(inspectedTile)
+                                  : !canFreezeTile(game, currentPlayerId, inspectedTile.index))
                               }
                               onClick={() =>
                                 void runSafeAction(() =>
-                                  onSellBuilding(inspectedTile.index),
+                                  onToggleMortgage(inspectedTile.index),
                                 )
                               }
-                              className="min-h-[38px] px-3 rounded-xl bg-rose-500/15 border border-rose-400/35 hover:bg-rose-500/25 disabled:opacity-40 text-rose-200 font-semibold text-xs whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                              className="min-h-[40px] px-3.5 rounded-xl bg-[#0E1525] border border-white/15 hover:border-amber-400/50 disabled:opacity-45 text-slate-200 font-semibold text-xs sm:text-sm whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
                             >
-                              {canSellBuildingOnTile(game, currentPlayerId, inspectedTile.index)
-                                ? `بيع مبنى (+${getBuildingSellValue(inspectedTile)})`
-                                : 'بع الأعلى بالمجموعة أولاً'}
+                              {inspectedProp.mortgaged
+                                ? `استرداد العقار (-${getUnmortgageCost(inspectedTile)})`
+                                : inspectedHasGroupBuildings
+                                  ? 'بع مباني المجموعة أولاً'
+                                  : `تجميد العقار (+${getMortgageValue(inspectedTile)})`}
                             </button>
-                          )}
+                          </div>
 
-                        <button
-                          type="button"
-                          disabled={
-                            isActionBusy ||
-                            (inspectedProp.mortgaged
-                              ? myCash < getUnmortgageCost(inspectedTile)
-                              : !canFreezeTile(game, currentPlayerId, inspectedTile.index))
-                          }
-                          onClick={() =>
-                            void runSafeAction(() =>
-                              onToggleMortgage(inspectedTile.index),
-                            )
-                          }
-                          className="min-h-[38px] px-3 rounded-xl bg-[#0E1525] border border-white/15 hover:border-amber-400/50 disabled:opacity-45 text-slate-200 font-semibold text-xs whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
-                        >
-                          {inspectedProp.mortgaged
-                            ? `استرداد العقار (-${getUnmortgageCost(inspectedTile)})`
-                            : inspectedHasGroupBuildings
-                              ? 'بع مباني المجموعة أولاً'
-                              : `تجميد العقار (+${getMortgageValue(inspectedTile)})`}
-                        </button>
-                      </div>
-
-                      <p className="text-[11px] text-slate-400 leading-relaxed">
-                        {inspectedProp.mortgaged
-                          ? `العقار مسلّم للبنك مؤقتاً بدون إيجار. استرده مقابل ${getUnmortgageCost(inspectedTile)} لإعادة تفعيل الإيجار.`
-                          : `تجميد العقار يعني تسليمه للبنك مؤقتاً مقابل +${getMortgageValue(inspectedTile)} (نصف السعر) مع إيقاف تحصيل الإيجار عنه حتى استرداده.`}
-                      </p>
+                          <p className="text-xs text-slate-400 leading-relaxed">
+                            {inspectedProp.mortgaged
+                              ? `العقار مسلّم للبنك مؤقتاً بدون إيجار. استرده مقابل ${getUnmortgageCost(inspectedTile)} لإعادة تفعيل الإيجار.`
+                              : `تجميد العقار يعني تسليمه للبنك مؤقتاً مقابل +${getMortgageValue(inspectedTile)} (نصف السعر) مع إيقاف تحصيل الإيجار عنه حتى استرداده.`}
+                          </p>
+                        </div>
+                      )}
                     </div>
+                  ) : (
+                    <p className="text-sm text-slate-200 leading-relaxed">
+                      {inspectedTile.kind === 'start' &&
+                        'كل مرور بنقطة البداية يمنحك +٢٠٠، والهبوط المباشر عليها يمنحك +١٠٠ إضافية.'}
+                      {inspectedTile.kind === 'parking' &&
+                        `استراحة مجانية تجمع كل الضرائب والغرامات — الرصيد الحالي: ${game.parkingPot}.`}
+                      {inspectedTile.kind === 'tax' &&
+                        `ضريبة بقيمة ${inspectedTile.taxAmount} تُضاف مباشرة إلى صندوق الاستراحة المجانية.`}
+                      {inspectedTile.kind === 'jail' &&
+                        `زيارة عادية للسجن، أو إقامة المسجونين حتى دفع كفالة ${BANK_JAIL_BAIL} أو رمي دبل خلال ٣ أدوار.`}
+                      {inspectedTile.kind === 'goto-jail' &&
+                        'ينقلك فوراً إلى السجن بدون مكافأة البداية.'}
+                      {inspectedTile.kind === 'chance' &&
+                        'اسحب كارت حظ مفاجئ: أرباح، رحلات، أو غرامات غير متوقعة!'}
+                      {inspectedTile.kind === 'chest' &&
+                        'صندوق مفاجآت يمنحك هدايا أو تحديات مالية من البنك واللاعبين.'}
+                    </p>
                   )}
                 </div>
-              ) : (
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  {inspectedTile.kind === 'start' &&
-                    'كل مرور بنقطة البداية يمنحك +٢٠٠، والهبوط المباشر عليها يمنحك +١٠٠ إضافية.'}
-                  {inspectedTile.kind === 'parking' &&
-                    `استراحة مجانية تجمع كل الضرائب والغرامات — الرصيد الحالي: ${game.parkingPot}.`}
-                  {inspectedTile.kind === 'tax' &&
-                    `ضريبة بقيمة ${inspectedTile.taxAmount} تُضاف مباشرة إلى صندوق الاستراحة المجانية.`}
-                  {inspectedTile.kind === 'jail' &&
-                    `زيارة عادية للسجن، أو إقامة المسجونين حتى دفع كفالة ${BANK_JAIL_BAIL} أو رمي دبل خلال ٣ أدوار.`}
-                  {inspectedTile.kind === 'goto-jail' &&
-                    'ينقلك فوراً إلى السجن بدون مكافأة البداية.'}
-                  {inspectedTile.kind === 'chance' &&
-                    'اسحب كارت حظ مفاجئ: أرباح، رحلات، أو غرامات غير متوقعة!'}
-                  {inspectedTile.kind === 'chest' &&
-                    'صندوق مفاجآت يمنحك هدايا أو تحديات مالية من البنك واللاعبين.'}
-                </p>
-              )}
-            </div>
+              </>
+            )}
           </section>
 
           {/* Players Financial Panel */}
@@ -1335,7 +1596,7 @@ export function BankAlHazGame({
                             <button
                               key={t.index}
                               type="button"
-                              onClick={() => setInspectedTileIndex(t.index)}
+                              onClick={() => openTileDeed(t.index)}
                               className={`text-[10px] px-1.5 py-0.5 rounded-md bg-[#161F33] border border-white/10 hover:border-amber-400/50 text-slate-200 inline-flex items-center gap-1 cursor-pointer ${
                                 prop?.mortgaged ? 'line-through opacity-55' : ''
                               }`}
@@ -1402,7 +1663,7 @@ export function BankAlHazGame({
                       <div className="flex items-center justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() => setInspectedTileIndex(idx)}
+                          onClick={() => openTileDeed(idx)}
                           className="text-right min-w-0 cursor-pointer"
                         >
                           <p className="font-bold text-white truncate">

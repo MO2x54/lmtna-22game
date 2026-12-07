@@ -220,6 +220,7 @@ export function createMafiaGamePatch(room: RoomState): {
   });
 
   const now = Date.now();
+  const timerEnabled = room.timerEnabled !== false;
   return {
     mafiaSettings: settings,
     mafiaGame: {
@@ -227,12 +228,13 @@ export function createMafiaGamePatch(room: RoomState): {
       phase: 'night',
       nightDurationSec: settings.nightDurationSec,
       dayDurationSec: settings.dayDurationSec,
+      timerEnabled,
       doctorCanSelfHeal: settings.doctorCanSelfHeal,
       turnOrder,
       roles,
       aliveIds,
       eliminatedBy: {},
-      phaseEndsAt: now + settings.nightDurationSec * 1000,
+      phaseEndsAt: timerEnabled ? now + settings.nightDurationSec * 1000 : null,
       mafiaVotes: {},
       doctorTargetId: null,
       detectiveTargetId: null,
@@ -377,7 +379,7 @@ export function resolveMafiaNightTransition(
     mafiaGame: {
       ...updatedGame,
       phase: 'day',
-      phaseEndsAt: Date.now() + game.dayDurationSec * 1000,
+      phaseEndsAt: game.timerEnabled !== false ? Date.now() + game.dayDurationSec * 1000 : null,
     },
     scores: room.scores ?? {},
   };
@@ -593,7 +595,7 @@ export function transitionMafiaToNextNight(game: MafiaGameState): MafiaGameState
     ...game,
     cycleNumber: game.cycleNumber + 1,
     phase: 'night',
-    phaseEndsAt: Date.now() + game.nightDurationSec * 1000,
+    phaseEndsAt: game.timerEnabled !== false ? Date.now() + game.nightDurationSec * 1000 : null,
     mafiaVotes: {},
     doctorTargetId: null,
     detectiveTargetId: null,

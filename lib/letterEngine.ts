@@ -371,7 +371,9 @@ export function createLetterGamePatch(
     currentLetter: nextLetter,
     usedLetters: [...prevUsedLetters, nextLetter],
     writingStartedAt: now,
-    writingEndsAt: now + settings.durationSec * 1000,
+    timerEnabled: room.timerEnabled !== false,
+    writingEndsAt:
+      room.timerEnabled !== false ? now + settings.durationSec * 1000 : null,
     submissions: {},
     submittedPlayerIds: {},
     submittedAt: {},
