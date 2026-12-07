@@ -2995,6 +2995,23 @@ class FirebaseRoomService implements RoomService {
     }
   }
 
+  async getRoomSnapshot(rawCode: string): Promise<RoomState | null> {
+    const code = normalizeRoomCode(rawCode);
+    if (code.length !== 4) return null;
+    try {
+      const snap = await get(this.roomRef(code));
+      if (!snap.exists()) return null;
+      const room = normalizeRoom(snap.val() as RoomState);
+      if (Object.keys(room.players).length === 0 || isRoomStale(room, Date.now())) {
+        await remove(this.roomRef(code));
+        return null;
+      }
+      return room;
+    } catch {
+      return null;
+    }
+  }
+
   async reclaimDisconnectedPlayer(code: string, player: Player): Promise<void> {
     let targetStatus: 'lobby' | 'playing' = 'playing';
     try {
@@ -3005,48 +3022,19 @@ class FirebaseRoomService implements RoomService {
         if (room.kickedPlayerIds?.[player.id]) return currentRaw;
 
         const seat = room.players?.[player.id];
-        if (seat) {
-          if (!seat.isTemporaryBot && typeof seat.disconnectedAt !== 'number') {
-            return currentRaw;
-          }
-          const restored = restorePlayerFromTemporaryBot(seat, player);
-          return stripUndefined({
-            ...room,
-            updatedAt: Date.now(),
-            players: {
-              ...room.players,
-              [player.id]: restored,
-            },
-          });
-        }
-
-        if (Object.keys(room.players ?? {}).length >= MEEN_ELAQRAB_MAX_PLAYERS) {
+        if (!seat) {
           return currentRaw;
         }
-        const resolvedAvatarId = pickUnusedAvatarId(
-          room.players ?? {},
-          player.avatarId,
-          player.id,
-        );
-        const now = Date.now();
-        const restoredSeat: Player = {
-          id: player.id,
-          name: stripTempBotSuffix(player.name) || 'لاعب',
-          avatarId: resolvedAvatarId,
-          joinedAt: player.joinedAt || now,
-          isBot: false,
-          isTemporaryBot: false,
-        };
+        if (!seat.isTemporaryBot && typeof seat.disconnectedAt !== 'number') {
+          return currentRaw;
+        }
+        const restored = restorePlayerFromTemporaryBot(seat, player);
         return stripUndefined({
           ...room,
-          updatedAt: now,
+          updatedAt: Date.now(),
           players: {
-            ...(room.players ?? {}),
-            [player.id]: restoredSeat,
-          },
-          scores: {
-            ...(room.scores ?? {}),
-            [player.id]: room.scores?.[player.id] ?? 0,
+            ...room.players,
+            [player.id]: restored,
           },
         });
       });
@@ -3079,18 +3067,6 @@ class FirebaseRoomService implements RoomService {
       return;
     }
 
-    const leavingPlayer = players[playerId];
-    if (room.status === 'playing' && leavingPlayer && !leavingPlayer.isBot) {
-      const tempBot = buildTemporaryBotRecord(leavingPlayer, Date.now());
-      await set(pRef, stripUndefined(tempBot));
-      await this.safeUpdate(code, {
-        ...(room.hostId === playerId ? { hostId: nextHost } : {}),
-        updatedAt: Date.now(),
-      });
-      return;
-    }
-
-    await remove(pRef);
     const remainingPlayers = { ...players };
     delete remainingPlayers[playerId];
     const nextHostId = room.hostId === playerId ? nextHost : room.hostId;
@@ -3098,10 +3074,20 @@ class FirebaseRoomService implements RoomService {
       { ...room, hostId: nextHostId, players: remainingPlayers },
       playerId,
     );
+    const { scores: recoveryScores, ...otherRecoveryPatch } = recoveryPatch;
+    let cleanedRecoveryScores: Record<string, number> | undefined;
+    if (recoveryScores) {
+      cleanedRecoveryScores = { ...recoveryScores };
+      delete cleanedRecoveryScores[playerId];
+    }
 
     await this.safeUpdate(code, {
+      [`players/${playerId}`]: null,
       ...(room.hostId === playerId ? { hostId: nextHost } : {}),
-      ...recoveryPatch,
+      ...otherRecoveryPatch,
+      ...(cleanedRecoveryScores
+        ? { scores: cleanedRecoveryScores }
+        : { [`scores/${playerId}`]: null }),
       updatedAt: Date.now(),
     });
   }
@@ -7012,6 +6998,21 @@ class LocalRoomService implements RoomService {
     return updated;
   }
 
+  async getRoomSnapshot(rawCode: string): Promise<RoomState | null> {
+    const code = normalizeRoomCode(rawCode);
+    if (code.length !== 4) return null;
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return null;
+    const existing = normalizeRoom(existingRaw);
+    if (Object.keys(existing.players).length === 0 || isRoomStale(existing, Date.now())) {
+      delete rooms[code];
+      this.writeAllRooms(rooms, code);
+      return null;
+    }
+    return existing;
+  }
+
   async reclaimDisconnectedPlayer(code: string, player: Player): Promise<void> {
     const rooms = this.readAllRooms();
     const existingRaw = rooms[code];
@@ -7020,47 +7021,15 @@ class LocalRoomService implements RoomService {
     if (existing.kickedPlayerIds?.[player.id]) return;
 
     const seat = existing.players?.[player.id];
-    if (seat) {
-      if (!seat.isTemporaryBot && typeof seat.disconnectedAt !== 'number') return;
-      const restored = restorePlayerFromTemporaryBot(seat, player);
-      rooms[code] = {
-        ...existing,
-        updatedAt: Date.now(),
-        players: {
-          ...existing.players,
-          [player.id]: restored,
-        },
-      };
-      this.writeAllRooms(rooms, code);
-      return;
-    }
-
-    if (Object.keys(existing.players ?? {}).length >= MEEN_ELAQRAB_MAX_PLAYERS) {
-      return;
-    }
-    const resolvedAvatarId = pickUnusedAvatarId(
-      existing.players ?? {},
-      player.avatarId,
-      player.id,
-    );
-    const now = Date.now();
+    if (!seat) return;
+    if (!seat.isTemporaryBot && typeof seat.disconnectedAt !== 'number') return;
+    const restored = restorePlayerFromTemporaryBot(seat, player);
     rooms[code] = {
       ...existing,
-      updatedAt: now,
+      updatedAt: Date.now(),
       players: {
-        ...(existing.players ?? {}),
-        [player.id]: {
-          id: player.id,
-          name: stripTempBotSuffix(player.name) || 'لاعب',
-          avatarId: resolvedAvatarId,
-          joinedAt: player.joinedAt || now,
-          isBot: false,
-          isTemporaryBot: false,
-        },
-      },
-      scores: {
-        ...(existing.scores ?? {}),
-        [player.id]: existing.scores?.[player.id] ?? 0,
+        ...existing.players,
+        [player.id]: restored,
       },
     };
     this.writeAllRooms(rooms, code);
@@ -7079,32 +7048,24 @@ class LocalRoomService implements RoomService {
       return;
     }
 
-    const leavingPlayer = existing.players[playerId];
-    if (existing.status === 'playing' && leavingPlayer && !leavingPlayer.isBot) {
-      const tempBot = buildTemporaryBotRecord(leavingPlayer, Date.now());
-      rooms[code] = {
-        ...existing,
-        hostId: existing.hostId === playerId ? nextHost : existing.hostId,
-        updatedAt: Date.now(),
-        players: {
-          ...existing.players,
-          [playerId]: tempBot,
-        },
-      };
-      this.writeAllRooms(rooms, code);
-      return;
-    }
-
     const updatedPlayers = { ...existing.players };
     delete updatedPlayers[playerId];
+    const updatedScores = { ...(existing.scores ?? {}) };
+    delete updatedScores[playerId];
 
     const nextRoomBase: RoomState = {
       ...existing,
       hostId: existing.hostId === playerId ? nextHost : existing.hostId,
       updatedAt: Date.now(),
       players: updatedPlayers,
+      scores: updatedScores,
     };
     const recoveryPatch = sanitizeActiveGamesAfterPlayerRemoval(nextRoomBase, playerId);
+    if (recoveryPatch.scores) {
+      const cleanedScores = { ...recoveryPatch.scores };
+      delete cleanedScores[playerId];
+      recoveryPatch.scores = cleanedScores;
+    }
 
     rooms[code] = {
       ...nextRoomBase,

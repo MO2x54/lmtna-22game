@@ -19,7 +19,7 @@ import {
   subscribeToFirebaseConnection,
   type RealtimeConnectionStatus,
 } from '../lib/firebaseConfig';
-import { normalizePlayerName } from '../lib/playerName';
+import { normalizePlayerName, stripTempBotSuffix } from '../lib/playerName';
 import { sound } from '../lib/sound';
 import { getRoomService, normalizeRoomCode } from '../services/roomService';
 import type {
@@ -56,10 +56,99 @@ import type {
 } from '../types/game';
 
 const PROFILE_STORAGE_KEY = 'lametna_player_profile_v1';
+const ROOM_SESSIONS_STORAGE_KEY = 'lametna_room_sessions_v1';
+const MAX_SAVED_ROOM_SESSIONS = 12;
 const TAB_PLAYER_ID_KEY = 'lametna_tab_player_id';
 const TAB_PLAYER_NAME_KEY = 'lametna_tab_player_name';
 const TAB_PLAYER_AVATAR_KEY = 'lametna_tab_player_avatar';
 const TAB_ACTIVE_ROOM_KEY = 'lametna_tab_active_room';
+
+interface SavedRoomSession {
+  playerId: string;
+  playerName: string;
+  avatarId: string;
+  updatedAt: number;
+}
+
+function readAllSavedRoomSessions(): Record<string, SavedRoomSession> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(ROOM_SESSIONS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, Partial<SavedRoomSession>>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const result: Record<string, SavedRoomSession> = {};
+    for (const [rawCode, entry] of Object.entries(parsed)) {
+      const code = normalizeRoomCode(rawCode);
+      if (
+        code.length === 4 &&
+        entry &&
+        typeof entry.playerId === 'string' &&
+        entry.playerId.trim().length > 0
+      ) {
+        result[code] = {
+          playerId: entry.playerId,
+          playerName: typeof entry.playerName === 'string' ? entry.playerName : '',
+          avatarId:
+            typeof entry.avatarId === 'string' &&
+            AVATARS.some((a) => a.id === entry.avatarId)
+              ? entry.avatarId
+              : AVATARS[0].id,
+          updatedAt:
+            typeof entry.updatedAt === 'number' ? entry.updatedAt : Date.now(),
+        };
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function getSavedRoomSession(rawCode: string): SavedRoomSession | null {
+  const code = normalizeRoomCode(rawCode);
+  if (code.length !== 4) return null;
+  const all = readAllSavedRoomSessions();
+  return all[code] ?? null;
+}
+
+function saveRoomSession(
+  rawCode: string,
+  session: Omit<SavedRoomSession, 'updatedAt'>,
+) {
+  if (typeof window === 'undefined') return;
+  const code = normalizeRoomCode(rawCode);
+  if (code.length !== 4 || !session.playerId) return;
+  try {
+    const all = readAllSavedRoomSessions();
+    all[code] = {
+      ...session,
+      updatedAt: Date.now(),
+    };
+    const entries = Object.entries(all).sort(
+      ([, a], [, b]) => b.updatedAt - a.updatedAt,
+    );
+    const trimmed = Object.fromEntries(entries.slice(0, MAX_SAVED_ROOM_SESSIONS));
+    localStorage.setItem(ROOM_SESSIONS_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function clearSavedRoomSession(rawCode: string | null | undefined) {
+  if (typeof window === 'undefined' || !rawCode) return;
+  const code = normalizeRoomCode(rawCode);
+  if (code.length !== 4) return;
+  try {
+    const all = readAllSavedRoomSessions();
+    if (all[code]) {
+      delete all[code];
+      localStorage.setItem(ROOM_SESSIONS_STORAGE_KEY, JSON.stringify(all));
+    }
+  } catch {
+    // Ignore storage failures
+  }
+}
 
 function generatePlayerId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -192,14 +281,17 @@ function syncRoomParamInUrl(code: string | null) {
 export function useRoom() {
   const service = useMemo(() => getRoomService(), []);
   const [profile, setProfile] = useState<PlayerProfile>(() => loadInitialProfile());
+  const [inviteCode, setInviteCode] = useState<string>(() => getInviteCodeFromUrl());
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(() =>
     getTabActiveRoomCode(profile.name),
   );
   const [room, setRoom] = useState<RoomState | null>(null);
-  const [isRestoringSession, setIsRestoringSession] = useState<boolean>(() =>
-    Boolean(getTabActiveRoomCode(profile.name)),
-  );
-  const [inviteCode, setInviteCode] = useState<string>(() => getInviteCodeFromUrl());
+  const [isRestoringSession, setIsRestoringSession] = useState<boolean>(() => {
+    const tabRoom = getTabActiveRoomCode(profile.name);
+    if (tabRoom) return true;
+    const urlCode = getInviteCodeFromUrl();
+    return urlCode.length === 4 && Boolean(getSavedRoomSession(urlCode));
+  });
   const [isBusy, setIsBusy] = useState(false);
   const [isGeneratingQuestions, setIsGeneratingQuestions] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -209,7 +301,6 @@ export function useRoom() {
 
   const prevPlayerCountRef = useRef<number>(0);
   const reclaimInFlightRef = useRef<boolean>(false);
-  const reclaimAttemptsRef = useRef<number>(0);
   const intentionallyLeavingRef = useRef<boolean>(false);
   const generatingQuestionsRef = useRef<boolean>(false);
   const profileRef = useRef(profile);
@@ -223,13 +314,23 @@ export function useRoom() {
   }, []);
 
   useEffect(() => {
-    const seatAvatarId = room?.players?.[profile.id]?.avatarId;
+    const seat = room?.players?.[profile.id];
+    if (!seat || !room) return;
+    const seatAvatarId = seat.avatarId;
+    const cleanSeatName =
+      stripTempBotSuffix(seat.originalName || seat.name || profile.name).trim() ||
+      profile.name;
+    saveRoomSession(room.code, {
+      playerId: profile.id,
+      playerName: cleanSeatName,
+      avatarId: seatAvatarId || profile.avatarId,
+    });
     if (seatAvatarId && seatAvatarId !== profile.avatarId) {
       setProfile((prev) =>
         prev.avatarId === seatAvatarId ? prev : { ...prev, avatarId: seatAvatarId },
       );
     }
-  }, [room, profile.id, profile.avatarId]);
+  }, [room, profile.id, profile.avatarId, profile.name]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -270,13 +371,98 @@ export function useRoom() {
     }
   }, [profile.name, profile.avatarId, inviteCode, activeRoomCode]);
 
+  // When opening an invite link, verify if a saved playerId for this room still exists in Firebase RTDB
+  useEffect(() => {
+    if (activeRoomCode) return;
+    const code = normalizeRoomCode(inviteCode);
+    if (code.length !== 4) {
+      setIsRestoringSession(false);
+      return;
+    }
+
+    const saved = getSavedRoomSession(code);
+    if (!saved) {
+      setIsRestoringSession(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsRestoringSession(true);
+
+    void (async () => {
+      try {
+        const fetchedRoom = await service.getRoomSnapshot(code);
+        if (cancelled) return;
+
+        const seat = fetchedRoom?.players?.[saved.playerId];
+        const wasKicked = Boolean(fetchedRoom?.kickedPlayerIds?.[saved.playerId]);
+
+        if (!fetchedRoom || !seat || wasKicked) {
+          clearSavedRoomSession(code);
+          setIsRestoringSession(false);
+          return;
+        }
+
+        const cleanSeatName =
+          stripTempBotSuffix(seat.originalName || seat.name || saved.playerName).trim() ||
+          saved.playerName ||
+          'لاعب';
+        const resolvedAvatarId =
+          seat.avatarId || saved.avatarId || profileRef.current.avatarId;
+
+        if (
+          (seat.isTemporaryBot || typeof seat.disconnectedAt === 'number') &&
+          service.reclaimDisconnectedPlayer
+        ) {
+          await service.reclaimDisconnectedPlayer(code, {
+            id: saved.playerId,
+            name: cleanSeatName,
+            avatarId: resolvedAvatarId,
+            joinedAt: seat.joinedAt || Date.now(),
+          });
+          if (cancelled) return;
+        }
+
+        try {
+          sessionStorage.setItem(TAB_PLAYER_ID_KEY, saved.playerId);
+          sessionStorage.setItem(TAB_PLAYER_NAME_KEY, cleanSeatName);
+          sessionStorage.setItem(TAB_PLAYER_AVATAR_KEY, resolvedAvatarId);
+        } catch {
+          // Ignore storage failures
+        }
+        persistTabActiveRoomCode(code);
+        saveRoomSession(code, {
+          playerId: saved.playerId,
+          playerName: cleanSeatName,
+          avatarId: resolvedAvatarId,
+        });
+
+        intentionallyLeavingRef.current = false;
+        setError(null);
+        setProfile({
+          id: saved.playerId,
+          name: cleanSeatName,
+          avatarId: resolvedAvatarId,
+        });
+        setInviteCode('');
+        setActiveRoomCode(code);
+      } catch {
+        if (!cancelled) {
+          setIsRestoringSession(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRoomCode, inviteCode, service]);
+
   useEffect(() => {
     if (!activeRoomCode) {
       setRoom(null);
-      setIsRestoringSession(false);
       prevPlayerCountRef.current = 0;
       reclaimInFlightRef.current = false;
-      reclaimAttemptsRef.current = 0;
       return;
     }
 
@@ -285,6 +471,7 @@ export function useRoom() {
       (updatedRoom) => {
         setIsRestoringSession(false);
         if (!updatedRoom) {
+          clearSavedRoomSession(activeRoomCode);
           setRoom(null);
           setActiveRoomCode(null);
           persistTabActiveRoomCode(null);
@@ -297,49 +484,21 @@ export function useRoom() {
 
         const mySeat = updatedRoom.players?.[profile.id];
         if (!mySeat) {
-          if (intentionallyLeavingRef.current) {
-            setRoom(null);
-            setActiveRoomCode(null);
-            persistTabActiveRoomCode(null);
-            syncRoomParamInUrl(null);
-            return;
-          }
-
-          const wasExplicitlyKicked = Boolean(
-            updatedRoom.kickedPlayerIds?.[profile.id],
-          );
-          if (wasExplicitlyKicked) {
-            setRoom(null);
-            setActiveRoomCode(null);
-            persistTabActiveRoomCode(null);
-            syncRoomParamInUrl(null);
-            setError('تم إخراجك من الغرفة بواسطة صاحب الغرفة.');
-            return;
-          }
-
-          if (service.reclaimDisconnectedPlayer && reclaimAttemptsRef.current < 3) {
-            if (!reclaimInFlightRef.current) {
-              reclaimAttemptsRef.current += 1;
-              reclaimInFlightRef.current = true;
-              void service
-                .reclaimDisconnectedPlayer(activeRoomCode, {
-                  id: profile.id,
-                  name: profileRef.current.name,
-                  avatarId: profileRef.current.avatarId,
-                  joinedAt: Date.now(),
-                })
-                .finally(() => {
-                  reclaimInFlightRef.current = false;
-                });
-            }
-            return;
-          }
-
+          clearSavedRoomSession(activeRoomCode);
           setRoom(null);
           setActiveRoomCode(null);
           persistTabActiveRoomCode(null);
           syncRoomParamInUrl(null);
-          setError('انقطع اتصالك بالغرفة مؤقتاً، أعد الانضمام.');
+          if (!intentionallyLeavingRef.current) {
+            const wasExplicitlyKicked = Boolean(
+              updatedRoom.kickedPlayerIds?.[profile.id],
+            );
+            setError(
+              wasExplicitlyKicked
+                ? 'تم إخراجك من الغرفة بواسطة صاحب الغرفة.'
+                : 'انتهت جلستك في الغرفة، يمكنك الانضمام مجدداً.',
+            );
+          }
           return;
         }
 
@@ -361,11 +520,6 @@ export function useRoom() {
             .finally(() => {
               reclaimInFlightRef.current = false;
             });
-        } else if (
-          !mySeat.isTemporaryBot &&
-          typeof mySeat.disconnectedAt !== 'number'
-        ) {
-          reclaimAttemptsRef.current = 0;
         }
 
         const nextCount = Object.keys(updatedRoom.players).length;
@@ -400,23 +554,21 @@ export function useRoom() {
     }
     const mySeat = room.players?.[profile.id];
     if (
-      !mySeat ||
-      mySeat.isTemporaryBot ||
-      typeof mySeat.disconnectedAt === 'number'
+      mySeat &&
+      (mySeat.isTemporaryBot || typeof mySeat.disconnectedAt === 'number') &&
+      !reclaimInFlightRef.current
     ) {
-      if (!reclaimInFlightRef.current) {
-        reclaimInFlightRef.current = true;
-        void service
-          .reclaimDisconnectedPlayer(activeRoomCode, {
-            id: profile.id,
-            name: mySeat?.originalName || profileRef.current.name,
-            avatarId: mySeat?.avatarId || profileRef.current.avatarId,
-            joinedAt: mySeat?.joinedAt || Date.now(),
-          })
-          .finally(() => {
-            reclaimInFlightRef.current = false;
-          });
-      }
+      reclaimInFlightRef.current = true;
+      void service
+        .reclaimDisconnectedPlayer(activeRoomCode, {
+          id: profile.id,
+          name: mySeat.originalName || profileRef.current.name,
+          avatarId: mySeat.avatarId || profileRef.current.avatarId,
+          joinedAt: mySeat.joinedAt || Date.now(),
+        })
+        .finally(() => {
+          reclaimInFlightRef.current = false;
+        });
     }
   }, [activeRoomCode, room, connectionStatus, profile.id, service]);
 
@@ -447,11 +599,15 @@ export function useRoom() {
     setError(null);
     setIsBusy(true);
     intentionallyLeavingRef.current = false;
-    reclaimAttemptsRef.current = 0;
     try {
       const player = buildPlayer();
       const created = await service.createRoom(player);
       sound.join();
+      saveRoomSession(created.code, {
+        playerId: player.id,
+        playerName: player.name,
+        avatarId: player.avatarId,
+      });
       setRoom(created);
       setActiveRoomCode(created.code);
       persistTabActiveRoomCode(created.code);
@@ -475,6 +631,8 @@ export function useRoom() {
 
         // If the player reclaimed an existing temporary-bot seat by matching name, adopt that seat ID
         let resolvedId = player.id;
+        let resolvedName = player.name;
+        let resolvedAvatarId = joined.players?.[player.id]?.avatarId ?? player.avatarId;
         if (!joined.players?.[player.id]) {
           const targetNorm = normalizePlayerName(player.name);
           const reclaimed = Object.values(joined.players).find(
@@ -482,18 +640,30 @@ export function useRoom() {
           );
           if (reclaimed) {
             resolvedId = reclaimed.id;
+            resolvedName = reclaimed.name;
+            resolvedAvatarId = reclaimed.avatarId;
             try {
               sessionStorage.setItem(TAB_PLAYER_ID_KEY, resolvedId);
+              sessionStorage.setItem(TAB_PLAYER_NAME_KEY, resolvedName);
+              sessionStorage.setItem(TAB_PLAYER_AVATAR_KEY, resolvedAvatarId);
             } catch {
               // Ignore storage errors
             }
-            setProfile((prev) => ({
-              ...prev,
+            setProfile({
               id: resolvedId,
-              name: reclaimed.name,
-            }));
+              name: resolvedName,
+              avatarId: resolvedAvatarId,
+            });
           }
+        } else {
+          resolvedName = joined.players[player.id]?.name ?? player.name;
         }
+
+        saveRoomSession(joined.code, {
+          playerId: resolvedId,
+          playerName: resolvedName,
+          avatarId: resolvedAvatarId,
+        });
 
         sound.join();
         setRoom(joined);
@@ -515,14 +685,23 @@ export function useRoom() {
     sound.click();
     intentionallyLeavingRef.current = true;
     const codeToLeave = activeRoomCode;
+    const leavingPlayerId = profile.id;
+    clearSavedRoomSession(codeToLeave);
+    persistTabActiveRoomCode(null);
+    syncRoomParamInUrl(null);
+    const freshTabPlayerId = generatePlayerId();
+    try {
+      sessionStorage.setItem(TAB_PLAYER_ID_KEY, freshTabPlayerId);
+    } catch {
+      // Ignore storage errors
+    }
+    setProfile((prev) => ({ ...prev, id: freshTabPlayerId }));
     setActiveRoomCode(null);
     setRoom(null);
     setError(null);
     setInviteCode('');
-    persistTabActiveRoomCode(null);
-    syncRoomParamInUrl(null);
     try {
-      await service.leaveRoom(codeToLeave, profile.id);
+      await service.leaveRoom(codeToLeave, leavingPlayerId);
     } catch {
       // Ignore cleanup errors
     } finally {

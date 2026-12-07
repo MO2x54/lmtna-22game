@@ -1712,6 +1712,7 @@ export interface RoomService {
   readonly mode: ConnectionMode;
   createRoom(player: Player): Promise<RoomState>;
   joinRoom(code: string, player: Player): Promise<RoomState>;
+  getRoomSnapshot(code: string): Promise<RoomState | null>;
   reclaimDisconnectedPlayer?(code: string, player: Player): Promise<void>;
   leaveRoom(code: string, playerId: string): Promise<void>;
   updatePlayerAvatar(code: string, playerId: string, avatarId: string): Promise<void>;
