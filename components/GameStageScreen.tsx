@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react';
-import { ArrowRight, Bot, Crown, UserX, Users, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, Bell, Bot, Check, Clock, Crown, Sparkles, UserX, Users, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../data/avatars';
 import { getGameById } from '../data/games';
+import { sound } from '../lib/sound';
 import type {
   CodenamesRole,
   CodenamesTeam,
@@ -357,10 +358,216 @@ export function GameStageScreen({
 }: GameStageScreenProps) {
   const [kickModalOpen, setKickModalOpen] = useState(false);
   const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
+  const [confirmReturnLobby, setConfirmReturnLobby] = useState(false);
   const [isReturningToLobby, setIsReturningToLobby] = useState(false);
+  const [stageCue, setStageCue] = useState<{
+    id: number;
+    text: string;
+    tone: 'turn' | 'buzz' | 'urgent';
+  } | null>(null);
+
+  const lastTurnKeyRef = useRef<string | null>(null);
+  const lastBuzzerKeyRef = useRef<string | null>(null);
+  const lastUrgentKeyRef = useRef<string | null>(null);
+
+  const playerNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const p of players) map[p.id] = p.name;
+    return map;
+  }, [players]);
+
+  const showCue = (text: string, tone: 'turn' | 'buzz' | 'urgent') => {
+    setStageCue({ id: Date.now(), text, tone });
+  };
+
+  useEffect(() => {
+    if (!stageCue) return;
+    const timer = window.setTimeout(
+      () => setStageCue(null),
+      stageCue.tone === 'urgent' ? 2000 : 2400,
+    );
+    return () => window.clearTimeout(timer);
+  }, [stageCue]);
+
+  useEffect(() => {
+    if (!confirmReturnLobby) return;
+    const timer = window.setTimeout(() => setConfirmReturnLobby(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmReturnLobby]);
+
+  // Turn start cue across turn-based games
+  const turnSignature = useMemo(() => {
+    const gid = room.selectedGameId;
+    if (gid === 'bank-alhaz' && room.bankGame && room.bankGame.phase !== 'finished') {
+      const turnPlayerId = room.bankGame.turnOrder[room.bankGame.currentTurnIndex] ?? '';
+      return {
+        playerId: turnPlayerId,
+        key: `bank:${room.bankGame.turnCount}:${turnPlayerId}`,
+      };
+    }
+    if (gid === 'ludo' && room.ludoGame && room.ludoGame.phase !== 'finished') {
+      const turnPlayerId = room.ludoGame.turnOrder[room.ludoGame.currentTurnIndex] ?? '';
+      return {
+        playerId: turnPlayerId,
+        key: `ludo:${room.ludoGame.turnCount}:${turnPlayerId}`,
+      };
+    }
+    if (gid === 'snakes-ladders' && room.snakesGame && room.snakesGame.phase !== 'finished') {
+      const turnPlayerId = room.snakesGame.turnOrder[room.snakesGame.currentTurnIndex] ?? '';
+      return {
+        playerId: turnPlayerId,
+        key: `snakes:${room.snakesGame.turnCount}:${turnPlayerId}`,
+      };
+    }
+    if (gid === 'domino' && room.dominoGame && room.dominoGame.phase === 'playing') {
+      const turnPlayerId = room.dominoGame.turnOrder[room.dominoGame.currentTurnIndex] ?? '';
+      return {
+        playerId: turnPlayerId,
+        key: `domino:${room.dominoGame.roundNumber}:${room.dominoGame.currentTurnIndex}:${turnPlayerId}:${room.dominoGame.chain.length}:${room.dominoGame.lastMove?.id ?? ''}`,
+      };
+    }
+    if (
+      gid === 'spades' &&
+      room.spadesGame &&
+      (room.spadesGame.phase === 'bidding' || room.spadesGame.phase === 'playing')
+    ) {
+      const turnPlayerId = room.spadesGame.turnOrder[room.spadesGame.currentTurnIndex] ?? '';
+      return {
+        playerId: turnPlayerId,
+        key: `spades:${room.spadesGame.roundNumber}:${room.spadesGame.phase}:${room.spadesGame.currentTurnIndex}:${turnPlayerId}:${room.spadesGame.currentTrick.length}`,
+      };
+    }
+    if (gid === 'shayeb' && room.shayebGame && room.shayebGame.phase === 'playing') {
+      return {
+        playerId: room.shayebGame.currentTurnId,
+        key: `shayeb:${room.shayebGame.currentTurnId}:${room.shayebGame.lastMove?.id ?? ''}`,
+      };
+    }
+    if (
+      gid === 'draw-guess' &&
+      room.drawGame &&
+      (room.drawGame.phase === 'choosing-word' || room.drawGame.phase === 'drawing')
+    ) {
+      return {
+        playerId: room.drawGame.drawerId,
+        key: `draw:${room.drawGame.turnIndex}:${room.drawGame.drawerId}`,
+      };
+    }
+    if (gid === 'who-am-i' && room.whoAmIGame && room.whoAmIGame.phase === 'playing-turn') {
+      return {
+        playerId: room.whoAmIGame.activePlayerId,
+        key: `whoami:${room.whoAmIGame.turnIndex}:${room.whoAmIGame.activePlayerId}`,
+      };
+    }
+    return null;
+  }, [room]);
+
+  useEffect(() => {
+    if (!turnSignature) {
+      lastTurnKeyRef.current = null;
+      return;
+    }
+    if (lastTurnKeyRef.current === turnSignature.key) return;
+    lastTurnKeyRef.current = turnSignature.key;
+    if (turnSignature.playerId && turnSignature.playerId === currentPlayerId) {
+      sound.myTurn();
+      showCue('جاء دورك الآن!', 'turn');
+    }
+  }, [turnSignature, currentPlayerId]);
+
+  // Buzzer claim cue for all players
+  const buzzerClaim = useMemo(() => {
+    if (
+      room.selectedGameId !== 'buzzer' ||
+      !room.buzzerGame ||
+      room.buzzerGame.phase !== 'answering' ||
+      !room.buzzerGame.activeBuzzerId
+    ) {
+      return null;
+    }
+    return {
+      playerId: room.buzzerGame.activeBuzzerId,
+      key: `bz:${room.buzzerGame.roundNumber}:${room.buzzerGame.activeBuzzerId}:${room.buzzerGame.answerEndsAt ?? 'nt'}`,
+    };
+  }, [room.selectedGameId, room.buzzerGame]);
+
+  useEffect(() => {
+    if (!buzzerClaim) {
+      lastBuzzerKeyRef.current = null;
+      return;
+    }
+    if (lastBuzzerKeyRef.current === buzzerClaim.key) return;
+    lastBuzzerKeyRef.current = buzzerClaim.key;
+    if (buzzerClaim.playerId === currentPlayerId) {
+      sound.myTurn();
+      showCue('ضغطت الجرس أولاً — أجب الآن!', 'turn');
+    } else {
+      sound.buzz();
+      const who = playerNameMap[buzzerClaim.playerId] ?? 'أحد اللاعبين';
+      showCue(`${who} ضغط الجرس!`, 'buzz');
+    }
+  }, [buzzerClaim, currentPlayerId, playerNameMap]);
+
+  // Subtle 5-second visual warning once per active timed round/turn
+  const activeUrgentCheck = useMemo(() => {
+    const gid = room.selectedGameId;
+    if (gid === 'trivia' && room.triviaGame?.phase === 'question' && room.triviaGame.questionEndsAt && !room.triviaGame.answers?.[currentPlayerId]) {
+      return { endsAt: room.triviaGame.questionEndsAt, key: `trivia:${room.triviaGame.roundNumber}:${room.triviaGame.questionEndsAt}` };
+    }
+    if (gid === 'flags' && room.flagsGame?.phase === 'question' && room.flagsGame.questionEndsAt && !room.flagsGame.answers?.[currentPlayerId]) {
+      return { endsAt: room.flagsGame.questionEndsAt, key: `flags:${room.flagsGame.roundNumber}:${room.flagsGame.questionEndsAt}` };
+    }
+    if (gid === 'proverbs' && room.proverbsGame?.phase === 'question' && room.proverbsGame.questionEndsAt && !room.proverbsGame.answers?.[currentPlayerId]) {
+      return { endsAt: room.proverbsGame.questionEndsAt, key: `proverbs:${room.proverbsGame.roundNumber}:${room.proverbsGame.questionEndsAt}` };
+    }
+    if (gid === 'would-you-rather' && room.wyrGame?.phase === 'voting' && room.wyrGame.votingEndsAt && !room.wyrGame.votes?.[currentPlayerId]) {
+      return { endsAt: room.wyrGame.votingEndsAt, key: `wyr:${room.wyrGame.roundNumber}:${room.wyrGame.votingEndsAt}` };
+    }
+    if (gid === 'letter-challenge' && room.letterGame?.phase === 'writing' && room.letterGame.writingEndsAt && !room.letterGame.submittedPlayerIds?.[currentPlayerId]) {
+      return { endsAt: room.letterGame.writingEndsAt, key: `letter:${room.letterGame.roundNumber}:${room.letterGame.writingEndsAt}` };
+    }
+    if (
+      gid === 'ikhdaahom' &&
+      room.ikhdaahomGame &&
+      room.ikhdaahomGame.phaseEndsAt &&
+      ((room.ikhdaahomGame.phase === 'writing-bluff' && !room.ikhdaahomGame.bluffs?.[currentPlayerId]) ||
+        (room.ikhdaahomGame.phase === 'voting' && !room.ikhdaahomGame.votes?.[currentPlayerId]))
+    ) {
+      return { endsAt: room.ikhdaahomGame.phaseEndsAt, key: `ikh:${room.ikhdaahomGame.roundNumber}:${room.ikhdaahomGame.phase}:${room.ikhdaahomGame.phaseEndsAt}` };
+    }
+    if (gid === 'meen-elaqrab' && room.meenElaqrabGame?.phase === 'guessing' && room.meenElaqrabGame.phaseEndsAt && room.meenElaqrabGame.guesses?.[currentPlayerId] === undefined) {
+      return { endsAt: room.meenElaqrabGame.phaseEndsAt, key: `meenaq:${room.meenElaqrabGame.roundNumber}:${room.meenElaqrabGame.phaseEndsAt}` };
+    }
+    if (gid === 'bara-elsalfa' && room.baraGame?.phase === 'discussion' && room.baraGame.discussionEndsAt) {
+      return { endsAt: room.baraGame.discussionEndsAt, key: `bara:${room.baraGame.roundNumber}:${room.baraGame.discussionEndsAt}` };
+    }
+    if (gid === 'draw-guess' && room.drawGame?.phase === 'drawing' && room.drawGame.turnEndsAt) {
+      return { endsAt: room.drawGame.turnEndsAt, key: `draw:${room.drawGame.turnIndex}:${room.drawGame.turnEndsAt}` };
+    }
+    if (gid === 'who-am-i' && room.whoAmIGame?.phase === 'playing-turn' && room.whoAmIGame.turnEndsAt) {
+      return { endsAt: room.whoAmIGame.turnEndsAt, key: `whoami:${room.whoAmIGame.turnIndex}:${room.whoAmIGame.turnEndsAt}` };
+    }
+    return null;
+  }, [room, currentPlayerId]);
+
+  useEffect(() => {
+    if (!activeUrgentCheck) return;
+    const check = () => {
+      if (lastUrgentKeyRef.current === activeUrgentCheck.key) return;
+      const remainingMs = activeUrgentCheck.endsAt - Date.now();
+      if (remainingMs > 700 && remainingMs <= 5200) {
+        lastUrgentKeyRef.current = activeUrgentCheck.key;
+        showCue('الوقت يوشك على الانتهاء!', 'urgent');
+      }
+    };
+    check();
+    const id = window.setInterval(check, 400);
+    return () => window.clearInterval(id);
+  }, [activeUrgentCheck]);
 
   const handleReturnToLobby = async () => {
     if (!isHost || isReturningToLobby) return;
+    setConfirmReturnLobby(false);
     setIsReturningToLobby(true);
     try {
       await Promise.resolve(onReturnToLobby());
@@ -877,17 +1084,79 @@ export function GameStageScreen({
 
   return (
     <>
+      {/* Subtle Non-Intrusive Floating Event Cue */}
+      <AnimatePresence>
+        {stageCue && (
+          <motion.div
+            key={stageCue.id}
+            initial={{ opacity: 0, y: -12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.96 }}
+            transition={{ duration: 0.2 }}
+            className="fixed top-[72px] inset-x-0 z-40 flex justify-center px-4 pointer-events-none"
+          >
+            <div
+              role="status"
+              aria-live="polite"
+              className={`px-4 py-2 rounded-2xl border shadow-xl backdrop-blur-md text-xs sm:text-sm font-display font-bold inline-flex items-center gap-2 ${
+                stageCue.tone === 'urgent'
+                  ? 'bg-rose-950/90 border-rose-400/55 text-rose-100 shadow-rose-950/40'
+                  : stageCue.tone === 'buzz'
+                    ? 'bg-sky-950/90 border-sky-400/50 text-sky-100 shadow-black/40'
+                    : 'bg-[#161F33]/95 border-amber-400/60 text-amber-200 shadow-black/50'
+              }`}
+            >
+              {stageCue.tone === 'urgent' ? (
+                <Clock className="w-4 h-4 text-rose-300 shrink-0 animate-pulse" />
+              ) : stageCue.tone === 'buzz' ? (
+                <Bell className="w-4 h-4 text-sky-300 shrink-0" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+              )}
+              <span>{stageCue.text}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {isHost && (
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-3 flex flex-wrap items-center justify-between gap-2.5">
-          <button
-            type="button"
-            disabled={isReturningToLobby}
-            onClick={() => void handleReturnToLobby()}
-            className="min-h-[38px] px-3.5 rounded-xl bg-[#161F33] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/45 text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
-          >
-            <ArrowRight className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>{isReturningToLobby ? 'جاري الرجوع للوبي...' : 'رجوع للوبي'}</span>
-          </button>
+          {confirmReturnLobby ? (
+            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-[#161F33] border border-amber-400/45 p-1 shadow-md">
+              <span className="text-[11px] font-bold text-amber-200 px-2">
+                تأكيد إنهاء الجولة والرجوع للوبي؟
+              </span>
+              <button
+                type="button"
+                disabled={isReturningToLobby}
+                onClick={() => void handleReturnToLobby()}
+                className="min-h-[30px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#0D1321] text-xs font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>{isReturningToLobby ? 'جاري...' : 'نعم، للوبي'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReturnLobby(false)}
+                className="min-h-[30px] px-2.5 rounded-lg bg-[#0E1525] text-slate-300 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={isReturningToLobby}
+              onClick={() => {
+                sound.click();
+                setConfirmReturnLobby(true);
+              }}
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#161F33] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/45 text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+            >
+              <ArrowRight className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>{isReturningToLobby ? 'جاري الرجوع للوبي...' : 'رجوع للوبي'}</span>
+            </button>
+          )}
 
           {players.length > 1 && (
             <button

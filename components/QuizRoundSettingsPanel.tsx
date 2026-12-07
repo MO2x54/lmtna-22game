@@ -19,6 +19,7 @@ interface SliderControlRowProps {
   shortUnit: string;
   isHost: boolean;
   onChange: (nextValue: number) => void;
+  className?: string;
 }
 
 function clampToStep(val: number, min: number, max: number, step: number): number {
@@ -36,9 +37,10 @@ function SliderControlRow({
   max,
   step,
   unitLabel,
-  shortUnit,
+  shortUnit: _shortUnit,
   isHost,
   onChange,
+  className = '',
 }: SliderControlRowProps) {
   const safeValue = clampToStep(value, min, max, step);
   const [draft, setDraft] = useState<number>(safeValue);
@@ -106,40 +108,60 @@ function SliderControlRow({
 
   const Icon = icon === 'rounds' ? Layers : Clock;
   const pct = max > min ? Math.round(((draft - min) / (max - min)) * 100) : 0;
+  const quickPresets = (() => {
+    const candidates =
+      icon === 'rounds'
+        ? [3, 5, 7, 8, 10, 12, 15, 20, 30]
+        : [10, 15, 20, 30, 45, 60, 90];
+    const valid = candidates.filter(
+      (n) => n >= min && n <= max && (n - min) % step === 0,
+    );
+    if (valid.length >= 2) {
+      if (valid.length <= 4) return valid;
+      return [
+        valid[0],
+        valid[Math.floor(valid.length / 3)],
+        valid[Math.floor((valid.length * 2) / 3)],
+        valid[valid.length - 1],
+      ].filter((v, idx, arr) => arr.indexOf(v) === idx);
+    }
+    const mid = clampToStep(Math.round((min + max) / 2), min, max, step);
+    return [min, mid, max].filter((v, idx, arr) => arr.indexOf(v) === idx);
+  })();
 
   return (
-    <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 sm:p-4 space-y-3">
-      {/* Top Row: Clean Single-Line Label + Prominent Value */}
-      <div className="flex items-center justify-between gap-3">
+    <div
+      className={`rounded-2xl bg-[#0E1525] border border-white/[0.08] p-2.5 sm:p-3 space-y-2 ${className}`}
+    >
+      <div className="flex items-center justify-between gap-2">
         <label
           htmlFor={id}
-          className="flex items-center gap-2 text-sm font-bold text-slate-100 whitespace-nowrap"
+          className="flex items-center gap-1.5 text-xs font-bold text-slate-100 whitespace-nowrap"
         >
-          <Icon className="w-4 h-4 text-amber-400 shrink-0" />
+          <Icon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           <span>{label}</span>
         </label>
 
-        <div className="flex items-baseline gap-1.5 font-display font-extrabold text-amber-300 tabular-nums whitespace-nowrap shrink-0">
-          <span className="text-lg sm:text-xl leading-none">{draft}</span>
-          <span className="text-xs font-semibold text-amber-300/85">{unitLabel}</span>
+        <div className="flex items-baseline gap-1 font-display font-extrabold text-amber-300 tabular-nums whitespace-nowrap shrink-0">
+          <span className="text-base leading-none">{draft}</span>
+          <span className="text-[11px] font-semibold text-amber-300/85">{unitLabel}</span>
         </div>
       </div>
 
       {isHost ? (
-        <div className="space-y-1.5">
-          {/* Full-Width Slider Row flanked by comfortable - / + buttons */}
-          <div className="flex items-center gap-2.5 sm:gap-3">
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => handleStep(-step)}
               disabled={draft <= min}
               aria-label={`تقليل ${label}`}
-              className="w-10 h-10 rounded-xl bg-[#161F33] hover:bg-white/[0.1] disabled:opacity-35 disabled:hover:bg-[#161F33] border border-white/[0.1] text-slate-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+              className="w-8 h-8 rounded-lg bg-[#161F33] hover:bg-white/[0.1] disabled:opacity-35 disabled:hover:bg-[#161F33] border border-white/[0.1] text-slate-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
             >
-              <Minus className="w-4 h-4" />
+              <Minus className="w-3.5 h-3.5" />
             </button>
 
-            <div className="flex-1 min-w-0 flex items-center py-1">
+            <div className="flex-1 min-w-0 flex items-center py-0.5">
               <input
                 id={id}
                 type="range"
@@ -166,20 +188,37 @@ function SliderControlRow({
               onClick={() => handleStep(step)}
               disabled={draft >= max}
               aria-label={`زيادة ${label}`}
-              className="w-10 h-10 rounded-xl bg-[#161F33] hover:bg-white/[0.1] disabled:opacity-35 disabled:hover:bg-[#161F33] border border-white/[0.1] text-slate-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+              className="w-8 h-8 rounded-lg bg-[#161F33] hover:bg-white/[0.1] disabled:opacity-35 disabled:hover:bg-[#161F33] border border-white/[0.1] text-slate-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="flex items-center justify-between text-[11px] font-medium text-slate-400 tabular-nums px-1">
-            <span>
-              {min} {shortUnit}
-            </span>
-            <span>
-              {max} {shortUnit}
-            </span>
-          </div>
+          {quickPresets.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+              {quickPresets.map((preset) => {
+                const active = draft === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      sound.click();
+                      commitImmediate(preset);
+                    }}
+                    className={`min-h-[26px] px-2 rounded-lg text-[11px] font-mono font-bold tabular-nums border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                        : 'bg-[#161F33] border-white/[0.08] text-slate-300 hover:border-white/25 hover:text-white'
+                    }`}
+                  >
+                    {preset}
+                    {_shortUnit ? ` ${_shortUnit}` : ''}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       ) : (
         <p className="text-xs text-slate-400">
@@ -258,7 +297,7 @@ export function QuizRoundSettingsPanel({
   secondaryDuration,
   speedBonus,
   speedBonusLabel = 'نقاط إضافية للأسرع',
-  speedBonusDescription = 'من يجيب أسرع يحصل على نقاط أكثر',
+  speedBonusDescription = 'نقاط أعلى للإجابات الأسرع',
   onSpeedBonusChange,
   autoAdvance,
 }: QuizRoundSettingsPanelProps) {
@@ -269,77 +308,77 @@ export function QuizRoundSettingsPanel({
   };
 
   return (
-    <div className="space-y-3 pt-4 border-t border-white/[0.07]">
-      {/* Always single-column full-width slider rows so tracks never compress */}
-      <SliderControlRow
-        id={`${idPrefix}-rounds-slider`}
-        label={roundsLabel}
-        icon="rounds"
-        value={rounds}
-        min={minRounds}
-        max={maxRounds}
-        step={roundsStep}
-        unitLabel={roundsUnit}
-        shortUnit={roundsShortUnit}
-        isHost={isHost}
-        onChange={onRoundsChange}
-      />
-
-      <SliderControlRow
-        id={`${idPrefix}-duration-slider`}
-        label={durationLabel}
-        icon="time"
-        value={durationSec}
-        min={minDurationSec}
-        max={maxDurationSec}
-        step={durationStep}
-        unitLabel={durationUnit}
-        shortUnit={durationShortUnit}
-        isHost={isHost}
-        onChange={onDurationChange}
-      />
-
-      {secondaryDuration && (
+    <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <SliderControlRow
-          id={`${idPrefix}-secondary-duration-slider`}
-          label={secondaryDuration.label}
-          icon="time"
-          value={secondaryDuration.value}
-          min={secondaryDuration.min}
-          max={secondaryDuration.max}
-          step={secondaryDuration.step}
-          unitLabel="ثانية"
-          shortUnit="ث"
+          id={`${idPrefix}-rounds-slider`}
+          label={roundsLabel}
+          icon="rounds"
+          value={rounds}
+          min={minRounds}
+          max={maxRounds}
+          step={roundsStep}
+          unitLabel={roundsUnit}
+          shortUnit={roundsShortUnit}
           isHost={isHost}
-          onChange={secondaryDuration.onChange}
+          onChange={onRoundsChange}
         />
-      )}
 
-      {/* Speed Bonus Toggle Card */}
-      <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 sm:p-4 flex items-center justify-between gap-3.5">
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          <div className="w-9 h-9 rounded-xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center shrink-0">
+        <SliderControlRow
+          id={`${idPrefix}-duration-slider`}
+          label={durationLabel}
+          icon="time"
+          value={durationSec}
+          min={minDurationSec}
+          max={maxDurationSec}
+          step={durationStep}
+          unitLabel={durationUnit}
+          shortUnit={durationShortUnit}
+          isHost={isHost}
+          onChange={onDurationChange}
+        />
+
+        {secondaryDuration && (
+          <SliderControlRow
+            id={`${idPrefix}-secondary-duration-slider`}
+            label={secondaryDuration.label}
+            icon="time"
+            value={secondaryDuration.value}
+            min={secondaryDuration.min}
+            max={secondaryDuration.max}
+            step={secondaryDuration.step}
+            unitLabel="ثانية"
+            shortUnit="ث"
+            isHost={isHost}
+            onChange={secondaryDuration.onChange}
+            className="sm:col-span-2"
+          />
+        )}
+      </div>
+
+      {/* Compact Speed Bonus & Auto Advance */}
+      <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3 py-2.5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="w-7 h-7 rounded-lg bg-amber-400/10 border border-amber-400/20 flex items-center justify-center shrink-0">
             <Zap
-              className={`w-4 h-4 transition-colors ${
+              className={`w-3.5 h-3.5 transition-colors ${
                 speedBonus ? 'text-amber-400' : 'text-slate-500'
               }`}
             />
           </div>
-          <div className="min-w-0 space-y-0.5">
-            <p className="text-sm font-bold text-white leading-snug">{speedBonusLabel}</p>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              {speedBonusDescription}
-            </p>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-white leading-snug">{speedBonusLabel}</p>
+            <p className="text-[11px] text-slate-400 truncate">{speedBonusDescription}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <span
-            className={`text-xs font-bold whitespace-nowrap ${
+            className={`text-[11px] font-bold whitespace-nowrap ${
               speedBonus ? 'text-amber-300' : 'text-slate-400'
             }`}
           >
-            {speedBonus ? 'مفعل' : 'مقفل'}
+            {speedBonus ? 'مفعّل' : 'مغلق'}
           </span>
 
           {isHost && (
@@ -350,7 +389,7 @@ export function QuizRoundSettingsPanel({
               aria-label={speedBonusLabel}
               onClick={handleToggleSpeedBonus}
               dir="ltr"
-              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
                 speedBonus
                   ? 'bg-amber-400 border-amber-300'
                   : 'bg-slate-700/80 border-white/[0.12]'
@@ -358,8 +397,8 @@ export function QuizRoundSettingsPanel({
             >
               <span
                 aria-hidden="true"
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-[#0D1321] shadow-sm transition-transform duration-150 ${
-                  speedBonus ? 'translate-x-6' : 'translate-x-1'
+                className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-[#0D1321] shadow-sm transition-transform duration-150 ${
+                  speedBonus ? 'translate-x-5.5' : 'translate-x-1'
                 }`}
               />
             </button>
@@ -368,14 +407,14 @@ export function QuizRoundSettingsPanel({
       </div>
 
       {autoAdvance && (
-        <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 sm:p-4 space-y-2.5">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
-            <Clock className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>{autoAdvance.label ?? 'الانتقال للسؤال التالي'}</span>
+        <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-100 shrink-0">
+            <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>{autoAdvance.label ?? 'الانتقال للتالي'}</span>
           </div>
           {isHost ? (
             <div
-              className="flex flex-wrap gap-2"
+              className="flex flex-wrap gap-1.5"
               role="radiogroup"
               aria-label={autoAdvance.label ?? 'طريقة الانتقال للسؤال التالي'}
             >
@@ -392,20 +431,20 @@ export function QuizRoundSettingsPanel({
                       sound.click();
                       autoAdvance.onChange(opt.value);
                     }}
-                    className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors inline-flex items-center gap-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                       active
                         ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold'
-                        : 'bg-[#161F33] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                        : 'bg-[#161F33] border border-white/[0.08] text-slate-300 hover:border-white/25'
                     }`}
                   >
                     <span>{opt.label}</span>
-                    {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                    {active && <Check className="w-3 h-3 text-amber-300 shrink-0" />}
                   </button>
                 );
               })}
             </div>
           ) : (
-            <p className="text-sm text-amber-300 font-semibold">
+            <p className="text-xs text-amber-300 font-semibold">
               {formatAutoAdvanceSummary(autoAdvance.value)}
             </p>
           )}

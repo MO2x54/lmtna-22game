@@ -102,7 +102,7 @@ export async function generateAiDeckForGame(params: {
   if (!AI_SUPPORTED_GAME_IDS.has(params.gameId)) return null;
 
   const controller = new AbortController();
-  const timeoutMs = params.timeoutMs ?? 9500;
+  const timeoutMs = params.timeoutMs ?? 25000;
   const timer =
     typeof window !== 'undefined'
       ? window.setTimeout(() => controller.abort(), timeoutMs)
@@ -122,9 +122,28 @@ export async function generateAiDeckForGame(params: {
       }),
     });
 
-    if (!res.ok) return null;
-    const data = (await res.json()) as { ok?: boolean; items?: unknown[] };
+    if (!res.ok) {
+      let errInfo: { code?: string; error?: string } | null = null;
+      try {
+        errInfo = (await res.json()) as { code?: string; error?: string };
+      } catch {
+        // Ignore JSON parse error on non-JSON error body
+      }
+      console.warn('[aiQuizGenerator] AI generation unavailable; using local fallback.', {
+        gameId: params.gameId,
+        status: res.status,
+        code: errInfo?.code,
+        error: errInfo?.error,
+      });
+      return null;
+    }
+
+    const data = (await res.json()) as { ok?: boolean; items?: unknown[]; error?: string };
     if (!data?.ok || !Array.isArray(data.items) || data.items.length === 0) {
+      console.warn('[aiQuizGenerator] Empty AI items payload; using local fallback.', {
+        gameId: params.gameId,
+        error: data?.error,
+      });
       return null;
     }
 
@@ -233,7 +252,17 @@ export async function generateAiDeckForGame(params: {
     }
 
     return null;
-  } catch {
+  } catch (err) {
+    const reason =
+      err instanceof Error
+        ? err.name === 'AbortError'
+          ? `Timeout after ${timeoutMs}ms`
+          : err.message
+        : String(err);
+    console.warn('[aiQuizGenerator] Request failed; using local fallback.', {
+      gameId: params.gameId,
+      reason,
+    });
     return null;
   } finally {
     if (typeof window !== 'undefined') {

@@ -22,6 +22,7 @@ import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { getBotDifficultyLabel } from '../../lib/botEngine';
 import { sound } from '../../lib/sound';
 import type { FlagsGameState, Player, RoomState } from '../../types/game';
+import { OptionVoterBadges } from '../OptionVoterBadges';
 import { WinnerPodium } from '../WinnerPodium';
 import { FlagVisual } from './FlagVisual';
 
@@ -177,6 +178,24 @@ export function FlagsGame({
   const summary = game.roundSummary;
   const isResults = game.phase === 'round-results' && Boolean(summary);
   const myEntry = summary?.entries.find((e) => e.playerId === currentPlayerId);
+
+  const votersByOption = useMemo(() => {
+    const buckets: Player[][] = [[], [], [], []];
+    if (!isResults || !summary || isTypingRound) return buckets;
+    for (const entry of summary.entries) {
+      if (
+        typeof entry.optionIndex === 'number' &&
+        entry.optionIndex >= 0 &&
+        entry.optionIndex < 4
+      ) {
+        const voter = playerMap[entry.playerId];
+        if (voter) {
+          buckets[entry.optionIndex].push(voter);
+        }
+      }
+    }
+    return buckets;
+  }, [isResults, summary, isTypingRound, playerMap]);
 
   const {
     autoAdvanceSec,
@@ -426,6 +445,7 @@ export function FlagsGame({
                     cardStyle = 'bg-[#0E1525]/60 border-white/[0.05] text-slate-400';
                   }
 
+                  const voters = votersByOption[idx] ?? [];
                   const disabled = game.phase !== 'question' || hasAnswered;
 
                   return (
@@ -435,35 +455,39 @@ export function FlagsGame({
                       disabled={disabled}
                       whileTap={disabled ? undefined : { scale: 0.98 }}
                       onClick={() => void onSubmitAnswer({ optionIndex: idx })}
-                      className={`min-h-[64px] p-4 rounded-2xl border text-right flex items-center justify-between gap-3 transition-colors ${cardStyle} ${
+                      className={`min-h-[64px] p-4 rounded-2xl border text-right flex flex-col justify-center gap-2.5 transition-colors ${cardStyle} ${
                         disabled ? 'cursor-default' : 'cursor-pointer'
                       } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300`}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className={`w-8 h-8 rounded-xl font-display font-bold text-sm flex items-center justify-center shrink-0 ${
-                            isCorrectOption
-                              ? 'bg-emerald-400 text-[#0D1321]'
-                              : isMyWrongPick
-                                ? 'bg-rose-400 text-[#0D1321]'
-                                : isSelectedByMe
-                                  ? 'bg-amber-400 text-[#0D1321]'
-                                  : 'bg-white/[0.07] text-slate-300'
-                          }`}
-                        >
-                          {OPTION_LETTERS[idx]}
-                        </span>
-                        <span className="font-semibold text-sm sm:text-base leading-snug">
-                          {optionText}
-                        </span>
+                      <div className="w-full flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`w-8 h-8 rounded-xl font-display font-bold text-sm flex items-center justify-center shrink-0 ${
+                              isCorrectOption
+                                ? 'bg-emerald-400 text-[#0D1321]'
+                                : isMyWrongPick
+                                  ? 'bg-rose-400 text-[#0D1321]'
+                                  : isSelectedByMe
+                                    ? 'bg-amber-400 text-[#0D1321]'
+                                    : 'bg-white/[0.07] text-slate-300'
+                            }`}
+                          >
+                            {OPTION_LETTERS[idx]}
+                          </span>
+                          <span className="font-semibold text-sm sm:text-base leading-snug">
+                            {optionText}
+                          </span>
+                        </div>
+
+                        {isCorrectOption && (
+                          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                        )}
+                        {isMyWrongPick && (
+                          <XCircle className="w-5 h-5 text-rose-400 shrink-0" />
+                        )}
                       </div>
 
-                      {isCorrectOption && (
-                        <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                      )}
-                      {isMyWrongPick && (
-                        <XCircle className="w-5 h-5 text-rose-400 shrink-0" />
-                      )}
+                      {isResults && <OptionVoterBadges voters={voters} />}
                     </motion.button>
                   );
                 })}

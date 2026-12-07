@@ -1,5 +1,15 @@
-import { useEffect, useRef, type ReactNode } from 'react';
-import { ArrowRight, Bot, Crown, Medal, RotateCcw, Trophy } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  ArrowRight,
+  Award,
+  Bot,
+  Crown,
+  Medal,
+  RotateCcw,
+  Sparkles,
+  Trophy,
+  Users,
+} from 'lucide-react';
 import { motion } from 'motion/react';
 import { getAvatarById } from '../data/avatars';
 import { sound } from '../lib/sound';
@@ -62,6 +72,15 @@ export function WinnerPodium({
   const third = sorted[2];
   const rest = sorted.slice(3);
 
+  const myRankIndex = currentPlayerId
+    ? sorted.findIndex((e) => e.id === currentPlayerId)
+    : -1;
+  const myEntry = myRankIndex >= 0 ? sorted[myRankIndex] : null;
+  const leadDiff =
+    first && second && Number.isFinite(first.score) && Number.isFinite(second.score)
+      ? Math.max(0, first.score - second.score)
+      : null;
+
   const renderPedestalCard = (
     entry: PodiumEntry,
     rank: 1 | 2 | 3,
@@ -76,7 +95,8 @@ export function WinnerPodium({
         ? {
             ring: 'border-amber-400/70 bg-gradient-to-b from-amber-400/20 to-[#161F33] shadow-xl shadow-amber-500/15',
             badge: 'bg-amber-400 text-[#0D1321]',
-            pedestal: 'bg-gradient-to-t from-amber-500/25 to-amber-400/10 border-t-2 border-amber-400/70',
+            pedestal:
+              'bg-gradient-to-t from-amber-500/25 to-amber-400/10 border-t-2 border-amber-400/70',
             scoreText: 'text-amber-300',
             rankLabel: 'المركز الأول',
           }
@@ -84,14 +104,16 @@ export function WinnerPodium({
           ? {
               ring: 'border-slate-300/35 bg-[#161F33]',
               badge: 'bg-slate-200 text-[#0D1321]',
-              pedestal: 'bg-gradient-to-t from-slate-300/15 to-slate-300/5 border-t-2 border-slate-300/45',
+              pedestal:
+                'bg-gradient-to-t from-slate-300/15 to-slate-300/5 border-t-2 border-slate-300/45',
               scoreText: 'text-slate-200',
               rankLabel: 'المركز الثاني',
             }
           : {
               ring: 'border-orange-400/35 bg-[#161F33]',
               badge: 'bg-orange-400/90 text-[#0D1321]',
-              pedestal: 'bg-gradient-to-t from-orange-400/15 to-orange-400/5 border-t-2 border-orange-400/45',
+              pedestal:
+                'bg-gradient-to-t from-orange-400/15 to-orange-400/5 border-t-2 border-orange-400/45',
               scoreText: 'text-orange-300',
               rankLabel: 'المركز الثالث',
             };
@@ -145,11 +167,15 @@ export function WinnerPodium({
               <span className="text-[11px] font-semibold text-amber-300/90 block">أنت</span>
             )}
             {entry.subtitle && (
-              <span className="text-[11px] text-slate-400 block truncate">{entry.subtitle}</span>
+              <span className="text-[11px] text-slate-400 block truncate">
+                {entry.subtitle}
+              </span>
             )}
           </div>
 
-          <div className={`font-display font-extrabold text-lg sm:text-xl tabular-nums ${palette.scoreText}`}>
+          <div
+            className={`font-display font-extrabold text-lg sm:text-xl tabular-nums ${palette.scoreText}`}
+          >
             {entry.scoreText ?? (
               <>
                 {entry.score}{' '}
@@ -175,7 +201,7 @@ export function WinnerPodium({
       animate={{ opacity: 1, scale: 1 }}
       transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
       aria-label="منصة التتويج والنتائج النهائية"
-      className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-7 space-y-6"
+      className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-5 sm:space-y-6"
     >
       {/* Header */}
       <div className="text-center space-y-2">
@@ -218,6 +244,77 @@ export function WinnerPodium({
               'h-9 sm:h-11',
             )}
           {third && renderPedestalCard(third, 3, 'order-3', 'h-7 sm:h-8')}
+        </div>
+      )}
+
+      {/* Compact Match Highlights Summary */}
+      {sorted.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-3xl mx-auto">
+          {first && (
+            <div className="rounded-2xl bg-[#0E1525] border border-white/[0.07] px-3.5 py-2.5 flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
+                <Crown className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[11px] text-slate-400 block">متصدر الجولة</span>
+                <span className="text-xs sm:text-sm font-bold text-white truncate block">
+                  {first.name} ·{' '}
+                  <span className="text-amber-300 font-mono tabular-nums">
+                    {first.scoreText ?? `${first.score} ${scoreUnit}`}
+                  </span>
+                </span>
+              </div>
+            </div>
+          )}
+
+          {myEntry ? (
+            <div className="rounded-2xl bg-[#0E1525] border border-amber-400/20 px-3.5 py-2.5 flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
+                <Award className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[11px] text-slate-400 block">مركزك النهائي</span>
+                <span className="text-xs sm:text-sm font-bold text-white truncate block tabular-nums">
+                  المركز #{myRankIndex + 1} من {sorted.length} ·{' '}
+                  <span className="text-sky-300">
+                    {myEntry.scoreText ?? `${myEntry.score} ${scoreUnit}`}
+                  </span>
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-[#0E1525] border border-white/[0.07] px-3.5 py-2.5 flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
+                <Users className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[11px] text-slate-400 block">المشاركون</span>
+                <span className="text-xs sm:text-sm font-bold text-white tabular-nums">
+                  {sorted.length} لاعبين
+                </span>
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-2xl bg-[#0E1525] border border-white/[0.07] px-3.5 py-2.5 flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <span className="text-[11px] text-slate-400 block">
+                {leadDiff !== null && !first?.scoreText && !second?.scoreText
+                  ? 'فارق الصدارة'
+                  : 'ملخص اللعب'}
+              </span>
+              <span className="text-xs sm:text-sm font-bold text-white truncate block tabular-nums">
+                {leadDiff !== null && !first?.scoreText && !second?.scoreText
+                  ? leadDiff === 0
+                    ? 'تعادل مثير في القمة!'
+                    : `+${leadDiff} ${scoreUnit} عن المركز الثاني`
+                  : `${sorted.length} متنافسين في هذه المباراة`}
+              </span>
+            </div>
+          </div>
         </div>
       )}
 

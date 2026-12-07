@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type, type Schema } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type, type Schema } from '@google/genai';
 import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -623,26 +623,34 @@ async function startServer() {
   app.use(express.json({ limit: '256kb' }));
 
   app.post('/api/quiz/generate', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const gameId = sanitizeShortText(body.gameId, 40);
+    const category = sanitizeShortText(body.category, 40) || 'mixed';
+
     try {
       const apiKey = (process.env.GEMINI_API_KEY || '').trim();
       if (!apiKey) {
+        console.warn('[api/quiz/generate] GEMINI_API_KEY is not configured; falling back to local bank.');
         res.status(503).json({
           ok: false,
           fallback: true,
+          code: 'NO_API_KEY',
           error: 'GEMINI_API_KEY is not configured',
         });
         return;
       }
 
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      const gameId = sanitizeShortText(body.gameId, 40);
       if (!SUPPORTED_GAMES.has(gameId)) {
-        res.status(400).json({ ok: false, fallback: true, error: 'Unsupported gameId' });
+        res.status(400).json({
+          ok: false,
+          fallback: true,
+          code: 'UNSUPPORTED_GAME',
+          error: 'Unsupported gameId',
+        });
         return;
       }
 
       const count = Math.max(1, Math.min(25, Math.round(Number(body.count) || 10)));
-      const category = sanitizeShortText(body.category, 40) || 'mixed';
       const answerMode = sanitizeShortText(body.answerMode, 20) || 'mixed';
       const excludePrompts = Array.isArray(body.excludePrompts)
         ? body.excludePrompts
@@ -660,20 +668,60 @@ async function startServer() {
         },
       });
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: buildPromptForGame(gameId, count, category, answerMode, excludePrompts),
-        config: {
-          systemInstruction:
-            'You are a careful Arabic trivia & party-game editor. Produce factually accurate, culturally appropriate, engaging Modern Standard Arabic content (plus natural Egyptian/Gulf idioms ONLY for proverbs). Never output duplicates or markdown, only strictly valid JSON matching the schema.',
-          responseMimeType: 'application/json',
-          responseSchema: getSchemaForGame(gameId),
-        },
-      });
+      const prompt = buildPromptForGame(gameId, count, category, answerMode, excludePrompts);
+      const schema = getSchemaForGame(gameId);
+      const systemInstruction =
+        'You are a careful Arabic trivia & party-game editor. Produce factually accurate, culturally appropriate, engaging Modern Standard Arabic content (plus natural Egyptian/Gulf idioms ONLY for proverbs). Never output duplicates or markdown, only strictly valid JSON matching the schema.';
+
+      let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
+      let lastErr: unknown = null;
+
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          response = await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: prompt,
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              systemInstruction,
+              responseMimeType: 'application/json',
+              responseSchema: schema,
+            },
+          });
+          break;
+        } catch (err) {
+          lastErr = err;
+          const msg = err instanceof Error ? err.message : String(err);
+          const isRetryable = /\b(429|500|502|503|504)\b|timeout|network|ECONNRESET|ETIMEDOUT/i.test(msg);
+          console.error('[api/quiz/generate] Gemini API error:', {
+            gameId,
+            category,
+            attempt,
+            message: msg,
+          });
+          if (!isRetryable || attempt === 2) {
+            throw err;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 450 * attempt));
+        }
+      }
+
+      if (!response) {
+        throw lastErr ?? new Error('No response from Gemini API');
+      }
 
       const text = response.text;
       if (!text) {
-        res.status(502).json({ ok: false, fallback: true, error: 'Empty AI response' });
+        console.warn('[api/quiz/generate] Empty AI response; falling back to local bank.', {
+          gameId,
+          category,
+        });
+        res.status(502).json({
+          ok: false,
+          fallback: true,
+          code: 'AI_EMPTY_RESPONSE',
+          error: 'Empty AI response',
+        });
         return;
       }
 
@@ -682,15 +730,35 @@ async function startServer() {
       const items = validateAndFormatItems(gameId, rawItems, category);
 
       if (items.length === 0) {
-        res.status(502).json({ ok: false, fallback: true, error: 'No valid AI items produced' });
+        console.warn('[api/quiz/generate] No valid AI items produced; falling back to local bank.', {
+          gameId,
+          category,
+          rawCount: rawItems.length,
+        });
+        res.status(502).json({
+          ok: false,
+          fallback: true,
+          code: 'AI_INVALID_ITEMS',
+          error: 'No valid AI items produced',
+        });
         return;
       }
 
+      console.info(`[api/quiz/generate] Generated ${items.length} items for ${gameId} (${category})`);
       res.json({ ok: true, items });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'AI generation failed';
-      console.warn('[api/quiz/generate] fallback triggered:', message);
-      res.status(502).json({ ok: false, fallback: true, error: 'AI generation unavailable' });
+      console.error('[api/quiz/generate] Fallback triggered:', {
+        gameId,
+        category,
+        message,
+      });
+      res.status(502).json({
+        ok: false,
+        fallback: true,
+        code: 'AI_REQUEST_FAILED',
+        error: message,
+      });
     }
   });
 

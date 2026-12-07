@@ -100,25 +100,61 @@ export function subscribeToFirebaseConnection(
     return () => {};
   }
 
-  onStatusChange('connecting');
+  let hasEverConnected = false;
+  let lastSocketConnected = false;
+
+  const emitBrowserState = () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      onStatusChange('disconnected');
+      return true;
+    }
+    return false;
+  };
+
+  if (!emitBrowserState()) {
+    onStatusChange('connecting');
+  }
+
   const connectedRef = ref(db, '.info/connected');
 
-  let hasEverConnected = false;
   const unsubscribe = onValue(
     connectedRef,
     (snap) => {
       const isConnected = snap.val() === true;
+      lastSocketConnected = isConnected;
       if (isConnected) {
         hasEverConnected = true;
         onStatusChange('connected');
+      } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        onStatusChange('disconnected');
       } else {
         onStatusChange(hasEverConnected ? 'disconnected' : 'connecting');
       }
     },
     () => {
+      lastSocketConnected = false;
       onStatusChange('disconnected');
     },
   );
 
-  return () => unsubscribe();
+  const handleOffline = () => {
+    onStatusChange('disconnected');
+  };
+
+  const handleOnline = () => {
+    onStatusChange(lastSocketConnected ? 'connected' : 'connecting');
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+  }
+
+  return () => {
+    unsubscribe();
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    }
+  };
 }

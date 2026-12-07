@@ -3,7 +3,6 @@ import {
   AlertCircle,
   Bot,
   Check,
-  ChevronDown,
   Clock,
   Copy,
   Crown,
@@ -19,7 +18,6 @@ import {
   RotateCcw,
   ScrollText,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
   Sun,
   Timer,
@@ -369,7 +367,6 @@ export function LobbyScreen({
   const [isAddingBot, setIsAddingBot] = useState(false);
   const [customLetterCategoryInput, setCustomLetterCategoryInput] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<LobbyCategoryFilter>('all');
-  const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [confirmResetScores, setConfirmResetScores] = useState(false);
 
@@ -1514,15 +1511,15 @@ export function LobbyScreen({
           </section>
         </div>
 
-        {/* Sticky Right-Side Panel in RTL (order-1): Selected Game Settings + Always-Visible Launch CTA */}
+        {/* Right-Side Settings & Launch Panel in RTL (order-1): All Settings Visible Without Scroll */}
         <aside
           aria-label="إعدادات اللعبة المختارة وبدء اللعب"
-          className="order-1 md:col-span-6 lg:col-span-5 md:sticky md:top-20 rounded-3xl bg-[#161F33] border border-white/[0.08] overflow-hidden flex flex-col md:max-h-[calc(100svh-6rem)] shadow-xl shadow-black/25"
+          className="order-1 md:col-span-6 lg:col-span-5 md:sticky md:top-20 rounded-3xl bg-[#161F33] border border-white/[0.08] overflow-hidden flex flex-col shadow-xl shadow-black/25"
         >
-          {/* Pinned Header */}
-          <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0 bg-[#182339]">
+          {/* Compact Header */}
+          <div className="px-4 py-3 sm:px-5 sm:py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0 bg-[#182339]">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-12 h-12 rounded-2xl overflow-hidden bg-[#0E1525] border border-white/10 shrink-0">
+              <div className="w-10 h-10 rounded-xl overflow-hidden bg-[#0E1525] border border-white/10 shrink-0">
                 <GameArtwork
                   src={selectedGame.imageUrl}
                   alt={selectedGame.title}
@@ -1531,49 +1528,28 @@ export function LobbyScreen({
               </div>
               <div className="min-w-0">
                 <span className="text-[11px] font-semibold text-amber-300/90 block">
-                  اللعبة المختارة
+                  إعدادات اللعبة
                 </span>
-                <h2 className="font-display font-extrabold text-lg text-white truncate">
+                <h2 className="font-display font-extrabold text-base sm:text-lg text-white truncate">
                   {selectedGame.title}
                 </h2>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => onOpenGameGuide(selectedGame.id)}
-                title="كيف تلعب؟"
-                aria-label={`تعليمات لعبة ${selectedGame.title}`}
-                className="min-h-[38px] px-3 rounded-xl bg-[#0E1525] border border-white/10 hover:border-amber-400/50 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
-              >
-                <Info className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>كيف تلعب؟</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMobileSettingsOpen((prev) => !prev)}
-                aria-expanded={mobileSettingsOpen}
-                className="md:hidden min-h-[38px] px-3 rounded-xl bg-[#0E1525] border border-white/10 text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
-                <span>الإعدادات</span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform ${
-                    mobileSettingsOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => onOpenGameGuide(selectedGame.id)}
+              title="كيف تلعب؟"
+              aria-label={`تعليمات لعبة ${selectedGame.title}`}
+              className="min-h-[34px] px-2.5 rounded-xl bg-[#0E1525] border border-white/10 hover:border-amber-400/50 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            >
+              <Info className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>كيف تلعب؟</span>
+            </button>
           </div>
 
-          {/* Scrollable Settings Body (Always open on md+, collapsible on mobile for low vertical clutter) */}
-          <div
-            className={`${
-              mobileSettingsOpen ? 'block' : 'hidden md:block'
-            } flex-1 overflow-y-auto px-4 py-4 sm:px-5 sm:py-5 space-y-5`}
-          >
+          {/* Full Unclipped Settings Body */}
+          <div className="px-4 py-3.5 sm:px-5 sm:py-4 space-y-3">
             {isCodenamesSelected && (
               <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-4 space-y-2">
                 <p className="font-display font-bold text-sm text-white">
@@ -1594,7 +1570,7 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-lg text-white">
@@ -1629,7 +1605,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleCategoryChange(cat.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -1649,7 +1625,7 @@ export function LobbyScreen({
                 </div>
 
                 {/* Discussion Duration Selector */}
-                <div className="space-y-2.5 pt-4 border-t border-white/[0.07]">
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Clock className="w-4 h-4 text-amber-400" />
                     <span>مدة النقاش</span>
@@ -1670,7 +1646,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleDurationChange(minutes)}
-                            className={`min-h-[46px] px-4 rounded-2xl text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
@@ -1700,7 +1676,7 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white">
@@ -1735,7 +1711,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleMeenCategoryChange(cat.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -1755,7 +1731,7 @@ export function LobbyScreen({
                 </div>
 
                 {/* Rounds Count Selector */}
-                <div className="space-y-2.5 pt-4 border-t border-white/[0.07]">
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Hash className="w-4 h-4 text-amber-400" />
                     <span>عدد الجولات</span>
@@ -1776,7 +1752,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleMeenRoundsChange(rounds)}
-                            className={`min-h-[46px] px-4 rounded-2xl text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
@@ -1795,7 +1771,7 @@ export function LobbyScreen({
                 </div>
 
                 {/* Auto-advance transition selector */}
-                <div className="space-y-2.5 pt-4 border-t border-white/[0.07]">
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Clock className="w-4 h-4 text-amber-400" />
                     <span>الانتقال للسؤال التالي</span>
@@ -1849,7 +1825,7 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white">
@@ -1884,7 +1860,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleDrawCategoryChange(cat.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -1904,7 +1880,7 @@ export function LobbyScreen({
                 </div>
 
                 {/* Rounds per Player Selector */}
-                <div className="space-y-2.5 pt-4 border-t border-white/[0.07]">
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Hash className="w-4 h-4 text-amber-400" />
                     <span>عدد الجولات لكل لاعب</span>
@@ -1931,7 +1907,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleDrawRoundsChange(rounds)}
-                            className={`min-h-[46px] px-4 rounded-2xl text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
@@ -1954,7 +1930,7 @@ export function LobbyScreen({
                 </div>
 
                 {/* Drawing Duration Selector */}
-                <div className="space-y-2.5 pt-4 border-t border-white/[0.07]">
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Clock className="w-4 h-4 text-amber-400" />
                     <span>وقت الرسم لكل جولة</span>
@@ -1975,7 +1951,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleDrawDurationChange(sec)}
-                            className={`min-h-[46px] px-4 rounded-2xl text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
@@ -2005,7 +1981,7 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-lg text-white">
@@ -2041,7 +2017,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleTelephoneRoundsChange(rounds)}
-                            className={`min-h-[46px] px-4 rounded-2xl text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
@@ -2060,7 +2036,7 @@ export function LobbyScreen({
                 </div>
 
                 {/* Write & Guess Duration Selector */}
-                <div className="space-y-2.5 pt-4 border-t border-white/[0.07]">
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Clock className="w-4 h-4 text-amber-400" />
                     <span>وقت الكتابة والتخمين</span>
@@ -2081,7 +2057,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleTelephoneWriteDurationChange(sec)}
-                            className={`min-h-[46px] px-4 rounded-2xl text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
@@ -2100,7 +2076,7 @@ export function LobbyScreen({
                 </div>
 
                 {/* Drawing Duration Selector */}
-                <div className="space-y-2.5 pt-4 border-t border-white/[0.07]">
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Sparkles className="w-4 h-4 text-amber-400" />
                     <span>وقت الرسم لكل مرحلة</span>
@@ -2121,7 +2097,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleTelephoneDrawDurationChange(sec)}
-                            className={`min-h-[46px] px-4 rounded-2xl text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-semibold transition-colors tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
@@ -2151,7 +2127,7 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white">
@@ -2186,7 +2162,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleWyrCategoryChange(cat.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -2250,7 +2226,7 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white">
@@ -2412,7 +2388,7 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white">
@@ -2467,7 +2443,7 @@ export function LobbyScreen({
                 </div>
 
                 {/* Finish Rule */}
-                <div className="space-y-2.5 pt-4 border-t border-white/[0.07]">
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Sparkles className="w-4 h-4 text-amber-400" />
                     <span>قاعدة الوصول للمربع ١٠٠</span>
@@ -2532,7 +2508,7 @@ export function LobbyScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white">
@@ -2567,7 +2543,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleBankStartingCashChange(opt.value)}
-                            className={`min-h-[46px] px-4 rounded-2xl text-sm font-semibold transition-colors tabular-nums cursor-pointer ${
+                            className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-semibold transition-colors tabular-nums cursor-pointer ${
                               active
                                 ? 'bg-amber-400/15 border border-amber-400 text-amber-200 font-bold'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/20'
@@ -2586,7 +2562,7 @@ export function LobbyScreen({
                 </div>
 
                 {/* Game Duration / Max Turns */}
-                <div className="space-y-2.5 pt-4 border-t border-white/[0.07]">
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Hash className="w-4 h-4 text-amber-400" />
                     <span>طول الجولة</span>
@@ -2834,7 +2810,7 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white">
@@ -2869,7 +2845,7 @@ export function LobbyScreen({
                             aria-checked={active}
                             title={cat.shortDesc}
                             onClick={() => handleIkhdaahomCategoryChange(cat.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -2929,7 +2905,7 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white">
@@ -3005,7 +2981,7 @@ export function LobbyScreen({
                 </div>
 
                 {/* Day Duration */}
-                <div className="space-y-2.5 pt-4 border-t border-white/[0.07]">
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Sun className="w-4 h-4 text-amber-400" />
                     <span>مدة النقاش والتصويت في النهار</span>
@@ -3044,7 +3020,7 @@ export function LobbyScreen({
                 </div>
 
                 {/* Doctor Self-Heal Setting */}
-                <div className="space-y-2.5 pt-4 border-t border-white/[0.07]">
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <ShieldCheck className="w-4 h-4 text-emerald-400" />
                     <span>حماية الطبيب لنفسه ليلاً</span>
@@ -3091,7 +3067,7 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white">
@@ -3126,7 +3102,7 @@ export function LobbyScreen({
                             aria-checked={active}
                             title={cat.shortDesc}
                             onClick={() => handleMeenElaqrabCategoryChange(cat.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3182,7 +3158,7 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white">
@@ -3216,7 +3192,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleWhoAmICategoryChange(cat.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3273,7 +3249,7 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white">
@@ -3308,7 +3284,7 @@ export function LobbyScreen({
                             aria-checked={active}
                             title={cat.shortDesc}
                             onClick={() => handleMazadCategoryChange(cat.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3369,7 +3345,7 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white">
@@ -3404,7 +3380,7 @@ export function LobbyScreen({
                             aria-checked={active}
                             title={cat.shortDesc}
                             onClick={() => handleTriviaCategoryChange(cat.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3460,7 +3436,7 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white">
@@ -3495,7 +3471,7 @@ export function LobbyScreen({
                             aria-checked={active}
                             title={cat.shortDesc}
                             onClick={() => handleBuzzerCategoryChange(cat.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3537,7 +3513,7 @@ export function LobbyScreen({
                             aria-checked={active}
                             title={modeOpt.shortDesc}
                             onClick={() => handleBuzzerAnswerModeChange(modeOpt.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3595,7 +3571,7 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
@@ -3630,7 +3606,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleFlagsCategoryChange(cat.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3670,7 +3646,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleFlagsAnswerModeChange(modeOpt.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3727,7 +3703,7 @@ export function LobbyScreen({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="space-y-4"
+                className="space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
@@ -3762,7 +3738,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleProverbsCategoryChange(cat.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3802,7 +3778,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleProverbsAnswerModeChange(modeOpt.id)}
-                            className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3856,12 +3832,12 @@ export function LobbyScreen({
 
           </div>
 
-          {/* Pinned Bottom Footer in Sticky Sidebar: Alerts + Summary + Launch CTA */}
-          <div className="p-4 sm:p-5 border-t border-white/[0.08] bg-[#121A2B] space-y-3 shrink-0">
+          {/* Footer: Alerts + Compact AI & Timer Toggles + Launch CTA */}
+          <div className="px-4 py-3 sm:px-5 sm:py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-white/[0.08] bg-[#121A2B] space-y-2.5 shrink-0">
             {(error || (isHost && needsMorePlayers)) && (
               <div
                 role="alert"
-                className="rounded-2xl bg-amber-400/10 border border-amber-400/30 p-3 space-y-2.5 text-xs text-amber-100"
+                className="rounded-2xl bg-amber-400/10 border border-amber-400/30 p-2.5 space-y-2 text-xs text-amber-100"
               >
                 <div className="flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
@@ -3876,7 +3852,7 @@ export function LobbyScreen({
                     type="button"
                     disabled={isAddingBot}
                     onClick={handleFillBotsForGame}
-                    className="w-full min-h-[38px] px-3 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 disabled:opacity-50 text-amber-200 font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    className="w-full min-h-[36px] px-3 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 disabled:opacity-50 text-amber-200 font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Bot className="w-3.5 h-3.5" />
                     <span>أضف بوتات للبدء فوراً</span>
@@ -3885,136 +3861,63 @@ export function LobbyScreen({
               </div>
             )}
 
-            <div className="text-xs text-slate-400 tabular-nums leading-relaxed">
-              {isBaraSelected && (
-                <span>
-                  {getBaraCategoryLabel(baraSettings.category)} · {baraSettings.discussionMinutes} دقائق
-                </span>
-              )}
-              {isMeenSelected && (
-                <span>
-                  {getMeenCategoryLabel(meenSettings.category)} · {meenSettings.totalRounds} جولات ·{' '}
-                  {formatAutoAdvanceSummary(meenSettings.autoAdvanceSec)}
-                </span>
-              )}
-              {isDrawSelected && (
-                <span>
-                  {getDrawCategoryLabel(drawSettings.category)} · {drawSettings.roundsPerPlayer} جولات · {drawSettings.drawDurationSec} ث
-                </span>
-              )}
-              {isTelephoneSelected && (
-                <span>
-                  {telephoneSettings.totalRounds === 1 ? 'جولة واحدة' : 'جولتان'} · كتابة {telephoneSettings.writeDurationSec} ث · رسم {telephoneSettings.drawDurationSec} ث
-                </span>
-              )}
-              {isWyrSelected && (
-                <span>
-                  {getWyrCategoryLabel(wyrSettings.category)} · {wyrSettings.totalRounds} سؤال · {wyrSettings.votingDurationSec} ث
-                  {wyrSettings.speedBonus !== false ? ' · مكافأة سرعة' : ''} ·{' '}
-                  {formatAutoAdvanceSummary(wyrSettings.autoAdvanceSec)}
-                </span>
-              )}
-              {isLetterSelected && (
-                <span>
-                  {letterSettings.totalRounds} جولة · {letterSettings.durationSec} ث · {letterSettings.categories.length} فئات
-                  {letterSettings.speedBonus !== false ? ' · مكافأة سرعة' : ''}
-                </span>
-              )}
-              {isSnakesSelected && (
-                <span>
-                  {snakesSettings.speed === 'fast' ? 'سرعة سريعة' : 'سرعة عادية'} ·{' '}
-                  {snakesSettings.exactFinish ? 'رقم مطابق لـ ١٠٠' : 'وصول مرن لـ ١٠٠'}
-                </span>
-              )}
-              {isBankSelected && (
-                <span>
-                  رصيد {bankSettings.startingCash} ·{' '}
-                  {bankSettings.maxTurns === 0 ? 'مفتوح' : `${bankSettings.maxTurns} دور`}
-                </span>
-              )}
-              {isDominoSelected && (
-                <span>
-                  هدف {dominoSettings.targetScore} نقطة ·{' '}
-                  {players.length >= 4 && dominoSettings.partnerMode ? 'شراكة (٢ ضد ٢)' : 'لعب فردي'}
-                </span>
-              )}
-              {isShayebSelected && <span>٤٩ ورقة · {Math.min(players.length, 6)} لاعبين</span>}
-              {isSpadesSelected && (
-                <span>هدف {spadesSettings.targetScore} نقطة · ٢ ضد ٢ (٥٢ ورقة)</span>
-              )}
-              {isIkhdaahomSelected && (
-                <span>
-                  {getSharedQuizCategoryLabel(ikhdaahomSettings.category)} · {ikhdaahomSettings.totalRounds} سؤال · تأليف {ikhdaahomSettings.bluffDurationSec} ث · تصويت {ikhdaahomSettings.voteDurationSec} ث ·{' '}
-                  {formatAutoAdvanceSummary(ikhdaahomSettings.autoAdvanceSec)}
-                </span>
-              )}
-              {isMafiaSelected && (
-                <span>
-                  ليل {mafiaSettings.nightDurationSec} ث · نهار {mafiaSettings.dayDurationSec} ث ·{' '}
-                  {mafiaSettings.doctorCanSelfHeal ? 'الطبيب يحمي نفسه' : 'حماية الآخرين فقط'}
-                </span>
-              )}
-              {isMeenElaqrabSelected && (
-                <span>
-                  {getSharedQuizCategoryLabel(meenElaqrabSettings.category)} · {meenElaqrabSettings.totalRounds} سؤال · {meenElaqrabSettings.guessDurationSec} ث ·{' '}
-                  {formatAutoAdvanceSummary(meenElaqrabSettings.autoAdvanceSec)}
-                </span>
-              )}
-              {isWhoAmISelected && (
-                <span>
-                  {getWhoAmICategoryLabel(whoAmISettings.category)} · {whoAmISettings.roundsPerPlayer} جولة · {whoAmISettings.turnDurationSec} ث للجولة ·{' '}
-                  {formatAutoAdvanceSummary(whoAmISettings.autoAdvanceSec)}
-                </span>
-              )}
-              {isMazadSelected && (
-                <span>
-                  {getSharedQuizCategoryLabel(mazadSettings.category)} · {mazadSettings.totalRounds} جولة · {mazadSettings.proofDurationSec ?? MAZAD_PROOF_DURATION_SEC} ث للإثبات ·{' '}
-                  {formatAutoAdvanceSummary(mazadSettings.autoAdvanceSec)}
-                </span>
-              )}
-              {isTriviaSelected && (
-                <span>
-                  {getSharedQuizCategoryLabel(triviaSettings.category)} · {triviaSettings.totalRounds} سؤال · {triviaSettings.questionDurationSec} ث للسؤال ·{' '}
-                  {formatAutoAdvanceSummary(triviaSettings.autoAdvanceSec)}
-                </span>
-              )}
-              {isBuzzerSelected && (
-                <span>
-                  {getSharedQuizCategoryLabel(buzzerSettings.category)} · {getBuzzerAnswerModeLabel(buzzerSettings.answerMode)} · {buzzerSettings.totalRounds} سؤال · مهلة {buzzerSettings.answerDurationSec} ث ·{' '}
-                  {formatAutoAdvanceSummary(buzzerSettings.autoAdvanceSec)}
-                </span>
-              )}
-              {isFlagsSelected && (
-                <span>
-                  {getFlagsCategoryLabel(flagsSettings.category)} · {getFlagsAnswerModeLabel(flagsSettings.answerMode)} · {flagsSettings.totalRounds} علم · {flagsSettings.questionDurationSec} ث ·{' '}
-                  {formatAutoAdvanceSummary(flagsSettings.autoAdvanceSec)}
-                </span>
-              )}
-              {isProverbsSelected && (
-                <span>
-                  {getProverbsCategoryLabel(proverbsSettings.category)} · {getProverbsAnswerModeLabel(proverbsSettings.answerMode)} · {proverbsSettings.totalRounds} مثل · {proverbsSettings.questionDurationSec} ث ·{' '}
-                  {formatAutoAdvanceSummary(proverbsSettings.autoAdvanceSec)}
-                </span>
-              )}
-              {isCodenamesSelected && <span>فريقان · ٢–١٠ لاعبين</span>}
-              {!timerEnabled && (
-                <span className="text-amber-300 font-semibold"> · بدون مؤقت</span>
-              )}
-            </div>
+            {/* Compact Side-by-Side Room Toggles (AI Questions + Timer) */}
+            <div
+              className={`grid gap-2 ${
+                supportsAiQuestions ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
+              }`}
+            >
+              {supportsAiQuestions && (
+                <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold text-white block truncate">
+                        أسئلة الذكاء الاصطناعي
+                      </span>
+                      <span className="text-[10px] text-slate-400 block truncate">
+                        {useAiQuestions ? 'توليد متجدد + احتياطي' : 'البنك المحلي فقط'}
+                      </span>
+                    </div>
+                  </div>
 
-            {/* AI Question Generation Toggle for Supported Quiz/Party Games */}
-            {supportsAiQuestions && (
-              <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3.5 py-2.5 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-                  <div className="min-w-0">
-                    <span className="text-xs font-bold text-white block">
-                      توليد أسئلة جديدة بالذكاء الاصطناعي
+                  {isHost ? (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={useAiQuestions}
+                      onClick={() => onToggleUseAiQuestions(!useAiQuestions)}
+                      className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center transition-colors shrink-0 cursor-pointer ${
+                        useAiQuestions
+                          ? 'bg-amber-400/20 border-amber-400/60 text-amber-200'
+                          : 'bg-[#161F33] border-white/10 text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      <span>{useAiQuestions ? 'مفعّل' : 'إيقاف'}</span>
+                    </button>
+                  ) : (
+                    <span
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${
+                        useAiQuestions
+                          ? 'bg-amber-400/15 text-amber-300'
+                          : 'bg-white/[0.06] text-slate-400'
+                      }`}
+                    >
+                      {useAiQuestions ? 'مفعّل' : 'إيقاف'}
                     </span>
-                    <span className="text-[11px] text-slate-400 block truncate">
-                      {useAiQuestions
-                        ? 'أسئلة متجددة تلقائياً مع احتياطي محلي فوري'
-                        : 'يعتمد على بنك الأسئلة المحلي الموسّع'}
+                  )}
+                </div>
+              )}
+
+              <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3 py-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Timer className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="text-[11px] font-bold text-white block truncate">
+                      المؤقت (التايمر)
+                    </span>
+                    <span className="text-[10px] text-slate-400 block truncate">
+                      {timerEnabled ? 'مفعّل لكل جولة' : 'مُلغى — بدون وقت'}
                     </span>
                   </div>
                 </div>
@@ -4023,67 +3926,28 @@ export function LobbyScreen({
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={useAiQuestions}
-                    onClick={() => onToggleUseAiQuestions(!useAiQuestions)}
-                    className={`min-h-[34px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer ${
-                      useAiQuestions
-                        ? 'bg-amber-400/20 border-amber-400/60 text-amber-200'
-                        : 'bg-[#161F33] border-white/10 text-slate-300 hover:border-white/25'
+                    aria-checked={timerEnabled}
+                    onClick={() => onUpdateTimerEnabled(!timerEnabled)}
+                    className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center transition-colors shrink-0 cursor-pointer ${
+                      timerEnabled
+                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                        : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
                     }`}
                   >
-                    <span>{useAiQuestions ? 'مفعّل' : 'إيقاف'}</span>
+                    <span>{timerEnabled ? 'مفعّل' : 'مُلغى'}</span>
                   </button>
                 ) : (
                   <span
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
-                      useAiQuestions
-                        ? 'bg-amber-400/15 text-amber-300'
-                        : 'bg-white/[0.06] text-slate-400'
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${
+                      timerEnabled
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : 'bg-amber-500/15 text-amber-300'
                     }`}
                   >
-                    {useAiQuestions ? 'مفعّل' : 'إيقاف'}
+                    {timerEnabled ? 'مفعّل' : 'مُلغى'}
                   </span>
                 )}
               </div>
-            )}
-
-            {/* Room-wide Timer Toggle before Start */}
-            <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3.5 py-2.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 min-w-0">
-                <Timer className="w-4 h-4 text-amber-400 shrink-0" />
-                <div className="min-w-0">
-                  <span className="text-xs font-bold text-white block">المؤقت (التايمر)</span>
-                  <span className="text-[11px] text-slate-400 block truncate">
-                    {timerEnabled ? 'مفعّل حسب وقت كل لعبة' : 'مُلغى — لعب مفتوح بدون وقت'}
-                  </span>
-                </div>
-              </div>
-
-              {isHost ? (
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={timerEnabled}
-                  onClick={() => onUpdateTimerEnabled(!timerEnabled)}
-                  className={`min-h-[34px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer ${
-                    timerEnabled
-                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                      : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                  }`}
-                >
-                  <span>{timerEnabled ? 'مفعّل' : 'مُلغى'}</span>
-                </button>
-              ) : (
-                <span
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
-                    timerEnabled
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'bg-amber-500/15 text-amber-300'
-                  }`}
-                >
-                  {timerEnabled ? 'مفعّل' : 'مُلغى'}
-                </span>
-              )}
             </div>
 
             {isHost ? (
@@ -4092,7 +3956,7 @@ export function LobbyScreen({
                 whileTap={isGeneratingQuestions ? undefined : { scale: 0.97 }}
                 disabled={needsMorePlayers || isGeneratingQuestions}
                 onClick={onStartGame}
-                className="w-full min-h-[52px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-300 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-amber-500/15 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                className="w-full min-h-[46px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-300 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-amber-500/15 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
               >
                 {isGeneratingQuestions ? (
                   <>
@@ -4107,7 +3971,7 @@ export function LobbyScreen({
                 )}
               </motion.button>
             ) : (
-              <div className="rounded-2xl bg-[#0E1525] border border-white/[0.07] px-4 py-3 text-center text-xs text-slate-300">
+              <div className="rounded-2xl bg-[#0E1525] border border-white/[0.07] px-4 py-2.5 text-center text-xs text-slate-300">
                 بانتظار صاحب الغرفة للضغط على «ابدأ اللعبة»...
               </div>
             )}

@@ -17,6 +17,7 @@ import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { getBotDifficultyLabel } from '../../lib/botEngine';
 import { sound } from '../../lib/sound';
 import type { Player, RoomState, TriviaGameState } from '../../types/game';
+import { OptionVoterBadges } from '../OptionVoterBadges';
 import { WinnerPodium } from '../WinnerPodium';
 
 interface TriviaGameProps {
@@ -398,30 +399,7 @@ export function TriviaGame({
                       )}
                     </div>
 
-                    {isResults && voters.length > 0 && (
-                      <div className="w-full flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/[0.08]">
-                        {voters.map((voter) => {
-                          const avatar = getAvatarById(voter.avatarId);
-                          return (
-                            <span
-                              key={voter.id}
-                              title={voter.name}
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-[#0D1321]/70 border border-white/10"
-                            >
-                              <span
-                                className={`w-5 h-5 rounded-md ${avatar.bgClass} flex items-center justify-center text-xs leading-none shrink-0`}
-                                aria-hidden="true"
-                              >
-                                {avatar.emoji}
-                              </span>
-                              <span className="text-[11px] font-medium text-slate-200 max-w-[70px] truncate">
-                                {voter.name}
-                              </span>
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
+                    {isResults && <OptionVoterBadges voters={voters} />}
                   </motion.button>
                 );
               })}

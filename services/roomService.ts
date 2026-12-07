@@ -1311,7 +1311,6 @@ function normalizeTriviaGame(
       DEFAULT_TRIVIA_SETTINGS.questionDurationSec,
     ),
     speedBonus: typeof game.speedBonus === 'boolean' ? game.speedBonus : true,
-    autoAdvanceSec: normalizeAutoAdvanceSec(game.autoAdvanceSec),
     category: normalizeSharedQuizCategoryId(game.category),
     phase:
       game.phase === 'round-results' || game.phase === 'final-results'
@@ -2344,7 +2343,8 @@ function normalizeRoom(data: RoomState): RoomState {
     players,
     kickedPlayerIds: data.kickedPlayerIds ?? {},
     timerEnabled: typeof data.timerEnabled === 'boolean' ? data.timerEnabled : true,
-    useAiQuestions: Boolean(data.useAiQuestions),
+    useAiQuestions:
+      typeof data.useAiQuestions === 'boolean' ? data.useAiQuestions : true,
     baraSettings: data.baraSettings ?? DEFAULT_BARA_SETTINGS,
     baraGame: normalizeBaraGame(data.baraGame),
     meenSettings: {
@@ -2842,6 +2842,7 @@ class FirebaseRoomService implements RoomService {
         selectedGameId: DEFAULT_GAME_ID,
         status: 'lobby',
         timerEnabled: true,
+        useAiQuestions: true,
         createdAt: now,
         updatedAt: now,
         players: {
@@ -6867,6 +6868,7 @@ class LocalRoomService implements RoomService {
       selectedGameId: DEFAULT_GAME_ID,
       status: 'lobby',
       timerEnabled: true,
+      useAiQuestions: true,
       createdAt: now,
       updatedAt: now,
       players: {

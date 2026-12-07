@@ -269,8 +269,15 @@ export function BankAlHazGame({
   const [isActionBusy, setIsActionBusy] = useState(false);
   const [tradeModalOpen, setTradeModalOpen] = useState(false);
   const [tradeTargetId, setTradeTargetId] = useState<string | null>(null);
+  const [confirmBankruptcy, setConfirmBankruptcy] = useState(false);
   const lastAnimatedMoveIdRef = useRef<string | null>(game.lastMove?.id ?? null);
   const deedPanelRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!confirmBankruptcy) return;
+    const timer = window.setTimeout(() => setConfirmBankruptcy(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmBankruptcy]);
 
   const openTileDeed = (tileIndex: number) => {
     sound.click();
@@ -530,7 +537,7 @@ export function BankAlHazGame({
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4"
+      className="max-w-[1460px] mx-auto px-2.5 sm:px-5 lg:px-6 py-4 sm:py-6 space-y-4"
     >
       {/* Top Compact Status Header */}
       <header className="rounded-3xl bg-[#161F33] border border-white/[0.08] px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -746,14 +753,18 @@ export function BankAlHazGame({
           aria-label="لوحة بنك الحظ"
           className="lg:col-span-8 rounded-3xl bg-gradient-to-br from-[#0A1328] via-[#070E1E] to-[#0C1732] border-2 border-amber-400/35 p-2 sm:p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.72)]"
         >
-          <div className="overflow-x-auto pb-1">
+          <div className="flex items-center justify-between gap-2 px-1 pb-2 text-[11px] text-slate-400 xl:hidden">
+            <span>اسحب اللوحة أفقياً لاستعراض كامل المدن</span>
+            <span className="text-amber-300/90 font-semibold">اضغط أي خانة للتفاصيل</span>
+          </div>
+          <div className="overflow-x-auto scroll-smooth overscroll-x-contain pb-1.5">
             <div
               dir="ltr"
               style={{
                 gridTemplateColumns: 'repeat(11, minmax(0, 1fr))',
                 gridTemplateRows: 'repeat(11, minmax(0, 1fr))',
               }}
-              className="relative aspect-square w-full min-w-[560px] sm:min-w-0 max-w-[820px] mx-auto grid gap-[2.5px] sm:gap-[3.5px] select-none rounded-2xl bg-amber-500/10 p-[3px] sm:p-1 border border-amber-400/25"
+              className="relative aspect-[11/11.5] w-full min-w-[780px] xl:min-w-0 max-w-[920px] mx-auto grid gap-[3px] sm:gap-1 select-none rounded-2xl bg-amber-500/10 p-[3px] sm:p-1.5 border border-amber-400/25"
             >
               {/* 40 Perimeter Tiles */}
               {BANK_TILES.map((tile) => {
@@ -808,7 +819,7 @@ export function BankAlHazGame({
                     {/* Color Group Top Header Bar + Crisp Emerald Houses / Red Hotel */}
                     {groupTheme && (
                       <div
-                        className={`w-full h-2.5 sm:h-3.5 ${groupTheme.barClass} border-b border-black/30 flex items-center justify-center gap-0.5 px-0.5 shrink-0`}
+                        className={`w-full h-2 sm:h-2.5 lg:h-3 ${groupTheme.barClass} border-b border-black/30 flex items-center justify-center gap-0.5 px-0.5 shrink-0`}
                       >
                         {prop && prop.level > 0 && prop.level < 4 && (
                           Array.from({ length: prop.level }).map((_, i) => (
@@ -846,7 +857,7 @@ export function BankAlHazGame({
 
                     {/* Tile Content — bottom edge strip reserved exclusively for player pawns */}
                     <div
-                      className={`flex-1 w-full flex flex-col items-center justify-between px-0.5 pb-[14px] sm:pb-[19px] min-h-0 ${
+                      className={`flex-1 w-full flex flex-col items-center justify-between px-0.5 sm:px-1 pb-[15px] sm:pb-[18px] min-h-0 ${
                         groupTheme ? 'pt-0.5 sm:pt-1' : 'pt-1 sm:pt-1.5'
                       }`}
                     >
@@ -856,25 +867,25 @@ export function BankAlHazGame({
                         </div>
                       )}
 
-                      <div className="w-full min-w-0 my-auto">
-                        <span className="block text-[9.5px] sm:text-[11px] lg:text-[12px] font-display font-extrabold text-white leading-[1.12] break-words px-0.5">
+                      <div className="w-full min-w-0 my-auto flex items-center justify-center">
+                        <span className="block w-full text-center text-[10px] sm:text-[10.5px] xl:text-[11.5px] font-display font-extrabold text-white leading-[1.18] whitespace-normal [word-break:normal] [overflow-wrap:normal] px-0.5">
                           {tile.shortName}
                         </span>
                       </div>
 
                       {tile.kind === 'start' && (
-                        <span className="text-[9px] sm:text-[10.5px] font-mono font-extrabold text-emerald-300 tabular-nums leading-none">
+                        <span className="text-[9.5px] sm:text-[10.5px] font-mono font-extrabold text-emerald-300 tabular-nums leading-none shrink-0">
                           +٢٠٠
                         </span>
                       )}
                       {tile.kind === 'parking' && game.parkingPot > 0 && (
-                        <span className="text-[9px] sm:text-[10.5px] font-mono font-extrabold text-amber-300 tabular-nums leading-none">
+                        <span className="text-[9.5px] sm:text-[10.5px] font-mono font-extrabold text-amber-300 tabular-nums leading-none shrink-0">
                           +{game.parkingPot}
                         </span>
                       )}
                       {tile.price && (
                         <span
-                          className={`text-[9.5px] sm:text-[11px] font-mono font-extrabold tabular-nums leading-none px-1 rounded ${
+                          className={`text-[9.5px] sm:text-[11px] font-mono font-extrabold tabular-nums leading-none px-1 rounded shrink-0 ${
                             prop?.mortgaged
                               ? 'text-rose-300 bg-rose-500/15'
                               : 'text-amber-300'
@@ -884,7 +895,7 @@ export function BankAlHazGame({
                         </span>
                       )}
                       {tile.taxAmount && (
-                        <span className="text-[9px] sm:text-[10.5px] font-mono font-extrabold text-rose-300 tabular-nums leading-none">
+                        <span className="text-[9.5px] sm:text-[10.5px] font-mono font-extrabold text-rose-300 tabular-nums leading-none shrink-0">
                           -{tile.taxAmount}
                         </span>
                       )}
@@ -995,16 +1006,47 @@ export function BankAlHazGame({
                   <>
                     {isInDebt ? (
                       <div className="flex flex-col items-center gap-2 w-full">
-                        <motion.button
-                          type="button"
-                          whileTap={{ scale: 0.96 }}
-                          disabled={isActionBusy}
-                          onClick={() => void runSafeAction(onDeclareBankruptcy)}
-                          className="min-h-[44px] px-5 rounded-2xl bg-rose-500/20 border border-rose-400/60 hover:bg-rose-500/30 text-rose-200 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          <ShieldAlert className="w-4 h-4" />
-                          <span>إعلان الإفلاس</span>
-                        </motion.button>
+                        {confirmBankruptcy ? (
+                          <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-rose-500/15 border border-rose-400/50 p-2">
+                            <span className="text-xs font-bold text-rose-200 px-1">
+                              تأكيد إعلان الإفلاس؟
+                            </span>
+                            <motion.button
+                              type="button"
+                              whileTap={{ scale: 0.96 }}
+                              disabled={isActionBusy}
+                              onClick={() => {
+                                setConfirmBankruptcy(false);
+                                void runSafeAction(onDeclareBankruptcy);
+                              }}
+                              className="min-h-[36px] px-3.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <ShieldAlert className="w-3.5 h-3.5" />
+                              <span>نعم، إعلان الإفلاس</span>
+                            </motion.button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmBankruptcy(false)}
+                              className="min-h-[36px] px-3 rounded-xl bg-[#0E1525] border border-white/15 text-slate-200 hover:text-white text-xs font-semibold cursor-pointer"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        ) : (
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.96 }}
+                            disabled={isActionBusy}
+                            onClick={() => {
+                              sound.click();
+                              setConfirmBankruptcy(true);
+                            }}
+                            className="min-h-[44px] px-5 rounded-2xl bg-rose-500/20 border border-rose-400/60 hover:bg-rose-500/30 text-rose-200 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <ShieldAlert className="w-4 h-4" />
+                            <span>إعلان الإفلاس</span>
+                          </motion.button>
+                        )}
                         <p className="text-[11px] text-rose-300 text-center leading-relaxed">
                           رصيدك سالب ({myCash}) — قم ببيع مبانيك أو تجميد عقاراتك للبنك أو اعقد صفقة، أو أعلن الإفلاس.
                         </p>

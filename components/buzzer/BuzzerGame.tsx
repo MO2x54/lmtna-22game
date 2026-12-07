@@ -31,6 +31,7 @@ import {
 } from '../../lib/buzzerEngine';
 import { sound } from '../../lib/sound';
 import type { BuzzerGameState, Player, RoomState } from '../../types/game';
+import { OptionVoterBadges, type OptionVoterEntry } from '../OptionVoterBadges';
 import { WinnerPodium } from '../WinnerPodium';
 
 interface BuzzerGameProps {
@@ -302,6 +303,36 @@ export function BuzzerGame({
       sound.roundEnd();
     }
   }, [game.phase, game.roundNumber, game.roundSummary]);
+
+  const votersByOption = useMemo(() => {
+    const buckets: OptionVoterEntry[][] = [[], [], [], []];
+    if (
+      game.phase !== 'round-results' ||
+      !game.roundSummary ||
+      isTypingRound
+    ) {
+      return buckets;
+    }
+    const seenPerOption = new Set<string>();
+    for (const att of game.roundSummary.attempts) {
+      if (
+        typeof att.optionIndex === 'number' &&
+        att.optionIndex >= 0 &&
+        att.optionIndex < 4
+      ) {
+        const voter = playerMap[att.playerId];
+        const dedupeKey = `${att.optionIndex}:${att.playerId}`;
+        if (voter && !seenPerOption.has(dedupeKey)) {
+          seenPerOption.add(dedupeKey);
+          buckets[att.optionIndex].push({
+            player: voter,
+            outcome: att.outcome === 'correct' ? 'correct' : 'wrong',
+          });
+        }
+      }
+    }
+    return buckets;
+  }, [game.phase, game.roundSummary, isTypingRound, playerMap]);
 
   // =========================================================================
   // FINAL RESULTS VIEW
@@ -815,30 +846,46 @@ export function BuzzerGame({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {question.options.map((optionText, idx) => {
                     const isCorrect = idx === summary.correctIndex;
+                    const optionVoters = votersByOption[idx] ?? [];
+                    const hasWrongSelections = !isCorrect && optionVoters.length > 0;
+
                     return (
                       <div
                         key={`${question.id}_rev_${idx}`}
-                        className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
+                        className={`p-3.5 rounded-2xl border flex flex-col justify-center gap-2.5 ${
                           isCorrect
                             ? 'bg-emerald-500/15 border-emerald-400 text-white'
-                            : 'bg-[#0E1525]/60 border-white/[0.05] text-slate-400'
+                            : hasWrongSelections
+                              ? 'bg-rose-500/12 border-rose-400/45 text-rose-100'
+                              : 'bg-[#0E1525]/60 border-white/[0.05] text-slate-400'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            className={`w-7 h-7 rounded-lg font-display font-bold text-xs flex items-center justify-center shrink-0 ${
-                              isCorrect
-                                ? 'bg-emerald-400 text-[#0D1321]'
-                                : 'bg-white/[0.07] text-slate-400'
-                            }`}
-                          >
-                            {OPTION_LETTERS[idx]}
-                          </span>
-                          <span className="text-sm font-semibold">{optionText}</span>
+                        <div className="w-full flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`w-7 h-7 rounded-lg font-display font-bold text-xs flex items-center justify-center shrink-0 ${
+                                isCorrect
+                                  ? 'bg-emerald-400 text-[#0D1321]'
+                                  : hasWrongSelections
+                                    ? 'bg-rose-400 text-[#0D1321]'
+                                    : 'bg-white/[0.07] text-slate-400'
+                              }`}
+                            >
+                              {OPTION_LETTERS[idx]}
+                            </span>
+                            <span className="text-sm font-semibold leading-snug">
+                              {optionText}
+                            </span>
+                          </div>
+                          {isCorrect && (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                          )}
+                          {hasWrongSelections && (
+                            <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                          )}
                         </div>
-                        {isCorrect && (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                        )}
+
+                        {!isTypingRound && <OptionVoterBadges entries={optionVoters} />}
                       </div>
                     );
                   })}

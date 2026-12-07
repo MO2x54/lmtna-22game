@@ -4,6 +4,7 @@ import { getAvatarById } from '../../data/avatars';
 import { useAutoAdvance } from '../../hooks/useAutoAdvance';
 import { MEEN_POINTS_PER_VOTE, MEEN_SKIP_VOTE_VALUE } from '../../lib/meenEngine';
 import type { MeenGameState, Player } from '../../types/game';
+import { OptionVoterBadges } from '../OptionVoterBadges';
 
 interface MeenRoundResultsProps {
   game: MeenGameState;
@@ -182,9 +183,14 @@ export function MeenRoundResults({
                         )}
                       </div>
                       {voters.length > 0 && (
-                        <p className="text-xs text-slate-400 truncate">
-                          صوّت له: {voters.map((v) => v.name).join('، ')}
-                        </p>
+                        <div className="mt-1.5">
+                          <OptionVoterBadges
+                            voters={voters}
+                            bordered={false}
+                            compact
+                            prefixLabel="صوّت له:"
+                          />
+                        </div>
                       )}
                     </div>
                   </div>

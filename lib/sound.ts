@@ -96,6 +96,11 @@ class SoundManager {
     this.playTone(587.33, 0.12, 'triangle', 0.05, 0.07);
   }
 
+  myTurn() {
+    this.playTone(587.33, 0.08, 'triangle', 0.048, 0);
+    this.playTone(783.99, 0.14, 'triangle', 0.052, 0.07);
+  }
+
   startGame() {
     this.playTone(523.25, 0.12, 'triangle', 0.12, 0);
     this.playTone(659.25, 0.12, 'triangle', 0.13, 0.09);

@@ -14,6 +14,7 @@
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    touch-action: manipulation;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -26,6 +27,26 @@
     min-height: 100svh;
     position: relative;
     overflow-x: clip;
+    touch-action: manipulation;
+  }
+
+  button,
+  [role="button"],
+  [role="radio"],
+  [role="switch"],
+  a,
+  summary {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  select {
+    -webkit-user-select: text;
+    user-select: text;
   }
 
   body::before {

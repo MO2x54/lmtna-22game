@@ -1,3 +1,4 @@
+import { Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { GameGuideModal } from './components/GameGuideModal';
@@ -13,6 +14,8 @@ export default function App() {
   const {
     mode,
     connectionStatus,
+    isRestoringSession,
+    isReconnecting,
     profile,
     room,
     playersList,
@@ -197,22 +200,47 @@ export default function App() {
     }
   };
 
-  const activeScreen = !room ? 'home' : room.status === 'playing' ? 'game' : 'lobby';
+  const activeScreen =
+    isRestoringSession && !room
+      ? 'restoring'
+      : !room
+        ? 'home'
+        : room.status === 'playing'
+          ? 'game'
+          : 'lobby';
 
   return (
     <div className="min-h-svh flex flex-col">
       <Header
-        inRoom={Boolean(room)}
+        inRoom={Boolean(room) || isRestoringSession}
         activeGameId={room?.selectedGameId ?? null}
         isMuted={isMuted}
         connectionStatus={connectionStatus}
+        isReconnecting={isReconnecting}
         onOpenGameGuide={(id) => setGuideGameId(id)}
         onToggleMute={handleToggleMute}
         onLeaveRoom={leaveRoom}
       />
 
-      <main className="flex-1">
+      <main className="flex-1 pb-[calc(1rem+env(safe-area-inset-bottom))]">
         <AnimatePresence mode="wait">
+          {activeScreen === 'restoring' && (
+            <div
+              key="restoring-session"
+              className="max-w-md mx-auto px-4 py-20 flex flex-col items-center justify-center gap-3 text-center"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center">
+                <Loader2 className="w-6 h-6 animate-spin" />
+              </div>
+              <p className="font-display font-bold text-base text-white">
+                جاري استعادة جلستك في الغرفة...
+              </p>
+              <p className="text-xs text-slate-400">
+                يتم إرجاع مكانك وحالتك تلقائياً دون فقدان أي تقدم
+              </p>
+            </div>
+          )}
+
           {activeScreen === 'home' && (
             <HomeScreen
               key="home-screen"
@@ -415,8 +443,8 @@ export default function App() {
         </AnimatePresence>
       </main>
 
-      <footer className="border-t border-white/[0.06] mt-10">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex items-center justify-center text-xs text-slate-400">
+      <footer className="border-t border-white/[0.06] mt-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex items-center justify-center text-xs text-slate-400">
           <span>لمّتنا — ألعاب جماعية عربية أونلاين</span>
         </div>
       </footer>

@@ -45,6 +45,7 @@ export function BaraDiscussion({
     return Math.max(0, Math.ceil((game.discussionEndsAt - Date.now()) / 1000));
   });
   const [peekSecret, setPeekSecret] = useState(false);
+  const [confirmEndDiscussion, setConfirmEndDiscussion] = useState(false);
   const [isAdvancing, setIsAdvancing] = useState(false);
   const autoEndedRef = useRef(false);
 
@@ -57,8 +58,15 @@ export function BaraDiscussion({
   );
 
   useEffect(() => {
+    if (!confirmEndDiscussion) return;
+    const timer = window.setTimeout(() => setConfirmEndDiscussion(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmEndDiscussion]);
+
+  useEffect(() => {
     autoEndedRef.current = false;
     setIsAdvancing(false);
+    setConfirmEndDiscussion(false);
     if (game.phase !== 'discussion') return;
 
     const updateRemaining = () => {
@@ -189,18 +197,52 @@ export function BaraDiscussion({
         <div className="flex flex-col items-center gap-2">
           {isHost ? (
             <>
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.97 }}
-                disabled={isAdvancing}
-                onClick={() => void handleManualBeginVoting()}
-                className="w-full min-h-[52px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-[#0D1321] font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-wait shadow-lg shadow-amber-500/10"
-              >
-                <span>
-                  {isAdvancing ? 'جاري الانتقال للتصويت...' : 'إنهاء النقاش والانتقال للتصويت'}
-                </span>
-                <ArrowLeft className="w-4 h-4 shrink-0" />
-              </motion.button>
+              {confirmEndDiscussion ? (
+                <div className="w-full rounded-2xl bg-amber-400/12 border border-amber-400/45 p-2.5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-bold text-amber-200 text-center sm:text-right px-1">
+                    هل انتهيتم من النقاش وتريدون بدء التصويت؟
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.97 }}
+                      disabled={isAdvancing}
+                      onClick={() => {
+                        setConfirmEndDiscussion(false);
+                        void handleManualBeginVoting();
+                      }}
+                      className="flex-1 sm:flex-none min-h-[42px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-[#0D1321] font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <span>{isAdvancing ? 'جاري الانتقال...' : 'تأكيد بدء التصويت'}</span>
+                      <ArrowLeft className="w-4 h-4 shrink-0" />
+                    </motion.button>
+                    <button
+                      type="button"
+                      disabled={isAdvancing}
+                      onClick={() => setConfirmEndDiscussion(false)}
+                      className="min-h-[42px] px-3.5 rounded-xl bg-[#0E1525] border border-white/12 hover:border-white/25 text-slate-300 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      إلغاء
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  disabled={isAdvancing}
+                  onClick={() => {
+                    sound.click();
+                    setConfirmEndDiscussion(true);
+                  }}
+                  className="w-full min-h-[52px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-[#0D1321] font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-wait shadow-lg shadow-amber-500/10"
+                >
+                  <span>
+                    {isAdvancing ? 'جاري الانتقال للتصويت...' : 'إنهاء النقاش والانتقال للتصويت'}
+                  </span>
+                  <ArrowLeft className="w-4 h-4 shrink-0" />
+                </motion.button>
+              )}
               {hasTimer && (
                 <p className="text-[11px] text-slate-400 text-center">
                   يمكنك إنهاء النقاش فوراً عند انتهاء الأسئلة دون انتظار اكتمال العداد.

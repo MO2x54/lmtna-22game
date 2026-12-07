@@ -58,6 +58,8 @@ import type {
 const PROFILE_STORAGE_KEY = 'lametna_player_profile_v1';
 const TAB_PLAYER_ID_KEY = 'lametna_tab_player_id';
 const TAB_PLAYER_NAME_KEY = 'lametna_tab_player_name';
+const TAB_PLAYER_AVATAR_KEY = 'lametna_tab_player_avatar';
+const TAB_ACTIVE_ROOM_KEY = 'lametna_tab_active_room';
 
 function generatePlayerId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -80,6 +82,34 @@ function getInviteCodeFromUrl(): string {
   return normalizeRoomCode(params.get('room') || '');
 }
 
+function getTabActiveRoomCode(profileName: string): string | null {
+  if (typeof window === 'undefined' || profileName.trim().length < 2) return null;
+  try {
+    const savedRoom = normalizeRoomCode(sessionStorage.getItem(TAB_ACTIVE_ROOM_KEY) || '');
+    if (savedRoom.length !== 4) return null;
+    const urlCode = getInviteCodeFromUrl();
+    if (urlCode.length === 4 && urlCode !== savedRoom) {
+      return null;
+    }
+    return savedRoom;
+  } catch {
+    return null;
+  }
+}
+
+function persistTabActiveRoomCode(code: string | null) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (code && normalizeRoomCode(code).length === 4) {
+      sessionStorage.setItem(TAB_ACTIVE_ROOM_KEY, normalizeRoomCode(code));
+    } else {
+      sessionStorage.removeItem(TAB_ACTIVE_ROOM_KEY);
+    }
+  } catch {
+    // Ignore storage failures
+  }
+}
+
 function loadInitialProfile(): PlayerProfile {
   try {
     let tabPlayerId = sessionStorage.getItem(TAB_PLAYER_ID_KEY);
@@ -89,14 +119,27 @@ function loadInitialProfile(): PlayerProfile {
     }
 
     const tabPlayerName = sessionStorage.getItem(TAB_PLAYER_NAME_KEY);
-    const hasInviteLink = getInviteCodeFromUrl().length === 4;
+    const tabPlayerAvatar = sessionStorage.getItem(TAB_PLAYER_AVATAR_KEY);
+    const tabActiveRoom = normalizeRoomCode(
+      sessionStorage.getItem(TAB_ACTIVE_ROOM_KEY) || '',
+    );
+    const urlCode = getInviteCodeFromUrl();
+    const isSameRoomRefresh =
+      tabActiveRoom.length === 4 && (!urlCode || urlCode === tabActiveRoom);
+    const hasForeignInviteLink = urlCode.length === 4 && !isSameRoomRefresh;
 
-    // Never pre-fill another user's saved localStorage name when arriving via an invite link
-    if (hasInviteLink) {
+    const validTabAvatar =
+      typeof tabPlayerAvatar === 'string' &&
+      AVATARS.some((a) => a.id === tabPlayerAvatar)
+        ? tabPlayerAvatar
+        : null;
+
+    // Never pre-fill another user's saved localStorage name when arriving via a new invite link
+    if (hasForeignInviteLink) {
       return {
         id: tabPlayerId,
         name: typeof tabPlayerName === 'string' ? tabPlayerName : '',
-        avatarId: pickRandomAvatarId(),
+        avatarId: validTabAvatar ?? pickRandomAvatarId(),
       };
     }
 
@@ -112,16 +155,18 @@ function loadInitialProfile(): PlayerProfile {
               ? saved.name
               : '',
         avatarId:
-          typeof saved.avatarId === 'string' && AVATARS.some((a) => a.id === saved.avatarId)
+          validTabAvatar ??
+          (typeof saved.avatarId === 'string' &&
+          AVATARS.some((a) => a.id === saved.avatarId)
             ? saved.avatarId
-            : AVATARS[0].id,
+            : AVATARS[0].id),
       };
     }
 
     return {
       id: tabPlayerId,
       name: typeof tabPlayerName === 'string' ? tabPlayerName : '',
-      avatarId: pickRandomAvatarId(),
+      avatarId: validTabAvatar ?? pickRandomAvatarId(),
     };
   } catch {
     return {
@@ -147,8 +192,13 @@ function syncRoomParamInUrl(code: string | null) {
 export function useRoom() {
   const service = useMemo(() => getRoomService(), []);
   const [profile, setProfile] = useState<PlayerProfile>(() => loadInitialProfile());
-  const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
+  const [activeRoomCode, setActiveRoomCode] = useState<string | null>(() =>
+    getTabActiveRoomCode(profile.name),
+  );
   const [room, setRoom] = useState<RoomState | null>(null);
+  const [isRestoringSession, setIsRestoringSession] = useState<boolean>(() =>
+    Boolean(getTabActiveRoomCode(profile.name)),
+  );
   const [inviteCode, setInviteCode] = useState<string>(() => getInviteCodeFromUrl());
   const [isBusy, setIsBusy] = useState(false);
   const [isGeneratingQuestions, setIsGeneratingQuestions] = useState(false);
@@ -207,6 +257,7 @@ export function useRoom() {
   useEffect(() => {
     try {
       sessionStorage.setItem(TAB_PLAYER_NAME_KEY, profile.name);
+      sessionStorage.setItem(TAB_PLAYER_AVATAR_KEY, profile.avatarId);
       // Do not overwrite host's saved localStorage profile from an invite-link screen until joining
       if (!inviteCode || activeRoomCode) {
         localStorage.setItem(
@@ -222,6 +273,7 @@ export function useRoom() {
   useEffect(() => {
     if (!activeRoomCode) {
       setRoom(null);
+      setIsRestoringSession(false);
       prevPlayerCountRef.current = 0;
       reclaimInFlightRef.current = false;
       reclaimAttemptsRef.current = 0;
@@ -231,9 +283,11 @@ export function useRoom() {
     const unsubscribe = service.subscribeToRoom(
       activeRoomCode,
       (updatedRoom) => {
+        setIsRestoringSession(false);
         if (!updatedRoom) {
           setRoom(null);
           setActiveRoomCode(null);
+          persistTabActiveRoomCode(null);
           syncRoomParamInUrl(null);
           if (!intentionallyLeavingRef.current) {
             setError('تم إغلاق الغرفة أو انتهت الجلسة.');
@@ -246,6 +300,7 @@ export function useRoom() {
           if (intentionallyLeavingRef.current) {
             setRoom(null);
             setActiveRoomCode(null);
+            persistTabActiveRoomCode(null);
             syncRoomParamInUrl(null);
             return;
           }
@@ -256,6 +311,7 @@ export function useRoom() {
           if (wasExplicitlyKicked) {
             setRoom(null);
             setActiveRoomCode(null);
+            persistTabActiveRoomCode(null);
             syncRoomParamInUrl(null);
             setError('تم إخراجك من الغرفة بواسطة صاحب الغرفة.');
             return;
@@ -281,6 +337,7 @@ export function useRoom() {
 
           setRoom(null);
           setActiveRoomCode(null);
+          persistTabActiveRoomCode(null);
           syncRoomParamInUrl(null);
           setError('انقطع اتصالك بالغرفة مؤقتاً، أعد الانضمام.');
           return;
@@ -320,6 +377,7 @@ export function useRoom() {
         setRoom(updatedRoom);
       },
       (err) => {
+        setIsRestoringSession(false);
         setError(err.message || 'حدث خطأ في الاتصال بالغرفة.');
       },
     );
@@ -329,23 +387,38 @@ export function useRoom() {
     };
   }, [activeRoomCode, profile.id, service]);
 
-  // In local multi-tab mode, trigger graceful host failover / temporary bot on tab close
+  // Re-reclaim seat cleanly whenever network connection recovers while still in a room
   useEffect(() => {
     if (
-      typeof window === 'undefined' ||
-      service.mode !== 'local' ||
       !activeRoomCode ||
-      !room
+      !room ||
+      connectionStatus !== 'connected' ||
+      intentionallyLeavingRef.current ||
+      !service.reclaimDisconnectedPlayer
     ) {
       return;
     }
-    const handleTabClose = () => {
-      intentionallyLeavingRef.current = true;
-      void service.leaveRoom(activeRoomCode, profile.id);
-    };
-    window.addEventListener('beforeunload', handleTabClose);
-    return () => window.removeEventListener('beforeunload', handleTabClose);
-  }, [service, activeRoomCode, room, profile.id]);
+    const mySeat = room.players?.[profile.id];
+    if (
+      !mySeat ||
+      mySeat.isTemporaryBot ||
+      typeof mySeat.disconnectedAt === 'number'
+    ) {
+      if (!reclaimInFlightRef.current) {
+        reclaimInFlightRef.current = true;
+        void service
+          .reclaimDisconnectedPlayer(activeRoomCode, {
+            id: profile.id,
+            name: mySeat?.originalName || profileRef.current.name,
+            avatarId: mySeat?.avatarId || profileRef.current.avatarId,
+            joinedAt: mySeat?.joinedAt || Date.now(),
+          })
+          .finally(() => {
+            reclaimInFlightRef.current = false;
+          });
+      }
+    }
+  }, [activeRoomCode, room, connectionStatus, profile.id, service]);
 
   const setPlayerName = useCallback((name: string) => {
     setError(null);
@@ -381,6 +454,7 @@ export function useRoom() {
       sound.join();
       setRoom(created);
       setActiveRoomCode(created.code);
+      persistTabActiveRoomCode(created.code);
       setInviteCode('');
       syncRoomParamInUrl(created.code);
     } catch (err) {
@@ -424,6 +498,7 @@ export function useRoom() {
         sound.join();
         setRoom(joined);
         setActiveRoomCode(joined.code);
+        persistTabActiveRoomCode(joined.code);
         setInviteCode('');
         syncRoomParamInUrl(joined.code);
       } catch (err) {
@@ -444,6 +519,7 @@ export function useRoom() {
     setRoom(null);
     setError(null);
     setInviteCode('');
+    persistTabActiveRoomCode(null);
     syncRoomParamInUrl(null);
     try {
       await service.leaveRoom(codeToLeave, profile.id);
@@ -592,7 +668,8 @@ export function useRoom() {
           excludePrompts,
         });
         return generated ?? undefined;
-      } catch {
+      } catch (err) {
+        console.warn('[useRoom] AI deck generation failed, falling back to local bank:', err);
         return undefined;
       } finally {
         generatingQuestionsRef.current = false;
@@ -2180,9 +2257,20 @@ export function useRoom() {
     };
   }, [isHost, profile.id, room, service, botRetryNonce]);
 
+  const mySeat = room?.players?.[profile.id];
+  const isReconnecting =
+    Boolean(activeRoomCode) &&
+    (isRestoringSession ||
+      connectionStatus === 'disconnected' ||
+      (connectionStatus === 'connecting' && Boolean(room)) ||
+      Boolean(mySeat?.disconnectedAt) ||
+      Boolean(mySeat?.isTemporaryBot));
+
   return {
     mode: service.mode,
     connectionStatus,
+    isRestoringSession,
+    isReconnecting,
     profile,
     room,
     playersList,
