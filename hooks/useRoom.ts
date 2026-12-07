@@ -337,6 +337,9 @@ export function useRoom() {
     const onHashChange = () => {
       const code = getInviteCodeFromUrl();
       if (code.length === 4 && !activeRoomCode) {
+        if (getSavedRoomSession(code)) {
+          setIsRestoringSession(true);
+        }
         setInviteCode(code);
         try {
           if (!sessionStorage.getItem(TAB_PLAYER_NAME_KEY)) {
@@ -410,10 +413,7 @@ export function useRoom() {
         const resolvedAvatarId =
           seat.avatarId || saved.avatarId || profileRef.current.avatarId;
 
-        if (
-          (seat.isTemporaryBot || typeof seat.disconnectedAt === 'number') &&
-          service.reclaimDisconnectedPlayer
-        ) {
+        if (service.reclaimDisconnectedPlayer) {
           await service.reclaimDisconnectedPlayer(code, {
             id: saved.playerId,
             name: cleanSeatName,
@@ -431,6 +431,7 @@ export function useRoom() {
           // Ignore storage failures
         }
         persistTabActiveRoomCode(code);
+        syncRoomParamInUrl(code);
         saveRoomSession(code, {
           playerId: saved.playerId,
           playerName: cleanSeatName,

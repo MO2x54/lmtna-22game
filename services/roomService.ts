@@ -366,10 +366,16 @@ export function normalizeRoomCode(raw: string): string {
 }
 
 function getNextHostId(players: Record<string, Player>, excludeId: string): string | null {
-  const remainingHumans = Object.values(players)
+  const connectedHumans = Object.values(players)
     .filter((p) => p.id !== excludeId && !isAutomatedPlayer(p))
     .sort((a, b) => a.joinedAt - b.joinedAt);
-  return remainingHumans[0]?.id ?? null;
+  if (connectedHumans[0]?.id) {
+    return connectedHumans[0].id;
+  }
+  const temporaryDisconnectedHumans = Object.values(players)
+    .filter((p) => p.id !== excludeId && Boolean(p.isTemporaryBot))
+    .sort((a, b) => a.joinedAt - b.joinedAt);
+  return temporaryDisconnectedHumans[0]?.id ?? null;
 }
 
 function buildTemporaryBotRecord(player: Player, now = Date.now()): Player {
@@ -3049,20 +3055,22 @@ class FirebaseRoomService implements RoomService {
     this.lastSyncedStrokes.delete(code);
 
     const pRef = this.playerRef(code, playerId);
-    try {
-      await onDisconnect(pRef).cancel();
-    } catch {
-      // Ignore cancel errors if offline
-    }
+    const cancelDisconnectPromise = onDisconnect(pRef)
+      .cancel()
+      .catch(() => {});
 
     const snap = await get(this.roomRef(code));
-    if (!snap.exists()) return;
+    if (!snap.exists()) {
+      await cancelDisconnectPromise;
+      return;
+    }
 
     const room = normalizeRoom(snap.val() as RoomState);
     const players = room.players;
 
     const nextHost = getNextHostId(players, playerId);
     if (!nextHost) {
+      await cancelDisconnectPromise;
       await remove(this.roomRef(code));
       return;
     }
@@ -3081,6 +3089,7 @@ class FirebaseRoomService implements RoomService {
       delete cleanedRecoveryScores[playerId];
     }
 
+    await cancelDisconnectPromise;
     await this.safeUpdate(code, {
       [`players/${playerId}`]: null,
       ...(room.hostId === playerId ? { hostId: nextHost } : {}),
@@ -3090,6 +3099,21 @@ class FirebaseRoomService implements RoomService {
         : { [`scores/${playerId}`]: null }),
       updatedAt: Date.now(),
     });
+
+    // Guard against concurrent departures leaving an empty/bot-only room
+    try {
+      const remainingSnap = await get(ref(this.db, `rooms/${code}/players`));
+      if (!remainingSnap.exists()) {
+        await remove(this.roomRef(code));
+      } else {
+        const remPlayers = remainingSnap.val() as Record<string, Player>;
+        if (!getNextHostId(remPlayers, '')) {
+          await remove(this.roomRef(code));
+        }
+      }
+    } catch {
+      // Best-effort orphan room cleanup
+    }
   }
 
   async selectGame(code: string, hostId: string, gameId: GameId): Promise<void> {
