@@ -5,13 +5,78 @@ import type {
   CodenamesCardColor,
   CodenamesClue,
   CodenamesGameState,
+  CodenamesLogEntry,
   CodenamesRole,
+  CodenamesSettings,
   CodenamesTeam,
   Player,
   RoomState,
 } from '../types/game';
 
 export const CODENAMES_MIN_PLAYERS = 2;
+
+export const CODENAMES_UNLIMITED_CLUE_COUNT = 99;
+
+export const CODENAMES_TIMER_DURATION_OPTIONS = [60, 90, 120, 180] as const;
+
+export const DEFAULT_CODENAMES_SETTINGS: CodenamesSettings = {
+  mode: 'classic',
+  wordPack: 'all',
+  timerEnabled: false,
+  turnDurationSec: 90,
+  teamsLocked: false,
+  allowBonusGuess: true,
+};
+
+export function normalizeCodenamesSettings(
+  raw?: Partial<CodenamesSettings> | null,
+): CodenamesSettings {
+  const mode = raw?.mode === 'blitz' ? 'blitz' : 'classic';
+  const wordPack =
+    raw?.wordPack === 'classic' ||
+    raw?.wordPack === 'culture' ||
+    raw?.wordPack === 'daily' ||
+    raw?.wordPack === 'all'
+      ? raw.wordPack
+      : 'all';
+  const rawDuration = Number(raw?.turnDurationSec);
+  const turnDurationSec =
+    Number.isFinite(rawDuration) && rawDuration >= 30 && rawDuration <= 300
+      ? Math.round(rawDuration)
+      : mode === 'blitz'
+        ? 60
+        : 90;
+
+  return {
+    mode,
+    wordPack,
+    timerEnabled: Boolean(raw?.timerEnabled),
+    turnDurationSec,
+    teamsLocked: Boolean(raw?.teamsLocked),
+    allowBonusGuess: raw?.allowBonusGuess !== false,
+  };
+}
+
+export function formatClueCount(count: number): string {
+  if (count === CODENAMES_UNLIMITED_CLUE_COUNT) return '∞';
+  return String(count);
+}
+
+function makeLogId(): string {
+  return `cn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function appendLog(
+  existing: CodenamesLogEntry[] | undefined,
+  entry: Omit<CodenamesLogEntry, 'id' | 'createdAt'>,
+): CodenamesLogEntry[] {
+  const next: CodenamesLogEntry = {
+    ...entry,
+    id: makeLogId(),
+    createdAt: Date.now(),
+  };
+  return [next, ...(existing ?? [])].slice(0, 60);
+}
 
 function shuffleArray<T>(items: T[]): T[] {
   const arr = [...items];
@@ -44,6 +109,7 @@ export function buildBalancedAssignments(
 
   // Pick first real player if possible as Spymaster, else first player
   const assignTeam = (teamList: Player[], team: CodenamesTeam) => {
+    if (teamList.length === 0) return;
     const spymasterIndex = Math.max(
       0,
       teamList.findIndex((p) => !p.isDemo && !p.isBot),
@@ -62,6 +128,11 @@ export function buildBalancedAssignments(
   return assignments;
 }
 
+/**
+ * Keeps only assignments for players currently in the room.
+ * Unassigned players intentionally remain Spectators so players can
+ * choose Operatives, Spymasters, or Spectators freely (or after Reset Teams).
+ */
 export function sanitizeAssignments(
   players: Record<string, Player>,
   existing: Record<string, CodenamesAssignment> | undefined,
@@ -70,37 +141,13 @@ export function sanitizeAssignments(
   const playerList = Object.values(players);
 
   for (const player of playerList) {
-    if (existing?.[player.id]) {
-      valid[player.id] = { ...existing[player.id] };
-    }
-  }
-
-  // Assign any newly joined player to the smaller team
-  for (const player of playerList) {
-    if (valid[player.id]) continue;
-    const redCount = Object.values(valid).filter((a) => a.team === 'red').length;
-    const blueCount = Object.values(valid).filter((a) => a.team === 'blue').length;
-    const team: CodenamesTeam = redCount <= blueCount ? 'red' : 'blue';
-    const hasSpymaster = Object.values(valid).some(
-      (a) => a.team === team && a.role === 'spymaster',
-    );
-    valid[player.id] = {
-      team,
-      role: hasSpymaster ? 'operative' : 'spymaster',
-    };
-  }
-
-  // Ensure at most one Spymaster per team and at least one if team is non-empty
-  for (const team of ['red', 'blue'] as CodenamesTeam[]) {
-    const members = Object.entries(valid).filter(([, a]) => a.team === team);
-    const spymasters = members.filter(([, a]) => a.role === 'spymaster');
-
-    if (spymasters.length === 0 && members.length > 0) {
-      valid[members[0][0]] = { team, role: 'spymaster' };
-    } else if (spymasters.length > 1) {
-      spymasters.slice(1).forEach(([id]) => {
-        valid[id] = { team, role: 'operative' };
-      });
+    const current = existing?.[player.id];
+    if (
+      current &&
+      (current.team === 'red' || current.team === 'blue') &&
+      (current.role === 'spymaster' || current.role === 'operative')
+    ) {
+      valid[player.id] = { team: current.team, role: current.role };
     }
   }
 
@@ -111,52 +158,66 @@ export function updatePlayerAssignment(
   players: Record<string, Player>,
   currentAssignments: Record<string, CodenamesAssignment>,
   targetPlayerId: string,
-  team: CodenamesTeam,
-  role: CodenamesRole,
+  team: CodenamesTeam | null,
+  role: CodenamesRole | 'spectator',
 ): Record<string, CodenamesAssignment> {
   if (!players[targetPlayerId]) return currentAssignments;
   const next: Record<string, CodenamesAssignment> = {};
   for (const [id, assignment] of Object.entries(currentAssignments)) {
-    next[id] = { ...assignment };
+    if (players[id]) {
+      next[id] = { ...assignment };
+    }
   }
 
-  // If setting targetPlayer as Spymaster, demote previous Spymaster on that team
-  if (role === 'spymaster') {
-    for (const [id, assignment] of Object.entries(next)) {
-      if (assignment.team === team && assignment.role === 'spymaster' && id !== targetPlayerId) {
-        next[id] = { team, role: 'operative' };
-      }
-    }
+  if (!team || role === 'spectator') {
+    delete next[targetPlayerId];
+    return sanitizeAssignments(players, next);
   }
 
   next[targetPlayerId] = { team, role };
   return sanitizeAssignments(players, next);
 }
 
-export function createCodenamesTeamSetupState(room: RoomState): CodenamesGameState {
+export function createCodenamesTeamSetupState(
+  room: RoomState,
+  options?: { preserveAssignments?: boolean; resetToSpectators?: boolean },
+): CodenamesGameState {
   const players = room.players || {};
   if (Object.keys(players).length < CODENAMES_MIN_PLAYERS) {
     throw new Error('تحتاج لعبة كود نيمز إلى لاعبين اثنين على الأقل للبدء.');
   }
 
-  const assignments =
+  const preserve = options?.preserveAssignments !== false;
+  let assignments: Record<string, CodenamesAssignment>;
+  if (options?.resetToSpectators) {
+    assignments = {};
+  } else if (
+    preserve &&
     room.codenamesGame?.assignments &&
     Object.keys(room.codenamesGame.assignments).length > 0
-      ? sanitizeAssignments(players, room.codenamesGame.assignments)
-      : buildBalancedAssignments(players, false);
+  ) {
+    assignments = sanitizeAssignments(players, room.codenamesGame.assignments);
+  } else {
+    assignments = buildBalancedAssignments(players, false);
+  }
+
+  const settings = normalizeCodenamesSettings(room.codenamesGame?.settings);
 
   return {
     roundNumber: room.codenamesGame?.roundNumber ?? 0,
     phase: 'team-setup',
     assignments,
+    settings,
     startingTeam: 'red',
     currentTeam: 'red',
     turnStage: 'giving-clue',
     turnNumber: 1,
+    turnStartedAt: null,
     board: [],
     currentClue: null,
     guessesRemaining: 0,
     clueHistory: [],
+    gameLog: [],
     redTotal: 9,
     blueTotal: 8,
     redRemaining: 9,
@@ -173,12 +234,26 @@ export function createCodenamesPlayingPatch(room: RoomState): {
   usedCodenamesWords: string[];
 } {
   const players = room.players || {};
-  const assignments = sanitizeAssignments(players, room.codenamesGame?.assignments);
+  const settings = normalizeCodenamesSettings(room.codenamesGame?.settings);
+  let assignments = sanitizeAssignments(players, room.codenamesGame?.assignments);
 
-  const redMembers = Object.values(assignments).filter((a) => a.team === 'red');
-  const blueMembers = Object.values(assignments).filter((a) => a.team === 'blue');
+  // If no players joined teams yet, auto-balance them smoothly on launch
+  if (Object.keys(assignments).length === 0) {
+    assignments = buildBalancedAssignments(players, false);
+  }
+
+  const redMembers = Object.entries(assignments).filter(([, a]) => a.team === 'red');
+  const blueMembers = Object.entries(assignments).filter(([, a]) => a.team === 'blue');
   if (redMembers.length === 0 || blueMembers.length === 0) {
     throw new Error('يجب أن يحتوي كل من الفريق الأحمر والفريق الأزرق على لاعب واحد على الأقل.');
+  }
+
+  // Ensure each team has at least one spymaster when launching
+  if (!redMembers.some(([, a]) => a.role === 'spymaster')) {
+    assignments[redMembers[0][0]] = { team: 'red', role: 'spymaster' };
+  }
+  if (!blueMembers.some(([, a]) => a.role === 'spymaster')) {
+    assignments[blueMembers[0][0]] = { team: 'blue', role: 'spymaster' };
   }
 
   const startingTeam: CodenamesTeam = Math.random() < 0.5 ? 'red' : 'blue';
@@ -194,7 +269,7 @@ export function createCodenamesPlayingPatch(room: RoomState): {
   const shuffledColors = shuffleArray(colors);
 
   const usedWords = room.usedCodenamesWords ?? [];
-  const boardWords = pickCodenamesBoardWords(usedWords);
+  const boardWords = pickCodenamesBoardWords(usedWords, settings.wordPack);
 
   const board: CodenamesCard[] = boardWords.map((word, index) => ({
     index,
@@ -208,20 +283,28 @@ export function createCodenamesPlayingPatch(room: RoomState): {
   const nextRound = (room.codenamesGame?.roundNumber ?? 0) + 1;
 
   const startingTeamName = startingTeam === 'red' ? 'الفريق الأحمر' : 'الفريق الأزرق';
+  const startMessage = `يبدأ ${startingTeamName} أولاً (٩ كلمات). بانتظار تلميح قائد التجسس.`;
 
   return {
     codenamesGame: {
       roundNumber: nextRound,
       phase: 'playing',
       assignments,
+      settings,
       startingTeam,
       currentTeam: startingTeam,
       turnStage: 'giving-clue',
       turnNumber: 1,
+      turnStartedAt: settings.timerEnabled ? Date.now() : null,
       board,
       currentClue: null,
       guessesRemaining: 0,
       clueHistory: [],
+      gameLog: appendLog([], {
+        type: 'start',
+        team: startingTeam,
+        message: startMessage,
+      }),
       redTotal,
       blueTotal,
       redRemaining: redTotal,
@@ -229,7 +312,7 @@ export function createCodenamesPlayingPatch(room: RoomState): {
       winnerTeam: null,
       winReason: null,
       assassinWord: null,
-      lastEventMessage: `يبدأ ${startingTeamName} أولاً (لديه ٩ كلمات). بانتظار تلميح القائد.`,
+      lastEventMessage: startMessage,
     },
     usedCodenamesWords: nextUsedWords,
   };
@@ -251,6 +334,15 @@ export function getTeamSpymasterId(
     ([, a]) => a.team === team && a.role === 'spymaster',
   );
   return entry?.[0] ?? null;
+}
+
+export function isTeamSpymaster(
+  assignments: Record<string, CodenamesAssignment>,
+  team: CodenamesTeam,
+  playerId: string,
+): boolean {
+  const assignment = assignments[playerId];
+  return assignment?.team === team && assignment.role === 'spymaster';
 }
 
 export function teamHasRealOperative(
@@ -295,24 +387,49 @@ export function applyCodenamesClue(
     throw new Error('لا يمكن استخدام كلمة موجودة بالفعل على اللوحة كتلميح!');
   }
 
-  const safeCount = Math.max(1, Math.min(9, Math.floor(count)));
+  const settings = normalizeCodenamesSettings(game.settings);
+  const safeCount =
+    count === CODENAMES_UNLIMITED_CLUE_COUNT
+      ? CODENAMES_UNLIMITED_CLUE_COUNT
+      : Math.max(0, Math.min(9, Math.floor(count)));
+
+  const guessesRemaining =
+    safeCount === 0 || safeCount === CODENAMES_UNLIMITED_CLUE_COUNT
+      ? 25
+      : settings.allowBonusGuess
+        ? safeCount + 1
+        : safeCount;
+
   const actor = players[actorId];
+  const actorName = actor?.name ?? 'القائد';
   const clue: CodenamesClue = {
     word: trimmed,
     count: safeCount,
     team: game.currentTeam,
     givenById: actorId,
-    givenByName: actor?.name ?? 'القائد',
+    givenByName: actorName,
     turnNumber: game.turnNumber,
   };
+
+  const countDisplay = formatClueCount(safeCount);
+  const msg = `أعطى ${actorName} التلميح «${clue.word}» (${countDisplay})`;
 
   return {
     ...game,
     turnStage: 'guessing',
+    turnStartedAt: settings.timerEnabled ? Date.now() : null,
     currentClue: clue,
-    guessesRemaining: safeCount + 1,
+    guessesRemaining,
     clueHistory: [clue, ...(game.clueHistory ?? [])],
-    lastEventMessage: `أعطى قائد ${getTeamLabel(game.currentTeam)} التلميح «${clue.word}» (${clue.count})`,
+    gameLog: appendLog(game.gameLog, {
+      type: 'clue',
+      team: game.currentTeam,
+      actorName,
+      word: clue.word,
+      count: safeCount,
+      message: msg,
+    }),
+    lastEventMessage: msg,
   };
 }
 
@@ -326,6 +443,7 @@ export function applyCodenamesGuess(
   const card = game.board[cardIndex];
   if (!card || card.revealed) return game;
 
+  const settings = normalizeCodenamesSettings(game.settings);
   const nextBoard = game.board.map((c, idx) =>
     idx === cardIndex ? { ...c, revealed: true, revealedBy: actorId } : c,
   );
@@ -338,33 +456,53 @@ export function applyCodenamesGuess(
 
   // 1. Assassin Card -> Immediate loss for active team
   if (card.color === 'assassin') {
+    const msg = `كشف ${actorName} الكلمة القاتلة «${card.word}»! فاز ${getTeamLabel(otherTeam)} فوراً.`;
     return {
       ...game,
       board: nextBoard,
       redRemaining,
       blueRemaining,
       phase: 'finished',
+      turnStartedAt: null,
       winnerTeam: otherTeam,
       winReason: 'assassin',
       assassinWord: card.word,
       guessesRemaining: 0,
-      lastEventMessage: `كشف ${actorName} الكلمة القاتلة «${card.word}»! فاز ${getTeamLabel(otherTeam)} فوراً.`,
+      gameLog: appendLog(game.gameLog, {
+        type: 'win',
+        team: otherTeam,
+        actorName,
+        word: card.word,
+        cardColor: 'assassin',
+        message: msg,
+      }),
+      lastEventMessage: msg,
     };
   }
 
   // 2. Check if either team found all their cards
   if (redRemaining === 0 || blueRemaining === 0) {
     const winnerTeam: CodenamesTeam = redRemaining === 0 ? 'red' : 'blue';
+    const msg = `كشف ${actorName} «${card.word}» — فاز ${getTeamLabel(winnerTeam)}!`;
     return {
       ...game,
       board: nextBoard,
       redRemaining,
       blueRemaining,
       phase: 'finished',
+      turnStartedAt: null,
       winnerTeam,
       winReason: 'all-found',
       guessesRemaining: 0,
-      lastEventMessage: `تم كشف جميع كلمات ${getTeamLabel(winnerTeam)}!`,
+      gameLog: appendLog(game.gameLog, {
+        type: 'win',
+        team: winnerTeam,
+        actorName,
+        word: card.word,
+        cardColor: card.color,
+        message: msg,
+      }),
+      lastEventMessage: msg,
     };
   }
 
@@ -372,6 +510,7 @@ export function applyCodenamesGuess(
   if (card.color === activeTeam) {
     const nextRemainingGuesses = game.guessesRemaining - 1;
     if (nextRemainingGuesses <= 0) {
+      const msg = `كشف ${actorName} «${card.word}» (صحيح) — انتهت تخمينات الدور وينتقل الدور إلى ${getTeamLabel(otherTeam)}.`;
       return {
         ...game,
         board: nextBoard,
@@ -380,19 +519,37 @@ export function applyCodenamesGuess(
         currentTeam: otherTeam,
         turnStage: 'giving-clue',
         turnNumber: game.turnNumber + 1,
+        turnStartedAt: settings.timerEnabled ? Date.now() : null,
         currentClue: null,
         guessesRemaining: 0,
-        lastEventMessage: `تخمين صحيح «${card.word}»! انتهت تخمينات الدور وينتقل الدور إلى ${getTeamLabel(otherTeam)}.`,
+        gameLog: appendLog(game.gameLog, {
+          type: 'guess',
+          team: activeTeam,
+          actorName,
+          word: card.word,
+          cardColor: card.color,
+          message: msg,
+        }),
+        lastEventMessage: msg,
       };
     }
 
+    const msg = `كشف ${actorName} «${card.word}» — تابعة لـ ${getTeamLabel(activeTeam)}!`;
     return {
       ...game,
       board: nextBoard,
       redRemaining,
       blueRemaining,
       guessesRemaining: nextRemainingGuesses,
-      lastEventMessage: `إجابة صحيحة من ${actorName}: «${card.word}» تابعة لـ ${getTeamLabel(activeTeam)}!`,
+      gameLog: appendLog(game.gameLog, {
+        type: 'guess',
+        team: activeTeam,
+        actorName,
+        word: card.word,
+        cardColor: card.color,
+        message: msg,
+      }),
+      lastEventMessage: msg,
     };
   }
 
@@ -401,6 +558,7 @@ export function applyCodenamesGuess(
     card.color === 'neutral'
       ? 'كلمة محايدة'
       : `تابعة لـ ${getTeamLabel(otherTeam)}`;
+  const msg = `كشف ${actorName} «${card.word}» (${cardDesc}) — انتقل الدور إلى ${getTeamLabel(otherTeam)}.`;
 
   return {
     ...game,
@@ -410,23 +568,47 @@ export function applyCodenamesGuess(
     currentTeam: otherTeam,
     turnStage: 'giving-clue',
     turnNumber: game.turnNumber + 1,
+    turnStartedAt: settings.timerEnabled ? Date.now() : null,
     currentClue: null,
     guessesRemaining: 0,
-    lastEventMessage: `كشف ${actorName} «${card.word}» (${cardDesc}) — انتهى الدور وانتقل إلى ${getTeamLabel(otherTeam)}.`,
+    gameLog: appendLog(game.gameLog, {
+      type: 'guess',
+      team: activeTeam,
+      actorName,
+      word: card.word,
+      cardColor: card.color,
+      message: msg,
+    }),
+    lastEventMessage: msg,
   };
 }
 
-export function applyCodenamesEndTurn(game: CodenamesGameState): CodenamesGameState {
-  if (game.phase !== 'playing' || game.turnStage !== 'guessing') return game;
+export function applyCodenamesEndTurn(
+  game: CodenamesGameState,
+  timedOut = false,
+): CodenamesGameState {
+  if (game.phase !== 'playing') return game;
+  if (!timedOut && game.turnStage !== 'guessing') return game;
+  const settings = normalizeCodenamesSettings(game.settings);
   const otherTeam = getOtherTeam(game.currentTeam);
+  const msg = timedOut
+    ? `انتهى وقت ${getTeamLabel(game.currentTeam)} — انتقل الدور إلى ${getTeamLabel(otherTeam)}.`
+    : `أنهى ${getTeamLabel(game.currentTeam)} دوره — الدور الآن لـ ${getTeamLabel(otherTeam)}.`;
+
   return {
     ...game,
     currentTeam: otherTeam,
     turnStage: 'giving-clue',
     turnNumber: game.turnNumber + 1,
+    turnStartedAt: settings.timerEnabled ? Date.now() : null,
     currentClue: null,
     guessesRemaining: 0,
-    lastEventMessage: `أنهى ${getTeamLabel(game.currentTeam)} دوره — الدور الآن لـ ${getTeamLabel(otherTeam)}.`,
+    gameLog: appendLog(game.gameLog, {
+      type: timedOut ? 'timeout' : 'end-turn',
+      team: game.currentTeam,
+      message: msg,
+    }),
+    lastEventMessage: msg,
   };
 }
 
@@ -457,23 +639,4 @@ export function pickDemoClueForTeam(game: CodenamesGameState): {
   ).length;
   const count = Math.min(remainingForTeam, Math.random() < 0.5 ? 2 : 3);
   return { word: candidate, count: Math.max(1, count) };
-}
-
-export function pickDemoGuessCardIndex(game: CodenamesGameState): number | null {
-  const unrevealed = game.board.filter((c) => !c.revealed);
-  if (unrevealed.length === 0) return null;
-
-  const teamCards = unrevealed.filter((c) => c.color === game.currentTeam);
-  const safeOthers = unrevealed.filter(
-    (c) => c.color !== game.currentTeam && c.color !== 'assassin',
-  );
-
-  // Demo operatives guess a team card ~72% of the time for realistic matches
-  if (teamCards.length > 0 && Math.random() < 0.72) {
-    return teamCards[Math.floor(Math.random() * teamCards.length)].index;
-  }
-  if (safeOthers.length > 0 && Math.random() < 0.88) {
-    return safeOthers[Math.floor(Math.random() * safeOthers.length)].index;
-  }
-  return unrevealed[Math.floor(Math.random() * unrevealed.length)].index;
 }

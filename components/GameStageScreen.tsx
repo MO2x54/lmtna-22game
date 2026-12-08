@@ -6,12 +6,15 @@ import { getGameById } from '../data/games';
 import { sound } from '../lib/sound';
 import type {
   CodenamesRole,
+  CodenamesSettings,
   CodenamesTeam,
   ConnectionMode,
   DominoSide,
   DrawStroke,
+  GameId,
   Player,
   RoomState,
+  RoyalRumbleJudgeAction,
   WyrChoice,
 } from '../types/game';
 import { BankAlHazGame } from './bank/BankAlHazGame';
@@ -30,12 +33,14 @@ import { MazadGame } from './mazad/MazadGame';
 import { MeenElaqrabGame } from './meenaqrab/MeenElaqrabGame';
 import { MeenFeenaGame } from './meen/MeenFeenaGame';
 import { ProverbsGame } from './proverbs/ProverbsGame';
+import { RoyalRumbleGame } from './royalrumble/RoyalRumbleGame';
 import { ShayebGame } from './shayeb/ShayebGame';
 import { SnakesLaddersGame } from './snakes/SnakesLaddersGame';
 import { SpadesGame } from './spades/SpadesGame';
 import { TelephoneGame } from './telephone/TelephoneGame';
 import { TriviaGame } from './trivia/TriviaGame';
 import { WhoAmIGame } from './whoami/WhoAmIGame';
+import { WordRushGame } from './wordrush/WordRushGame';
 import { WouldYouRatherGame } from './wyr/WouldYouRatherGame';
 
 interface GameStageScreenProps {
@@ -62,16 +67,18 @@ interface GameStageScreenProps {
   onSimulateDemoMeenVotes?: () => void;
   onAssignCodenamesPlayer: (
     targetPlayerId: string,
-    team: CodenamesTeam,
-    role: CodenamesRole,
+    team: CodenamesTeam | null,
+    role: CodenamesRole | 'spectator',
   ) => void;
+  onUpdateCodenamesSettings: (patch: Partial<CodenamesSettings>) => void;
   onShuffleCodenamesTeams: () => void;
+  onResetCodenamesTeams: () => void;
+  onResetCodenamesTable: () => void;
   onLaunchCodenamesBoard: () => void;
   onSubmitCodenamesClue: (word: string, count: number) => void;
   onGuessCodenamesCard: (cardIndex: number) => void;
-  onEndCodenamesTurn: () => void;
+  onEndCodenamesTurn: (timedOut?: boolean) => void;
   onOpenCodenamesTeamSetup: () => void;
-  onSimulateDemoCodenamesStep?: () => void;
   onChooseDrawWord: (word: string) => void;
   onSyncDrawStrokes: (strokes: DrawStroke[]) => void;
   onSubmitDrawGuess: (
@@ -213,8 +220,39 @@ interface GameStageScreenProps {
   ) => Promise<void> | void;
   onNextProverbsRound: () => Promise<void> | void;
   onRestartProverbsGame: () => Promise<void> | void;
+  onSubmitRoyalRumbleAnswer: (text: string) => Promise<void> | void;
+  onRevealRoyalRumbleRound: () => Promise<void> | void;
+  onJudgeRoyalRumbleRound: (action: RoyalRumbleJudgeAction) => Promise<void> | void;
+  onNextRoyalRumbleRound: () => Promise<void> | void;
+  onRestartRoyalRumbleGame: () => Promise<void> | void;
+  onStartWordRushLetterRound: (
+    letter: string,
+    durationSec?: number,
+  ) => Promise<void> | void;
+  onAddWordRushWord: (text: string) => Promise<void> | void;
+  onRemoveWordRushWord: (wordId: string) => Promise<void> | void;
+  onEndWordRushWriting: () => Promise<void> | void;
+  onToggleWordRushWordApproval: (
+    targetPlayerId: string,
+    wordId: string,
+    approved?: boolean,
+  ) => Promise<void> | void;
+  onBulkSetWordRushPlayerWords: (
+    targetPlayerId: string,
+    mode: 'approve-all' | 'reject-flagged',
+  ) => Promise<void> | void;
+  onFinalizeWordRushRound: () => Promise<void> | void;
+  onNextWordRushRound: (options?: {
+    nextDurationSec?: number;
+    nextLetter?: string;
+  }) => Promise<void> | void;
+  onRestartWordRushGame: () => Promise<void> | void;
   onReturnToLobby: () => Promise<void> | void;
+  onLeaveRoom?: () => void;
   onKickPlayer: (targetPlayerId: string) => Promise<void> | void;
+  onUpdatePlayerAvatar?: (avatarId: string) => void;
+  onUpdatePlayerName?: (name: string) => void;
+  onOpenGameGuide?: (gameId: GameId) => void;
 }
 
 export function GameStageScreen({
@@ -240,13 +278,15 @@ export function GameStageScreen({
   onRestartMeenGame,
   onSimulateDemoMeenVotes,
   onAssignCodenamesPlayer,
+  onUpdateCodenamesSettings,
   onShuffleCodenamesTeams,
+  onResetCodenamesTeams,
+  onResetCodenamesTable,
   onLaunchCodenamesBoard,
   onSubmitCodenamesClue,
   onGuessCodenamesCard,
   onEndCodenamesTurn,
   onOpenCodenamesTeamSetup,
-  onSimulateDemoCodenamesStep,
   onChooseDrawWord,
   onSyncDrawStrokes,
   onSubmitDrawGuess,
@@ -357,8 +397,26 @@ export function GameStageScreen({
   onAdjustProverbsScore,
   onNextProverbsRound,
   onRestartProverbsGame,
+  onSubmitRoyalRumbleAnswer,
+  onRevealRoyalRumbleRound,
+  onJudgeRoyalRumbleRound,
+  onNextRoyalRumbleRound,
+  onRestartRoyalRumbleGame,
+  onStartWordRushLetterRound,
+  onAddWordRushWord,
+  onRemoveWordRushWord,
+  onEndWordRushWriting,
+  onToggleWordRushWordApproval,
+  onBulkSetWordRushPlayerWords,
+  onFinalizeWordRushRound,
+  onNextWordRushRound,
+  onRestartWordRushGame,
   onReturnToLobby,
+  onLeaveRoom,
   onKickPlayer,
+  onUpdatePlayerAvatar,
+  onUpdatePlayerName,
+  onOpenGameGuide,
 }: GameStageScreenProps) {
   const [kickModalOpen, setKickModalOpen] = useState(false);
   const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
@@ -524,6 +582,12 @@ export function GameStageScreen({
     if (gid === 'proverbs' && room.proverbsGame?.phase === 'question' && room.proverbsGame.questionEndsAt && !room.proverbsGame.answers?.[currentPlayerId]) {
       return { endsAt: room.proverbsGame.questionEndsAt, key: `proverbs:${room.proverbsGame.roundNumber}:${room.proverbsGame.questionEndsAt}` };
     }
+    if (gid === 'royal-rumble' && room.royalRumbleGame?.phase === 'writing' && room.royalRumbleGame.writingEndsAt && !room.royalRumbleGame.answers?.[currentPlayerId]) {
+      return { endsAt: room.royalRumbleGame.writingEndsAt, key: `royal-rumble:${room.royalRumbleGame.roundNumber}:${room.royalRumbleGame.writingEndsAt}` };
+    }
+    if (gid === 'word-rush' && room.wordRushGame?.phase === 'writing' && room.wordRushGame.writingEndsAt) {
+      return { endsAt: room.wordRushGame.writingEndsAt, key: `word-rush:${room.wordRushGame.roundNumber}:${room.wordRushGame.writingEndsAt}` };
+    }
     if (gid === 'would-you-rather' && room.wyrGame?.phase === 'voting' && room.wyrGame.votingEndsAt && !room.wyrGame.votes?.[currentPlayerId]) {
       return { endsAt: room.wyrGame.votingEndsAt, key: `wyr:${room.wyrGame.roundNumber}:${room.wyrGame.votingEndsAt}` };
     }
@@ -625,17 +689,32 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        mode={mode}
         error={error}
         onAssignPlayer={onAssignCodenamesPlayer}
+        onUpdateSettings={onUpdateCodenamesSettings}
         onShuffleTeams={onShuffleCodenamesTeams}
+        onResetTeams={onResetCodenamesTeams}
+        onResetTable={onResetCodenamesTable}
         onLaunchBoard={onLaunchCodenamesBoard}
         onSubmitClue={onSubmitCodenamesClue}
         onGuessCard={onGuessCodenamesCard}
         onEndTurn={onEndCodenamesTurn}
         onEditTeams={onOpenCodenamesTeamSetup}
-        onSimulateDemoStep={onSimulateDemoCodenamesStep}
+        onUpdatePlayerAvatar={onUpdatePlayerAvatar}
+        onUpdatePlayerName={onUpdatePlayerName}
+        onOpenRules={
+          onOpenGameGuide ? () => onOpenGameGuide('codenames') : undefined
+        }
+        onOpenPlayerManager={
+          isHost && players.length > 1
+            ? () => {
+                setConfirmKickId(null);
+                setKickModalOpen(true);
+              }
+            : undefined
+        }
         onReturnToLobby={onReturnToLobby}
+        onLeaveRoom={onLeaveRoom}
       />
     );
   } else if (room.selectedGameId === 'draw-guess' && room.drawGame) {
@@ -957,6 +1036,42 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
+  } else if (room.selectedGameId === 'royal-rumble' && room.royalRumbleGame) {
+    stageContent = (
+      <RoyalRumbleGame
+        room={room}
+        game={room.royalRumbleGame}
+        players={players}
+        currentPlayerId={currentPlayerId}
+        isHost={isHost}
+        onSubmitAnswer={onSubmitRoyalRumbleAnswer}
+        onRevealRound={onRevealRoyalRumbleRound}
+        onJudgeRound={onJudgeRoyalRumbleRound}
+        onNextRound={onNextRoyalRumbleRound}
+        onRestartGame={onRestartRoyalRumbleGame}
+        onReturnToLobby={onReturnToLobby}
+      />
+    );
+  } else if (room.selectedGameId === 'word-rush' && room.wordRushGame) {
+    stageContent = (
+      <WordRushGame
+        room={room}
+        game={room.wordRushGame}
+        players={players}
+        currentPlayerId={currentPlayerId}
+        isHost={isHost}
+        onStartLetterRound={onStartWordRushLetterRound}
+        onAddWord={onAddWordRushWord}
+        onRemoveWord={onRemoveWordRushWord}
+        onEndWriting={onEndWordRushWriting}
+        onToggleWordApproval={onToggleWordRushWordApproval}
+        onBulkSetPlayerWords={onBulkSetWordRushPlayerWords}
+        onFinalizeRound={onFinalizeWordRushRound}
+        onNextRound={onNextWordRushRound}
+        onRestartGame={onRestartWordRushGame}
+        onReturnToLobby={onReturnToLobby}
+      />
+    );
   } else {
     const game = getGameById(room.selectedGameId);
 
@@ -1125,7 +1240,7 @@ export function GameStageScreen({
         )}
       </AnimatePresence>
 
-      {isHost && (
+      {isHost && !(room.selectedGameId === 'codenames' && room.codenamesGame) && (
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-3 flex flex-wrap items-center justify-between gap-2.5">
           {confirmReturnLobby ? (
             <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-[#161F33] border border-amber-400/45 p-1 shadow-md">

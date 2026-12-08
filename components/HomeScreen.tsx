@@ -1,9 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, Dices, DoorOpen, Plus, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Dices,
+  DoorOpen,
+  Plus,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AVATARS, getAvatarById } from '../data/avatars';
 import { GAMES } from '../data/games';
+import { filterGamesByQuery } from '../lib/gameSearch';
 import { pickRandomArabicPlayerName } from '../lib/playerName';
+import { sound } from '../lib/sound';
 import { normalizeRoomCode } from '../services/roomService';
 import type { PlayerProfile } from '../types/game';
 import { GameArtwork } from './GameArtwork';
@@ -31,10 +42,17 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const [showJoinInput, setShowJoinInput] = useState(Boolean(inviteCode));
   const [roomCode, setRoomCode] = useState(inviteCode);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const nameInputRef = useRef<HTMLInputElement>(null);
   const codeInputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const selectedAvatar = getAvatarById(profile.avatarId);
+  const visibleGames = useMemo(
+    () => filterGamesByQuery(GAMES, searchQuery),
+    [searchQuery],
+  );
 
   useEffect(() => {
     if (inviteCode.length === 4) {
@@ -69,23 +87,23 @@ export function HomeScreen({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12"
+      className="max-w-6xl mx-auto px-3.5 sm:px-6 py-6 sm:py-10 lg:py-12"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 xl:gap-12 items-start">
         {/* Primary Column: Welcome + Player Setup + Create / Join */}
-        <div className="lg:col-span-6 space-y-6">
-          <div className="space-y-3">
-            <h1 className="font-display font-extrabold text-3xl sm:text-4xl lg:text-[2.65rem] leading-[1.2] text-white [text-wrap:balance]">
+        <div className="lg:col-span-6 space-y-5 sm:space-y-6">
+          <div className="space-y-2.5 sm:space-y-3">
+            <h1 className="font-display font-extrabold text-[clamp(1.7rem,3.6vw,2.65rem)] leading-[1.2] text-white [text-wrap:balance]">
               اجمع صحابك وابدأ السهرة في ثوانٍ
             </h1>
-            <p className="text-slate-300 text-base sm:text-lg leading-relaxed max-w-xl">
+            <p className="text-slate-300 text-sm sm:text-base lg:text-lg leading-relaxed max-w-xl">
               اختار اسمك وشخصيتك، افتح غرفة خاصة وشارك الكود مع أصحابك عشان تلعبوا سوا من الموبايل أو الكمبيوتر.
             </p>
           </div>
 
           <section
             aria-label="إعداد اللاعب ودخول الغرفة"
-            className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-7 space-y-6"
+            className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-6 lg:p-7 space-y-5 sm:space-y-6"
           >
             {inviteCode.length === 4 && (
               <div className="rounded-2xl bg-amber-400/12 border border-amber-400/30 px-4 py-3 flex items-center justify-between gap-3 text-sm">
@@ -152,7 +170,7 @@ export function HomeScreen({
                 <span className="text-slate-400 text-xs">{selectedAvatar.label}</span>
               </div>
               <div
-                className="grid grid-cols-4 sm:grid-cols-7 gap-2 sm:gap-2.5"
+                className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-6 xl:grid-cols-7 gap-2"
                 role="radiogroup"
                 aria-label="اختيار الأفاتار"
               >
@@ -312,57 +330,118 @@ export function HomeScreen({
         </div>
 
         {/* Secondary Column: Available Party Games Preview */}
-        <div className="lg:col-span-6 space-y-5">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="font-display font-bold text-xl text-white flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-amber-400" />
-              <span>الألعاب المتاحة في لمّتنا</span>
-            </h2>
-            <span className="text-xs text-slate-400 tabular-nums">
-              {GAMES.length} ألعاب جماعية
-            </span>
-          </div>
+        <div className="lg:col-span-6 space-y-4 sm:space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles className="w-5 h-5 text-amber-400 shrink-0" />
+              <h2 className="font-display font-bold text-lg sm:text-xl text-white whitespace-nowrap">
+                الألعاب المتاحة في لمّتنا
+              </h2>
+              <span className="text-xs text-slate-400 tabular-nums whitespace-nowrap">
+                ({visibleGames.length})
+              </span>
+            </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {GAMES.map((game) => (
-              <article
-                key={game.id}
-                className="group rounded-3xl bg-[#161F33] border border-white/[0.08] overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5"
+            {searchOpen || searchQuery ? (
+              <div className="flex items-center gap-2 w-full sm:w-56 min-h-[38px] px-3 rounded-xl bg-[#0E1525] border border-amber-400/50 transition-colors">
+                <Search className="w-4 h-4 text-amber-400 shrink-0" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="ابحث عن لعبة..."
+                  aria-label="ابحث عن لعبة"
+                  className="flex-1 min-w-0 bg-transparent text-white placeholder:text-slate-500 text-xs sm:text-sm font-medium outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSearchOpen(false);
+                  }}
+                  aria-label="إغلاق البحث"
+                  className="min-h-[28px] min-w-[28px] rounded-lg text-slate-400 hover:text-white inline-flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  sound.click();
+                  setSearchOpen(true);
+                  window.setTimeout(() => searchInputRef.current?.focus(), 40);
+                }}
+                aria-label="بحث سريع في الألعاب"
+                title="بحث سريع في الألعاب"
+                className="min-h-[36px] px-3 rounded-xl bg-[#161F33] border border-white/[0.09] hover:border-amber-400/45 text-slate-300 hover:text-amber-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
               >
-                <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#0E1525]">
-                  <GameArtwork
-                    src={game.imageUrl}
-                    alt={`صورة لعبة ${game.title}`}
-                    title={game.title}
-                    className="transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#161F33] via-transparent to-transparent opacity-80" />
-                </div>
-
-                <div className="p-4 pt-3 flex-1 flex flex-col justify-between gap-2.5">
-                  <div className="space-y-1">
-                    <h3 className="font-display font-bold text-lg text-white leading-snug">
-                      {game.title}
-                    </h3>
-                    <p className="text-sm text-slate-400 leading-relaxed line-clamp-2">
-                      {game.tagline}
-                    </p>
-                  </div>
-
-                  {/* Clean zero-pill metadata */}
-                  <div className="flex items-center gap-2 text-xs text-slate-400 pt-1 border-t border-white/[0.06] tabular-nums">
-                    <span>
-                      {game.minPlayers}–{game.maxPlayers} لاعبين
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>{game.durationLabel}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="truncate">{game.categoryLabel}</span>
-                  </div>
-                </div>
-              </article>
-            ))}
+                <Search className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>بحث</span>
+              </button>
+            )}
           </div>
+
+          {visibleGames.length === 0 ? (
+            <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 text-center space-y-3">
+              <p className="font-display font-bold text-sm sm:text-base text-slate-200">
+                لا توجد لعبة مطابقة لـ «{searchQuery}»
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSearchOpen(false);
+                }}
+                className="min-h-[36px] px-4 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-200 hover:bg-amber-400/25 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
+              >
+                عرض كل الألعاب
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+              {visibleGames.map((game) => (
+                <article
+                  key={game.id}
+                  className="group rounded-3xl bg-[#161F33] border border-white/[0.08] overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5"
+                >
+                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#0E1525]">
+                    <GameArtwork
+                      src={game.imageUrl}
+                      alt={`صورة لعبة ${game.title}`}
+                      title={game.title}
+                      className="transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#161F33] via-transparent to-transparent opacity-80" />
+                  </div>
+
+                  <div className="p-3.5 sm:p-4 pt-3 flex-1 flex flex-col justify-between gap-2.5">
+                    <div className="space-y-1">
+                      <h3 className="font-display font-bold text-base sm:text-lg text-white leading-snug">
+                        {game.title}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-400 leading-relaxed line-clamp-2">
+                        {game.tagline}
+                      </p>
+                    </div>
+
+                    {/* Clean zero-pill metadata */}
+                    <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-slate-400 pt-2 border-t border-white/[0.06] tabular-nums">
+                      <span className="whitespace-nowrap">
+                        {game.minPlayers}–{game.maxPlayers} لاعبين
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="whitespace-nowrap">{game.durationLabel}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate">{game.categoryLabel}</span>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </motion.div>

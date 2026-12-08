@@ -20,6 +20,8 @@ import gameWhoAmIImg from '../assets/images/game_who_am_i_1796526566302.jpg';
 import gameWyrImg from '../assets/images/game_would_you_rather_1796513840015.jpg';
 import gameFlagsImg from '../assets/images/game_flags_1796585173336.jpg';
 import gameProverbsImg from '../assets/images/game_proverbs_1796585174149.jpg';
+import gameRoyalRumbleImg from '../assets/images/game_royal_rumble_1796765285317.jpg';
+import gameWordRushImg from '../assets/images/game_word_rush_1796767313977.jpg';
 import type { GameDefinition, GameId } from '../types/game';
 
 export const GAMES: GameDefinition[] = [
@@ -217,7 +219,7 @@ export const GAMES: GameDefinition[] = [
     description:
       'لعبة الورق السريعة والمليئة بالتوتر: تُستبعد الأزواج تلقائياً بينما تتبادلون سحب الأوراق سراً حتى ينجو الجميع ويبقى خاسر واحد مع الشايب.',
     minPlayers: 2,
-    maxPlayers: 6,
+    maxPlayers: 12,
     durationLabel: '٨ دقائق',
     categoryLabel: 'أوراق وحظ',
     imageUrl: gameShayebImg,
@@ -396,6 +398,40 @@ export const GAMES: GameDefinition[] = [
       'يحدد صاحب الغرفة الفئة (أمثال شعبية، حكم، أشعار وفصحى، أمثال الحياة أو متنوع) وطريقة الإجابة.',
       'اقرأ بداية المثل وأكمل الجزء الناقص بسرعة قبل انتهاء العداد الزمني لتحصل على نقاط الدقة والسرعة.',
       'تُكشف الإجابة الكاملة مع معنى المثل ومناسبته وتُحدّث لوحة الترتيب فوراً بعد كل جولة.',
+    ],
+  },
+  {
+    id: 'royal-rumble',
+    title: 'الرويال رامبل',
+    tagline: 'اكتب إجابة مختلفة عن الكل في نفس التصنيف واخطف النقطة قبل الاصطدام!',
+    description:
+      'في كل جولة يظهر تصنيف مفتوح في الجيمرز أو الكورة أو الحياة اليومية؛ اكتب إجابتك سراً، الإجابة الفريدة تمنحك +١ نقطة، أما الإجابات المتشابهة فتتصادم وتخرج بصفر!',
+    minPlayers: 2,
+    maxPlayers: 16,
+    durationLabel: '١٠ دقائق',
+    categoryLabel: 'تفكير وإجابات فريدة',
+    imageUrl: gameRoyalRumbleImg,
+    howToPlay: [
+      'يظهر تصنيف أو سؤال مفتوح للجميع في كل جولة مع مؤقت قابل للضبط أو وقت مفتوح مرن.',
+      'يكتب كل لاعب إجابته سراً؛ وعند الكشف تحصل كل إجابة فريدة على +١ نقطة بينما الإجابات المتشابهة أو المكررة لا تمنح نقاطاً.',
+      'يملك الهوست أدوات تحكيم فورية عند الكشف لاحتساب نقطة أو إلغائها أو دمج إجابات مترادفة كمكررة وتحديث الترتيب لحظياً.',
+    ],
+  },
+  {
+    id: 'word-rush',
+    title: 'لعبة الكلمات',
+    tagline: 'حرف واحد ومؤقت سريع — اكتب أكبر عدد من الكلمات الصحيحة قبل انتهاء الوقت!',
+    description:
+      'في كل جولة يظهر حرف عربي محدد مع مؤقت زمني؛ يتسابق اللاعبون لكتابة أكبر عدد ممكن من الكلمات التي تبدأ بذلك الحرف، ثم يراجع الهوست الكلمات ويمنح نقطة (+١) لصاحب أعلى رصيد كلمات صحيحة.',
+    minPlayers: 2,
+    maxPlayers: 16,
+    durationLabel: '٨ دقائق',
+    categoryLabel: 'سرعة وكلمات',
+    imageUrl: gameWordRushImg,
+    howToPlay: [
+      'يُحدد حرف عربي في بداية كل جولة (عشوائياً أو باختيار الهوست) مع مؤقت قابل للتعديل قبل أو بين الجولات.',
+      'خلال الوقت يكتب كل لاعب أكبر عدد من الكلمات الصحيحة التي تبدأ بالحرف المطلوب دون تكرار نفس الكلمة.',
+      'بعد انتهاء الوقت يراجع الهوست كلمات اللاعبين للموافقة أو الرفض السريع، ويكسب صاحب أكبر عدد من الكلمات المقبولة +١ نقطة!',
     ],
   },
 ];

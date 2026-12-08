@@ -298,12 +298,10 @@ export function FlagsGame({
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
-        {/* Main Flag & Answer Showcase (Right side in RTL on desktop) */}
+        {/* Main Flag & Answer Showcase (Right column in RTL on desktop — dedicated to flag & choices only) */}
         <section
           className={`rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-4 ${
-            isResults
-              ? 'lg:col-span-6 lg:col-start-1 lg:row-start-1'
-              : 'lg:col-span-7'
+            isResults ? 'lg:col-span-6' : 'lg:col-span-7'
           }`}
         >
           {/* Timer & Answer Progress */}
@@ -528,9 +526,15 @@ export function FlagsGame({
           )}
         </section>
 
-        {/* Round Results Side Panel (Left column in RTL on desktop, directly below Flag/Choices on mobile) */}
-        {isResults && summary && (
-          <section className="lg:col-span-6 lg:col-start-7 lg:row-start-1 lg:row-span-2 rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
+        {/* Left Column in RTL on desktop: Round Results + Live Leaderboard stacked together */}
+        <div
+          className={`space-y-4 ${
+            isResults ? 'lg:col-span-6' : 'lg:col-span-5'
+          }`}
+        >
+          {/* Round Results Side Panel */}
+          {isResults && summary && (
+            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
             {/* Personal Outcome Banner */}
             <div
               className={`p-3 sm:p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 ${
@@ -791,14 +795,8 @@ export function FlagsGame({
           </section>
         )}
 
-        {/* Live Leaderboard Sidebar */}
-        <aside
-          className={`rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-3 ${
-            isResults
-              ? 'lg:col-span-6 lg:col-start-1 lg:row-start-2'
-              : 'lg:col-span-5'
-          }`}
-        >
+          {/* Live Leaderboard Sidebar */}
+          <aside className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
               <Trophy className="w-4 h-4 text-amber-400" />
@@ -875,7 +873,8 @@ export function FlagsGame({
               );
             })}
           </div>
-        </aside>
+          </aside>
+        </div>
       </div>
     </motion.div>
   );

@@ -21,13 +21,18 @@ import {
 } from '../lib/firebaseConfig';
 import { normalizePlayerName, stripTempBotSuffix } from '../lib/playerName';
 import { sound } from '../lib/sound';
-import { getRoomService, normalizeRoomCode } from '../services/roomService';
+import {
+  HOST_DISCONNECT_TIMEOUT_MS,
+  getRoomService,
+  normalizeRoomCode,
+} from '../services/roomService';
 import type {
   BankSettings,
   BaraSettings,
   BotDifficulty,
   BuzzerSettings,
   CodenamesRole,
+  CodenamesSettings,
   CodenamesTeam,
   DominoSettings,
   DominoSide,
@@ -45,23 +50,32 @@ import type {
   PlayerProfile,
   ProverbsSettings,
   RoomState,
+  RoyalRumbleJudgeAction,
+  RoyalRumbleSettings,
   SnakesLaddersSettings,
   SpadesSettings,
   TelephoneSettings,
   TriviaSettings,
   WhoAmIAnswerValue,
   WhoAmISettings,
+  WordRushSettings,
   WyrChoice,
   WyrSettings,
 } from '../types/game';
 
 const PROFILE_STORAGE_KEY = 'lametna_player_profile_v1';
+const DEVICE_ID_STORAGE_KEY = 'lametna_device_id_v1';
 const ROOM_SESSIONS_STORAGE_KEY = 'lametna_room_sessions_v1';
 const MAX_SAVED_ROOM_SESSIONS = 12;
 const TAB_PLAYER_ID_KEY = 'lametna_tab_player_id';
 const TAB_PLAYER_NAME_KEY = 'lametna_tab_player_name';
 const TAB_PLAYER_AVATAR_KEY = 'lametna_tab_player_avatar';
 const TAB_ACTIVE_ROOM_KEY = 'lametna_tab_active_room';
+
+export interface RoomNotice {
+  message: string;
+  tone: 'kicked' | 'info' | 'host';
+}
 
 interface SavedRoomSession {
   playerId: string;
@@ -155,6 +169,41 @@ function generatePlayerId(): string {
     return `p_${crypto.randomUUID().slice(0, 12)}`;
   }
   return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+let fallbackDeviceId: string | null = null;
+
+function getOrCreateDeviceId(): string {
+  if (typeof window === 'undefined') {
+    if (!fallbackDeviceId) {
+      fallbackDeviceId = `dev_${Math.random().toString(36).slice(2, 12)}`;
+    }
+    return fallbackDeviceId;
+  }
+  try {
+    const existing = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+    if (existing && existing.trim().length >= 6) {
+      return existing.trim();
+    }
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `dev_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`
+        : `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(DEVICE_ID_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    if (!fallbackDeviceId) {
+      fallbackDeviceId = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    }
+    return fallbackDeviceId;
+  }
+}
+
+function generateTabSessionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `ses_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  }
+  return `ses_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function pickRandomAvatarId(): string {
@@ -280,6 +329,8 @@ function syncRoomParamInUrl(code: string | null) {
 
 export function useRoom() {
   const service = useMemo(() => getRoomService(), []);
+  const deviceId = useMemo(() => getOrCreateDeviceId(), []);
+  const [tabSessionId] = useState<string>(() => generateTabSessionId());
   const [profile, setProfile] = useState<PlayerProfile>(() => loadInitialProfile());
   const [inviteCode, setInviteCode] = useState<string>(() => getInviteCodeFromUrl());
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(() =>
@@ -290,11 +341,12 @@ export function useRoom() {
     const tabRoom = getTabActiveRoomCode(profile.name);
     if (tabRoom) return true;
     const urlCode = getInviteCodeFromUrl();
-    return urlCode.length === 4 && Boolean(getSavedRoomSession(urlCode));
+    return urlCode.length === 4;
   });
   const [isBusy, setIsBusy] = useState(false);
   const [isGeneratingQuestions, setIsGeneratingQuestions] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [roomNotice, setRoomNotice] = useState<RoomNotice | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<RealtimeConnectionStatus>(
     () => (service.mode === 'firebase' ? 'connecting' : 'local'),
   );
@@ -303,6 +355,9 @@ export function useRoom() {
   const reclaimInFlightRef = useRef<boolean>(false);
   const intentionallyLeavingRef = useRef<boolean>(false);
   const generatingQuestionsRef = useRef<boolean>(false);
+  const seenOwnSessionRef = useRef<boolean>(false);
+  const claimedRoomSessionRef = useRef<string | null>(null);
+  const lastSeenHostTransferIdRef = useRef<string | null>(null);
   const profileRef = useRef(profile);
   profileRef.current = profile;
 
@@ -374,7 +429,7 @@ export function useRoom() {
     }
   }, [profile.name, profile.avatarId, inviteCode, activeRoomCode]);
 
-  // When opening an invite link, verify if a saved playerId for this room still exists in Firebase RTDB
+  // When opening an invite link, verify if this device/player already has an active seat (or was kicked) in Firebase RTDB
   useEffect(() => {
     if (activeRoomCode) return;
     const code = normalizeRoomCode(inviteCode);
@@ -384,11 +439,6 @@ export function useRoom() {
     }
 
     const saved = getSavedRoomSession(code);
-    if (!saved) {
-      setIsRestoringSession(false);
-      return;
-    }
-
     let cancelled = false;
     setIsRestoringSession(true);
 
@@ -397,34 +447,67 @@ export function useRoom() {
         const fetchedRoom = await service.getRoomSnapshot(code);
         if (cancelled) return;
 
-        const seat = fetchedRoom?.players?.[saved.playerId];
-        const wasKicked = Boolean(fetchedRoom?.kickedPlayerIds?.[saved.playerId]);
-
-        if (!fetchedRoom || !seat || wasKicked) {
+        if (!fetchedRoom) {
           clearSavedRoomSession(code);
           setIsRestoringSession(false);
           return;
         }
 
+        const wasKickedById = Boolean(
+          saved && fetchedRoom.kickedPlayerIds?.[saved.playerId],
+        );
+        const wasKickedByDevice = Boolean(fetchedRoom.kickedDeviceIds?.[deviceId]);
+
+        if (wasKickedById || wasKickedByDevice) {
+          clearSavedRoomSession(code);
+          syncRoomParamInUrl(null);
+          setInviteCode('');
+          const kickMessage =
+            'تم إخراجك من هذه الغرفة بواسطة صاحب الغرفة ولا يمكنك العودة إليها.';
+          setError(kickMessage);
+          setRoomNotice({ message: kickMessage, tone: 'kicked' });
+          setIsRestoringSession(false);
+          return;
+        }
+
+        // Reuse existing seat by saved playerId OR by matching persistent deviceId (prevents duplicate players from same device)
+        const seatBySavedId = saved ? fetchedRoom.players?.[saved.playerId] : undefined;
+        const seatByDevice = Object.values(fetchedRoom.players ?? {}).find(
+          (p) => (!p.isBot || p.isTemporaryBot) && p.deviceId && p.deviceId === deviceId,
+        );
+        const seat = seatBySavedId ?? seatByDevice;
+
+        if (!seat) {
+          if (saved) {
+            clearSavedRoomSession(code);
+          }
+          setIsRestoringSession(false);
+          return;
+        }
+
         const cleanSeatName =
-          stripTempBotSuffix(seat.originalName || seat.name || saved.playerName).trim() ||
-          saved.playerName ||
+          stripTempBotSuffix(
+            seat.originalName || seat.name || saved?.playerName || '',
+          ).trim() ||
+          saved?.playerName ||
           'لاعب';
         const resolvedAvatarId =
-          seat.avatarId || saved.avatarId || profileRef.current.avatarId;
+          seat.avatarId || saved?.avatarId || profileRef.current.avatarId;
 
         if (service.reclaimDisconnectedPlayer) {
           await service.reclaimDisconnectedPlayer(code, {
-            id: saved.playerId,
+            id: seat.id,
             name: cleanSeatName,
             avatarId: resolvedAvatarId,
             joinedAt: seat.joinedAt || Date.now(),
+            deviceId,
+            sessionId: tabSessionId,
           });
           if (cancelled) return;
         }
 
         try {
-          sessionStorage.setItem(TAB_PLAYER_ID_KEY, saved.playerId);
+          sessionStorage.setItem(TAB_PLAYER_ID_KEY, seat.id);
           sessionStorage.setItem(TAB_PLAYER_NAME_KEY, cleanSeatName);
           sessionStorage.setItem(TAB_PLAYER_AVATAR_KEY, resolvedAvatarId);
         } catch {
@@ -433,15 +516,18 @@ export function useRoom() {
         persistTabActiveRoomCode(code);
         syncRoomParamInUrl(code);
         saveRoomSession(code, {
-          playerId: saved.playerId,
+          playerId: seat.id,
           playerName: cleanSeatName,
           avatarId: resolvedAvatarId,
         });
 
         intentionallyLeavingRef.current = false;
+        seenOwnSessionRef.current = true;
+        claimedRoomSessionRef.current = code;
         setError(null);
+        setRoomNotice(null);
         setProfile({
-          id: saved.playerId,
+          id: seat.id,
           name: cleanSeatName,
           avatarId: resolvedAvatarId,
         });
@@ -457,13 +543,15 @@ export function useRoom() {
     return () => {
       cancelled = true;
     };
-  }, [activeRoomCode, inviteCode, service]);
+  }, [activeRoomCode, deviceId, inviteCode, service, tabSessionId]);
 
   useEffect(() => {
     if (!activeRoomCode) {
       setRoom(null);
       prevPlayerCountRef.current = 0;
       reclaimInFlightRef.current = false;
+      seenOwnSessionRef.current = false;
+      claimedRoomSessionRef.current = null;
       return;
     }
 
@@ -472,51 +560,94 @@ export function useRoom() {
       (updatedRoom) => {
         setIsRestoringSession(false);
         if (!updatedRoom) {
+          void service.cancelPresence?.(activeRoomCode, profile.id);
           clearSavedRoomSession(activeRoomCode);
           setRoom(null);
           setActiveRoomCode(null);
           persistTabActiveRoomCode(null);
           syncRoomParamInUrl(null);
+          setInviteCode('');
           if (!intentionallyLeavingRef.current) {
-            setError('تم إغلاق الغرفة أو انتهت الجلسة.');
+            const msg = 'تم إغلاق الغرفة أو انتهت الجلسة.';
+            setError(msg);
+            setRoomNotice({ message: msg, tone: 'info' });
           }
           return;
         }
 
+        const wasExplicitlyKicked = Boolean(
+          updatedRoom.kickedPlayerIds?.[profile.id] ||
+            updatedRoom.kickedDeviceIds?.[deviceId],
+        );
         const mySeat = updatedRoom.players?.[profile.id];
-        if (!mySeat) {
+        if (!mySeat || wasExplicitlyKicked) {
+          void service.cancelPresence?.(activeRoomCode, profile.id);
           clearSavedRoomSession(activeRoomCode);
           setRoom(null);
           setActiveRoomCode(null);
           persistTabActiveRoomCode(null);
           syncRoomParamInUrl(null);
+          setInviteCode('');
           if (!intentionallyLeavingRef.current) {
-            const wasExplicitlyKicked = Boolean(
-              updatedRoom.kickedPlayerIds?.[profile.id],
-            );
-            setError(
-              wasExplicitlyKicked
-                ? 'تم إخراجك من الغرفة بواسطة صاحب الغرفة.'
-                : 'انتهت جلستك في الغرفة، يمكنك الانضمام مجدداً.',
-            );
+            if (wasExplicitlyKicked) {
+              const kickMsg = 'تم إخراجك من الغرفة بواسطة صاحب الغرفة.';
+              setError(kickMsg);
+              setRoomNotice({ message: kickMsg, tone: 'kicked' });
+            } else {
+              const endedMsg = 'انتهت جلستك في الغرفة، يمكنك الانضمام مجدداً.';
+              setError(endedMsg);
+              setRoomNotice({ message: endedMsg, tone: 'info' });
+            }
           }
           return;
         }
 
-        // If connection temporarily dropped (lobby disconnect mark or temp bot), reclaim automatically
+        // Track whether this tab's sessionId has been confirmed live in the room
+        if (mySeat.sessionId === tabSessionId) {
+          seenOwnSessionRef.current = true;
+          claimedRoomSessionRef.current = activeRoomCode;
+        } else if (
+          mySeat.sessionId &&
+          mySeat.sessionId !== tabSessionId &&
+          seenOwnSessionRef.current
+        ) {
+          // Another tab on the same device took over this seat; cleanly step aside without removing the player
+          void service.cancelPresence?.(activeRoomCode, profile.id);
+          setRoom(null);
+          setActiveRoomCode(null);
+          persistTabActiveRoomCode(null);
+          syncRoomParamInUrl(null);
+          setInviteCode('');
+          setRoomNotice({
+            message: 'تم فتح جلستك في تبويب آخر على هذا الجهاز لمنع تكرار اللاعب.',
+            tone: 'info',
+          });
+          return;
+        }
+
+        const needsInitialSessionClaim =
+          claimedRoomSessionRef.current !== activeRoomCode &&
+          (mySeat.sessionId !== tabSessionId || mySeat.deviceId !== deviceId);
+
+        // If connection temporarily dropped (lobby disconnect mark / temp bot) OR this tab just reloaded/restored, reclaim cleanly
         if (
-          (mySeat.isTemporaryBot || typeof mySeat.disconnectedAt === 'number') &&
+          (mySeat.isTemporaryBot ||
+            typeof mySeat.disconnectedAt === 'number' ||
+            needsInitialSessionClaim) &&
           !intentionallyLeavingRef.current &&
           !reclaimInFlightRef.current &&
           service.reclaimDisconnectedPlayer
         ) {
           reclaimInFlightRef.current = true;
+          claimedRoomSessionRef.current = activeRoomCode;
           void service
             .reclaimDisconnectedPlayer(activeRoomCode, {
               id: profile.id,
               name: mySeat.originalName || profileRef.current.name,
               avatarId: mySeat.avatarId || profileRef.current.avatarId,
               joinedAt: mySeat.joinedAt || Date.now(),
+              deviceId,
+              sessionId: tabSessionId,
             })
             .finally(() => {
               reclaimInFlightRef.current = false;
@@ -540,7 +671,7 @@ export function useRoom() {
     return () => {
       unsubscribe();
     };
-  }, [activeRoomCode, profile.id, service]);
+  }, [activeRoomCode, deviceId, profile.id, service, tabSessionId]);
 
   // Re-reclaim seat cleanly whenever network connection recovers while still in a room
   useEffect(() => {
@@ -554,9 +685,14 @@ export function useRoom() {
       return;
     }
     const mySeat = room.players?.[profile.id];
+    const wasKicked = Boolean(
+      room.kickedPlayerIds?.[profile.id] || room.kickedDeviceIds?.[deviceId],
+    );
+    if (wasKicked) return;
     if (
       mySeat &&
       (mySeat.isTemporaryBot || typeof mySeat.disconnectedAt === 'number') &&
+      (!mySeat.sessionId || mySeat.sessionId === tabSessionId) &&
       !reclaimInFlightRef.current
     ) {
       reclaimInFlightRef.current = true;
@@ -566,12 +702,79 @@ export function useRoom() {
           name: mySeat.originalName || profileRef.current.name,
           avatarId: mySeat.avatarId || profileRef.current.avatarId,
           joinedAt: mySeat.joinedAt || Date.now(),
+          deviceId,
+          sessionId: tabSessionId,
         })
         .finally(() => {
           reclaimInFlightRef.current = false;
         });
     }
-  }, [activeRoomCode, room, connectionStatus, profile.id, service]);
+  }, [activeRoomCode, room, connectionStatus, deviceId, profile.id, service, tabSessionId]);
+
+  // Automatic 10-second host failover watchdog when the room host disconnects or drops out
+  useEffect(() => {
+    if (!activeRoomCode || !room || !service.transferHostIfTimedOut) return;
+    const mySeat = room.players?.[profile.id];
+    if (!mySeat || mySeat.isTemporaryBot || typeof mySeat.disconnectedAt === 'number') {
+      return;
+    }
+
+    const hostPlayer = room.hostId ? room.players?.[room.hostId] : undefined;
+    const hostMissingOrPermanentBot =
+      !hostPlayer || (Boolean(hostPlayer.isBot) && !hostPlayer.isTemporaryBot);
+
+    if (hostMissingOrPermanentBot) {
+      void service.transferHostIfTimedOut(activeRoomCode);
+      return;
+    }
+
+    if (
+      hostPlayer.id !== profile.id &&
+      (typeof hostPlayer.disconnectedAt === 'number' || hostPlayer.isTemporaryBot)
+    ) {
+      const elapsed =
+        typeof hostPlayer.disconnectedAt === 'number'
+          ? Math.max(0, Date.now() - hostPlayer.disconnectedAt)
+          : HOST_DISCONNECT_TIMEOUT_MS;
+      const delayMs = Math.max(150, HOST_DISCONNECT_TIMEOUT_MS - elapsed + 200);
+      const timerId = window.setTimeout(() => {
+        void service.transferHostIfTimedOut?.(activeRoomCode);
+      }, delayMs);
+      return () => window.clearTimeout(timerId);
+    }
+  }, [activeRoomCode, room, profile.id, service]);
+
+  // Surface a clear in-room notification whenever host authority transfers to another player
+  useEffect(() => {
+    const evt = room?.hostTransferEvent;
+    if (!evt || !evt.id) return;
+    if (lastSeenHostTransferIdRef.current === evt.id) return;
+    lastSeenHostTransferIdRef.current = evt.id;
+
+    // Only announce fresh transfer events (avoid re-showing stale historical transfers on late joins)
+    if (Date.now() - evt.timestamp > 25_000) return;
+
+    const message =
+      evt.newHostId === profile.id
+        ? evt.reason === 'timeout'
+          ? `أصبحت الآن صاحب الغرفة (الهوست) بعد انقطاع اتصال ${evt.previousHostName} لأكثر من ١٠ ثوانٍ.`
+          : `أصبحت الآن صاحب الغرفة (الهوست) بعد مغادرة ${evt.previousHostName}.`
+        : evt.reason === 'timeout'
+          ? `تم نقل صلاحية الهوست تلقائياً إلى ${evt.newHostName} بعد انقطاع اتصال ${evt.previousHostName} لأكثر من ١٠ ثوانٍ.`
+          : `تم نقل صلاحية الهوست إلى ${evt.newHostName} بعد مغادرة ${evt.previousHostName}.`;
+
+    sound.reveal();
+    setRoomNotice({ message, tone: 'host' });
+  }, [room?.hostTransferEvent, profile.id]);
+
+  // Auto-dismiss transient host transfer notices after 8 seconds
+  useEffect(() => {
+    if (!roomNotice || roomNotice.tone !== 'host') return;
+    const timer = window.setTimeout(() => {
+      setRoomNotice((prev) => (prev === roomNotice ? null : prev));
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [roomNotice]);
 
   const setPlayerName = useCallback((name: string) => {
     setError(null);
@@ -581,6 +784,10 @@ export function useRoom() {
   const setAvatarId = useCallback((avatarId: string) => {
     sound.click();
     setProfile((prev) => ({ ...prev, avatarId }));
+  }, []);
+
+  const dismissRoomNotice = useCallback(() => {
+    setRoomNotice(null);
   }, []);
 
   const buildPlayer = useCallback((): Player => {
@@ -593,11 +800,14 @@ export function useRoom() {
       name: trimmed,
       avatarId: profile.avatarId,
       joinedAt: Date.now(),
+      deviceId,
+      sessionId: tabSessionId,
     };
-  }, [profile]);
+  }, [deviceId, profile, tabSessionId]);
 
   const createRoom = useCallback(async () => {
     setError(null);
+    setRoomNotice(null);
     setIsBusy(true);
     intentionallyLeavingRef.current = false;
     try {
@@ -609,6 +819,8 @@ export function useRoom() {
         playerName: player.name,
         avatarId: player.avatarId,
       });
+      seenOwnSessionRef.current = true;
+      claimedRoomSessionRef.current = created.code;
       setRoom(created);
       setActiveRoomCode(created.code);
       persistTabActiveRoomCode(created.code);
@@ -624,21 +836,27 @@ export function useRoom() {
   const joinRoom = useCallback(
     async (rawCode: string) => {
       setError(null);
+      setRoomNotice(null);
       setIsBusy(true);
       intentionallyLeavingRef.current = false;
       try {
         const player = buildPlayer();
         const joined = await service.joinRoom(rawCode, player);
 
-        // If the player reclaimed an existing temporary-bot seat by matching name, adopt that seat ID
+        // If the device reclaimed an existing seat (by deviceId or matching name), adopt that seat ID
         let resolvedId = player.id;
         let resolvedName = player.name;
         let resolvedAvatarId = joined.players?.[player.id]?.avatarId ?? player.avatarId;
         if (!joined.players?.[player.id]) {
+          const allPlayers = Object.values(joined.players);
+          const reclaimedByDevice = allPlayers.find(
+            (p) => (!p.isBot || p.isTemporaryBot) && p.deviceId === deviceId,
+          );
           const targetNorm = normalizePlayerName(player.name);
-          const reclaimed = Object.values(joined.players).find(
+          const reclaimedByName = allPlayers.find(
             (p) => !p.isBot && normalizePlayerName(p.name) === targetNorm,
           );
+          const reclaimed = reclaimedByDevice ?? reclaimedByName;
           if (reclaimed) {
             resolvedId = reclaimed.id;
             resolvedName = reclaimed.name;
@@ -667,6 +885,8 @@ export function useRoom() {
         });
 
         sound.join();
+        seenOwnSessionRef.current = true;
+        claimedRoomSessionRef.current = joined.code;
         setRoom(joined);
         setActiveRoomCode(joined.code);
         persistTabActiveRoomCode(joined.code);
@@ -678,13 +898,15 @@ export function useRoom() {
         setIsBusy(false);
       }
     },
-    [buildPlayer, service],
+    [buildPlayer, deviceId, service],
   );
 
   const leaveRoom = useCallback(async () => {
     if (!activeRoomCode) return;
     sound.click();
     intentionallyLeavingRef.current = true;
+    seenOwnSessionRef.current = false;
+    claimedRoomSessionRef.current = null;
     const codeToLeave = activeRoomCode;
     const leavingPlayerId = profile.id;
     clearSavedRoomSession(codeToLeave);
@@ -700,6 +922,7 @@ export function useRoom() {
     setActiveRoomCode(null);
     setRoom(null);
     setError(null);
+    setRoomNotice(null);
     setInviteCode('');
     try {
       await service.leaveRoom(codeToLeave, leavingPlayerId);
@@ -999,16 +1222,35 @@ export function useRoom() {
   // ---------- Codenames ----------
 
   const assignCodenamesPlayer = useCallback(
-    async (targetPlayerId: string, team: CodenamesTeam, role: CodenamesRole) => {
+    async (
+      targetPlayerId: string,
+      team: CodenamesTeam | null,
+      role: CodenamesRole | 'spectator',
+    ) => {
       if (!activeRoomCode) return;
+      setError(null);
+      try {
+        sound.click();
+        await service.assignCodenamesPlayer(
+          activeRoomCode,
+          profile.id,
+          targetPlayerId,
+          team,
+          role,
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'تعذر تغيير الدور حالياً.');
+      }
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const updateCodenamesSettings = useCallback(
+    async (settings: Partial<CodenamesSettings>) => {
+      if (!activeRoomCode || !service.updateCodenamesSettings) return;
+      setError(null);
       sound.click();
-      await service.assignCodenamesPlayer(
-        activeRoomCode,
-        profile.id,
-        targetPlayerId,
-        team,
-        role,
-      );
+      await service.updateCodenamesSettings(activeRoomCode, profile.id, settings);
     },
     [activeRoomCode, profile.id, service],
   );
@@ -1017,6 +1259,18 @@ export function useRoom() {
     if (!activeRoomCode) return;
     sound.click();
     await service.shuffleCodenamesTeams(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const resetCodenamesTeams = useCallback(async () => {
+    if (!activeRoomCode || !service.resetCodenamesTeams) return;
+    sound.click();
+    await service.resetCodenamesTeams(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const resetCodenamesTable = useCallback(async () => {
+    if (!activeRoomCode || !service.resetCodenamesTable) return;
+    sound.click();
+    await service.resetCodenamesTable(activeRoomCode, profile.id);
   }, [activeRoomCode, profile.id, service]);
 
   const launchCodenamesBoard = useCallback(async () => {
@@ -1053,22 +1307,19 @@ export function useRoom() {
     [activeRoomCode, profile.id, service],
   );
 
-  const endCodenamesTurn = useCallback(async () => {
-    if (!activeRoomCode) return;
-    sound.click();
-    await service.endCodenamesTurn(activeRoomCode, profile.id);
-  }, [activeRoomCode, profile.id, service]);
+  const endCodenamesTurn = useCallback(
+    async (timedOut = false) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.endCodenamesTurn(activeRoomCode, profile.id, timedOut);
+    },
+    [activeRoomCode, profile.id, service],
+  );
 
   const openCodenamesTeamSetup = useCallback(async () => {
     if (!activeRoomCode) return;
     sound.click();
     await service.openCodenamesTeamSetup(activeRoomCode, profile.id);
-  }, [activeRoomCode, profile.id, service]);
-
-  const simulateDemoCodenamesStep = useCallback(async () => {
-    if (!activeRoomCode || !service.simulateDemoCodenamesStep) return;
-    sound.vote();
-    await service.simulateDemoCodenamesStep(activeRoomCode, profile.id);
   }, [activeRoomCode, profile.id, service]);
 
   // ---------- Draw & Guess ----------
@@ -2252,6 +2503,162 @@ export function useRoom() {
     }
   }, [activeRoomCode, maybeGenerateAiDeckForGame, profile.id, room, service]);
 
+  // ---------- Royal Rumble (الرويال رامبل) ----------
+
+  const updateRoyalRumbleSettings = useCallback(
+    async (settings: RoyalRumbleSettings) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.updateRoyalRumbleSettings(activeRoomCode, profile.id, settings);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const submitRoyalRumbleAnswer = useCallback(
+    async (text: string) => {
+      if (!activeRoomCode) return;
+      sound.vote();
+      await service.submitRoyalRumbleAnswer(activeRoomCode, profile.id, text);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const revealRoyalRumbleRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.reveal();
+    await service.revealRoyalRumbleRound(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const judgeRoyalRumbleRound = useCallback(
+    async (action: RoyalRumbleJudgeAction) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.judgeRoyalRumbleRound(activeRoomCode, profile.id, action);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const nextRoyalRumbleRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.startGame();
+    await service.nextRoyalRumbleRound(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const restartRoyalRumbleGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.restartRoyalRumbleGame(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء جولة جديدة.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
+  // ---------- Word Rush (لعبة الكلمات) ----------
+
+  const updateWordRushSettings = useCallback(
+    async (settings: WordRushSettings) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.updateWordRushSettings(activeRoomCode, profile.id, settings);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const startWordRushLetterRound = useCallback(
+    async (letter: string, durationSec?: number) => {
+      if (!activeRoomCode) return;
+      sound.startGame();
+      await service.startWordRushLetterRound(
+        activeRoomCode,
+        profile.id,
+        letter,
+        durationSec,
+      );
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const addWordRushWord = useCallback(
+    async (text: string) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.addWordRushWord(activeRoomCode, profile.id, text);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const removeWordRushWord = useCallback(
+    async (wordId: string) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.removeWordRushWord(activeRoomCode, profile.id, wordId);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const endWordRushWriting = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.reveal();
+    await service.endWordRushWriting(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const toggleWordRushWordApproval = useCallback(
+    async (targetPlayerId: string, wordId: string, approved?: boolean) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.toggleWordRushWordApproval(
+        activeRoomCode,
+        profile.id,
+        targetPlayerId,
+        wordId,
+        approved,
+      );
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const bulkSetWordRushPlayerWords = useCallback(
+    async (targetPlayerId: string, mode: 'approve-all' | 'reject-flagged') => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.bulkSetWordRushPlayerWords(
+        activeRoomCode,
+        profile.id,
+        targetPlayerId,
+        mode,
+      );
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const finalizeWordRushRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.correct();
+    await service.finalizeWordRushRound(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const nextWordRushRound = useCallback(
+    async (options?: { nextDurationSec?: number; nextLetter?: string }) => {
+      if (!activeRoomCode) return;
+      sound.startGame();
+      await service.nextWordRushRound(activeRoomCode, profile.id, options);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const restartWordRushGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.restartWordRushGame(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء جولة جديدة.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
   // ---------- Lobby & Moderation ----------
 
   const returnToLobby = useCallback(async () => {
@@ -2284,6 +2691,24 @@ export function useRoom() {
         setProfile((prev) => ({ ...prev, avatarId }));
       } catch (err) {
         setError(err instanceof Error ? err.message : 'تعذر تغيير الشخصية.');
+      }
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const updatePlayerName = useCallback(
+    async (nextName: string): Promise<boolean> => {
+      if (!activeRoomCode || !service.updatePlayerName) return false;
+      setError(null);
+      try {
+        const clean = nextName.trim().slice(0, 24);
+        await service.updatePlayerName(activeRoomCode, profile.id, clean);
+        sound.click();
+        setProfile((prev) => ({ ...prev, name: clean }));
+        return true;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'تعذر تحديث الاسم.');
+        return false;
       }
     },
     [activeRoomCode, profile.id, service],
@@ -2379,6 +2804,8 @@ export function useRoom() {
     const isBuzzer = room.selectedGameId === 'buzzer';
     const isFlags = room.selectedGameId === 'flags';
     const isProverbs = room.selectedGameId === 'proverbs';
+    const isRoyalRumble = room.selectedGameId === 'royal-rumble';
+    const isWordRush = room.selectedGameId === 'word-rush';
     let baseDelay = 2000;
     let jitterMax = 1400;
     if (isProgressiveDraw) {
@@ -2422,9 +2849,12 @@ export function useRoom() {
     } else if (isMazad) {
       baseDelay = room.mazadGame?.phase === 'proving' ? 1150 : 950;
       jitterMax = 550;
-    } else if (isTrivia || isFlags || isProverbs) {
+    } else if (isTrivia || isFlags || isProverbs || isRoyalRumble) {
       baseDelay = 850;
       jitterMax = 550;
+    } else if (isWordRush) {
+      baseDelay = 1600;
+      jitterMax = 900;
     } else if (isBuzzer) {
       if (room.buzzerGame?.phase === 'answering') {
         baseDelay = 1100;
@@ -2488,6 +2918,8 @@ export function useRoom() {
     isGeneratingQuestions,
     error,
     clearError: () => setError(null),
+    roomNotice,
+    dismissRoomNotice,
     setPlayerName,
     setAvatarId,
     createRoom,
@@ -2513,6 +2945,8 @@ export function useRoom() {
     updateBuzzerSettings,
     updateFlagsSettings,
     updateProverbsSettings,
+    updateRoyalRumbleSettings,
+    updateWordRushSettings,
     startGame,
     startNextBaraRound,
     markBaraReady,
@@ -2533,15 +2967,15 @@ export function useRoom() {
       ? simulateDemoMeenVotes
       : undefined,
     assignCodenamesPlayer,
+    updateCodenamesSettings,
     shuffleCodenamesTeams,
+    resetCodenamesTeams,
+    resetCodenamesTable,
     launchCodenamesBoard,
     submitCodenamesClue,
     guessCodenamesCard,
     endCodenamesTurn,
     openCodenamesTeamSetup,
-    simulateDemoCodenamesStep: service.simulateDemoCodenamesStep
-      ? simulateDemoCodenamesStep
-      : undefined,
     chooseDrawWord,
     syncDrawStrokes,
     submitDrawGuess,
@@ -2658,9 +3092,24 @@ export function useRoom() {
     adjustProverbsPlayerScore,
     nextProverbsRound,
     restartProverbsGame,
+    submitRoyalRumbleAnswer,
+    revealRoyalRumbleRound,
+    judgeRoyalRumbleRound,
+    nextRoyalRumbleRound,
+    restartRoyalRumbleGame,
+    startWordRushLetterRound,
+    addWordRushWord,
+    removeWordRushWord,
+    endWordRushWriting,
+    toggleWordRushWordApproval,
+    bulkSetWordRushPlayerWords,
+    finalizeWordRushRound,
+    nextWordRushRound,
+    restartWordRushGame,
     returnToLobby,
     kickPlayer,
     updatePlayerAvatar,
+    updatePlayerName,
     updateTimerEnabled,
     updateUseAiQuestions,
     resetScores,

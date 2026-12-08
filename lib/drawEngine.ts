@@ -336,22 +336,12 @@ export function applyDrawGuess(
     };
   }
 
-  // Close guess ("قريب جداً!")
+  // Close guess ("قريب جداً!") — kept strictly private to the guessing player
+  // so other players in the room do not see the near-match word or spoiler hint.
   if (match === 'close') {
-    const closeMsg: DrawChatMessage = {
-      id: `cl_${now}_${Math.random().toString(36).slice(2, 6)}`,
-      playerId,
-      playerName: player.name,
-      text: trimmed,
-      kind: 'close',
-      createdAt: now,
-    };
     return {
       outcome: 'close',
-      drawGame: {
-        ...game,
-        messages: [...game.messages.slice(-49), closeMsg],
-      },
+      drawGame: game,
       scores: room.scores ?? {},
     };
   }

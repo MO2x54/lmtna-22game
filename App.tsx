@@ -1,11 +1,12 @@
-import { Loader2 } from 'lucide-react';
-import { useState } from 'react';
-import { AnimatePresence } from 'motion/react';
+import { Crown, Info, Loader2, ShieldAlert, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { GameGuideModal } from './components/GameGuideModal';
 import { GameStageScreen } from './components/GameStageScreen';
 import { Header } from './components/Header';
 import { HomeScreen } from './components/HomeScreen';
 import { LobbyScreen } from './components/LobbyScreen';
+import { QuickGameSearchModal } from './components/QuickGameSearchModal';
 import { useRoom } from './hooks/useRoom';
 import { sound } from './lib/sound';
 import type { GameId } from './types/game';
@@ -24,6 +25,8 @@ export default function App() {
     isBusy,
     isGeneratingQuestions,
     error,
+    roomNotice,
+    dismissRoomNotice,
     setPlayerName,
     setAvatarId,
     createRoom,
@@ -49,6 +52,8 @@ export default function App() {
     updateBuzzerSettings,
     updateFlagsSettings,
     updateProverbsSettings,
+    updateRoyalRumbleSettings,
+    updateWordRushSettings,
     startGame,
     startNextBaraRound,
     markBaraReady,
@@ -65,13 +70,15 @@ export default function App() {
     restartMeenGame,
     simulateDemoMeenVotes,
     assignCodenamesPlayer,
+    updateCodenamesSettings,
     shuffleCodenamesTeams,
+    resetCodenamesTeams,
+    resetCodenamesTable,
     launchCodenamesBoard,
     submitCodenamesClue,
     guessCodenamesCard,
     endCodenamesTurn,
     openCodenamesTeamSetup,
-    simulateDemoCodenamesStep,
     chooseDrawWord,
     syncDrawStrokes,
     submitDrawGuess,
@@ -182,9 +189,24 @@ export default function App() {
     adjustProverbsPlayerScore,
     nextProverbsRound,
     restartProverbsGame,
+    submitRoyalRumbleAnswer,
+    revealRoyalRumbleRound,
+    judgeRoyalRumbleRound,
+    nextRoyalRumbleRound,
+    restartRoyalRumbleGame,
+    startWordRushLetterRound,
+    addWordRushWord,
+    removeWordRushWord,
+    endWordRushWriting,
+    toggleWordRushWordApproval,
+    bulkSetWordRushPlayerWords,
+    finalizeWordRushRound,
+    nextWordRushRound,
+    restartWordRushGame,
     returnToLobby,
     kickPlayer,
     updatePlayerAvatar,
+    updatePlayerName,
     updateTimerEnabled,
     updateUseAiQuestions,
     resetScores,
@@ -193,6 +215,7 @@ export default function App() {
 
   const [isMuted, setIsMuted] = useState(() => sound.isMuted());
   const [guideGameId, setGuideGameId] = useState<GameId | null>(null);
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false);
 
   const handleToggleMute = () => {
     const nextMuted = sound.toggleMute();
@@ -211,6 +234,21 @@ export default function App() {
           ? 'game'
           : 'lobby';
 
+  useEffect(() => {
+    if (activeScreen === 'game') {
+      setQuickSearchOpen(false);
+      return;
+    }
+    const handleShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [activeScreen]);
+
   return (
     <div className="min-h-svh flex flex-col">
       <Header
@@ -219,10 +257,83 @@ export default function App() {
         isMuted={isMuted}
         connectionStatus={connectionStatus}
         isReconnecting={isReconnecting}
+        onOpenGameSearch={
+          activeScreen === 'home' || activeScreen === 'lobby'
+            ? () => {
+                sound.click();
+                setQuickSearchOpen(true);
+              }
+            : undefined
+        }
         onOpenGameGuide={(id) => setGuideGameId(id)}
         onToggleMute={handleToggleMute}
         onLeaveRoom={leaveRoom}
       />
+
+      <AnimatePresence>
+        {roomNotice && (
+          <motion.div
+            key={`${roomNotice.tone}-${roomNotice.message}`}
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.2 }}
+            className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-3"
+          >
+            <div
+              role="alert"
+              className={`rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 shadow-lg ${
+                roomNotice.tone === 'kicked'
+                  ? 'bg-rose-500/15 border-rose-400/40 text-rose-100'
+                  : roomNotice.tone === 'host'
+                    ? 'bg-amber-400/15 border-amber-400/45 text-amber-50'
+                    : 'bg-sky-500/12 border-sky-400/35 text-sky-100'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`w-9 h-9 rounded-xl shrink-0 flex items-center justify-center border ${
+                    roomNotice.tone === 'kicked'
+                      ? 'bg-rose-500/20 border-rose-400/40 text-rose-300'
+                      : roomNotice.tone === 'host'
+                        ? 'bg-amber-400/20 border-amber-400/45 text-amber-300'
+                        : 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+                  }`}
+                >
+                  {roomNotice.tone === 'kicked' ? (
+                    <ShieldAlert className="w-4.5 h-4.5" />
+                  ) : roomNotice.tone === 'host' ? (
+                    <Crown className="w-4.5 h-4.5" />
+                  ) : (
+                    <Info className="w-4.5 h-4.5" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold opacity-85">
+                    {roomNotice.tone === 'kicked'
+                      ? 'تم إخراجك من الغرفة'
+                      : roomNotice.tone === 'host'
+                        ? 'تحديث صلاحية الهوست'
+                        : 'تنبيه الجلسة'}
+                  </p>
+                  <p className="text-sm font-semibold leading-snug">{roomNotice.message}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.click();
+                  dismissRoomNotice();
+                }}
+                aria-label="إغلاق التنبيه"
+                className="w-8 h-8 rounded-xl shrink-0 flex items-center justify-center bg-white/5 hover:bg-white/10 text-slate-200 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <main className="flex-1 pb-[calc(1rem+env(safe-area-inset-bottom))]">
         <AnimatePresence mode="wait">
@@ -286,6 +397,8 @@ export default function App() {
               onUpdateBuzzerSettings={updateBuzzerSettings}
               onUpdateFlagsSettings={updateFlagsSettings}
               onUpdateProverbsSettings={updateProverbsSettings}
+              onUpdateRoyalRumbleSettings={updateRoyalRumbleSettings}
+              onUpdateWordRushSettings={updateWordRushSettings}
               onAddCustomWyrQuestion={addCustomWyrQuestion}
               onStartGame={startGame}
               isGeneratingQuestions={isGeneratingQuestions}
@@ -323,13 +436,15 @@ export default function App() {
               onRestartMeenGame={restartMeenGame}
               onSimulateDemoMeenVotes={simulateDemoMeenVotes}
               onAssignCodenamesPlayer={assignCodenamesPlayer}
+              onUpdateCodenamesSettings={updateCodenamesSettings}
               onShuffleCodenamesTeams={shuffleCodenamesTeams}
+              onResetCodenamesTeams={resetCodenamesTeams}
+              onResetCodenamesTable={resetCodenamesTable}
               onLaunchCodenamesBoard={launchCodenamesBoard}
               onSubmitCodenamesClue={submitCodenamesClue}
               onGuessCodenamesCard={guessCodenamesCard}
               onEndCodenamesTurn={endCodenamesTurn}
               onOpenCodenamesTeamSetup={openCodenamesTeamSetup}
-              onSimulateDemoCodenamesStep={simulateDemoCodenamesStep}
               onChooseDrawWord={chooseDrawWord}
               onSyncDrawStrokes={syncDrawStrokes}
               onSubmitDrawGuess={submitDrawGuess}
@@ -440,8 +555,26 @@ export default function App() {
               onAdjustProverbsScore={adjustProverbsPlayerScore}
               onNextProverbsRound={nextProverbsRound}
               onRestartProverbsGame={restartProverbsGame}
+              onSubmitRoyalRumbleAnswer={submitRoyalRumbleAnswer}
+              onRevealRoyalRumbleRound={revealRoyalRumbleRound}
+              onJudgeRoyalRumbleRound={judgeRoyalRumbleRound}
+              onNextRoyalRumbleRound={nextRoyalRumbleRound}
+              onRestartRoyalRumbleGame={restartRoyalRumbleGame}
+              onStartWordRushLetterRound={startWordRushLetterRound}
+              onAddWordRushWord={addWordRushWord}
+              onRemoveWordRushWord={removeWordRushWord}
+              onEndWordRushWriting={endWordRushWriting}
+              onToggleWordRushWordApproval={toggleWordRushWordApproval}
+              onBulkSetWordRushPlayerWords={bulkSetWordRushPlayerWords}
+              onFinalizeWordRushRound={finalizeWordRushRound}
+              onNextWordRushRound={nextWordRushRound}
+              onRestartWordRushGame={restartWordRushGame}
               onReturnToLobby={returnToLobby}
+              onLeaveRoom={leaveRoom}
               onKickPlayer={kickPlayer}
+              onUpdatePlayerAvatar={updatePlayerAvatar}
+              onUpdatePlayerName={updatePlayerName}
+              onOpenGameGuide={(id) => setGuideGameId(id)}
             />
           )}
         </AnimatePresence>
@@ -457,6 +590,15 @@ export default function App() {
         gameId={guideGameId}
         onSelectGuideGame={(id) => setGuideGameId(id)}
         onClose={() => setGuideGameId(null)}
+      />
+
+      <QuickGameSearchModal
+        open={quickSearchOpen}
+        canSelectGame={activeScreen === 'lobby' && isHost}
+        selectedGameId={activeScreen === 'lobby' ? room?.selectedGameId ?? null : null}
+        onClose={() => setQuickSearchOpen(false)}
+        onSelectGame={(id) => selectGame(id)}
+        onOpenGameGuide={(id) => setGuideGameId(id)}
       />
     </div>
   );

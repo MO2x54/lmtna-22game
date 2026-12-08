@@ -128,6 +128,14 @@ import {
   applyProverbsAnswer,
   chooseProverbsBotAnswer,
 } from './proverbsEngine';
+import {
+  applyRoyalRumbleAnswer,
+  pickBotRoyalRumbleAnswer,
+} from './royalRumbleEngine';
+import {
+  applyAddWordRushWord,
+  pickBotWordRushWord,
+} from './wordRushEngine';
 import { getServerNow } from './serverTime';
 
 export interface BotDifficultyOption {
@@ -1011,6 +1019,26 @@ export function hasPendingBotAction(room: RoomState | null): boolean {
     return false;
   }
 
+  if (room.selectedGameId === 'royal-rumble' && room.royalRumbleGame) {
+    const game = room.royalRumbleGame;
+    if (game.phase === 'writing') {
+      return bots.some((b) => !game.answers?.[b.id]);
+    }
+    return false;
+  }
+
+  if (room.selectedGameId === 'word-rush' && room.wordRushGame) {
+    const game = room.wordRushGame;
+    if (game.phase === 'writing' && game.currentLetter) {
+      return bots.some((b) => {
+        const diff = getEffectiveBotDifficulty(b);
+        const existing = game.wordsByPlayer?.[b.id] ?? [];
+        return Boolean(pickBotWordRushWord(game.currentLetter, diff, existing));
+      });
+    }
+    return false;
+  }
+
   return false;
 }
 
@@ -1829,7 +1857,7 @@ export function applySingleBotTick(room: RoomState): {
     }
 
     const difficulty = getEffectiveBotDifficulty(players[activeId]);
-    const pickIdx = chooseBotShayebDrawIndex(game, activeId, difficulty);
+    const pickIdx = chooseBotShayebDrawIndex(game, activeId, difficulty, players);
     if (pickIdx === null) return { changed: false, nextRoom: room };
 
     const resolved = applyShayebDraw(room, game, activeId, pickIdx);
@@ -2283,6 +2311,70 @@ export function applySingleBotTick(room: RoomState): {
         ...room,
         proverbsGame: resolved.proverbsGame,
         scores: resolved.scores ?? room.scores,
+        updatedAt: Date.now(),
+      },
+    };
+  }
+
+  // ---------------- 22) ROYAL RUMBLE (الرويال رامبل) ----------------
+  if (room.selectedGameId === 'royal-rumble' && room.royalRumbleGame) {
+    const game = room.royalRumbleGame;
+    if (game.phase !== 'writing') return { changed: false, nextRoom: room };
+
+    const pendingBots = bots.filter((b) => !game.answers?.[b.id]);
+    if (pendingBots.length === 0) return { changed: false, nextRoom: room };
+
+    const bot = pendingBots[Math.floor(Math.random() * pendingBots.length)];
+    const difficulty = getEffectiveBotDifficulty(bot);
+    const answerText = pickBotRoyalRumbleAnswer(
+      game.currentPrompt,
+      difficulty,
+      game.answers ?? {},
+    );
+    const resolved = applyRoyalRumbleAnswer(room, game, bot.id, answerText);
+    if (resolved.royalRumbleGame === game) {
+      return { changed: false, nextRoom: room };
+    }
+
+    return {
+      changed: true,
+      nextRoom: {
+        ...room,
+        royalRumbleGame: resolved.royalRumbleGame,
+        scores: resolved.scores ?? room.scores,
+        updatedAt: Date.now(),
+      },
+    };
+  }
+
+  // ---------------- 23) WORD RUSH (لعبة الكلمات) ----------------
+  if (room.selectedGameId === 'word-rush' && room.wordRushGame) {
+    const game = room.wordRushGame;
+    if (game.phase !== 'writing' || !game.currentLetter) {
+      return { changed: false, nextRoom: room };
+    }
+
+    const eligibleBots = bots.filter((b) => {
+      const diff = getEffectiveBotDifficulty(b);
+      const existing = game.wordsByPlayer?.[b.id] ?? [];
+      return Boolean(pickBotWordRushWord(game.currentLetter, diff, existing));
+    });
+    if (eligibleBots.length === 0) return { changed: false, nextRoom: room };
+
+    const bot = eligibleBots[Math.floor(Math.random() * eligibleBots.length)];
+    const diff = getEffectiveBotDifficulty(bot);
+    const existing = game.wordsByPlayer?.[bot.id] ?? [];
+    const word = pickBotWordRushWord(game.currentLetter, diff, existing);
+    if (!word) return { changed: false, nextRoom: room };
+
+    const nextGame = applyAddWordRushWord(room, game, bot.id, word);
+    if (nextGame === game) return { changed: false, nextRoom: room };
+
+    return {
+      changed: true,
+      nextRoom: {
+        ...room,
+        wordRushGame: nextGame,
         updatedAt: Date.now(),
       },
     };

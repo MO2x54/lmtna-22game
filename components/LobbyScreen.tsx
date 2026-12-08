@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bot,
@@ -17,10 +17,13 @@ import {
   Plus,
   RotateCcw,
   ScrollText,
+  Search,
   ShieldCheck,
   Sparkles,
   Sun,
+  Swords,
   Timer,
+  Type,
   Users,
   X,
 } from 'lucide-react';
@@ -140,6 +143,19 @@ import {
   PROVERBS_ANSWER_MODES,
   PROVERBS_CATEGORIES,
 } from '../data/proverbsData';
+import {
+  DEFAULT_ROYAL_RUMBLE_SETTINGS,
+  getRoyalRumbleCategoryLabel,
+  ROYAL_RUMBLE_CATEGORIES,
+} from '../data/royalRumbleData';
+import {
+  DEFAULT_WORD_RUSH_SETTINGS,
+  getWordRushLetterModeLabel,
+  getWordRushTieRuleLabel,
+  WORD_RUSH_LETTER_MODES,
+  WORD_RUSH_MIN_PLAYERS,
+  WORD_RUSH_TIE_RULES,
+} from '../data/wordRushData';
 import { FLAGS_MIN_PLAYERS } from '../lib/flagsEngine';
 import { PROVERBS_MIN_PLAYERS } from '../lib/proverbsEngine';
 import { BUZZER_MIN_PLAYERS } from '../lib/buzzerEngine';
@@ -154,6 +170,7 @@ import {
   formatAutoAdvanceSummary,
   normalizeAutoAdvanceSec,
 } from '../lib/autoAdvance';
+import { filterGamesByQuery } from '../lib/gameSearch';
 import { sound } from '../lib/sound';
 import { QuizRoundSettingsPanel } from './QuizRoundSettingsPanel';
 import type {
@@ -203,6 +220,8 @@ import type {
   ProverbsCategoryId,
   ProverbsSettings,
   RoomState,
+  RoyalRumbleCategoryId,
+  RoyalRumbleSettings,
   SharedQuizCategoryId,
   SnakesLaddersSettings,
   SnakesLaddersSpeed,
@@ -219,6 +238,9 @@ import type {
   WhoAmIDurationOption,
   WhoAmIRoundsOption,
   WhoAmISettings,
+  WordRushLetterMode,
+  WordRushSettings,
+  WordRushTieRule,
   WyrCategoryId,
   WyrDurationOption,
   WyrRoundsOption,
@@ -253,6 +275,8 @@ const GAME_LOBBY_CATEGORY: Record<GameId, Exclude<LobbyCategoryFilter, 'all'>> =
   buzzer: 'quiz',
   flags: 'quiz',
   proverbs: 'quiz',
+  'royal-rumble': 'party',
+  'word-rush': 'quiz',
   'snakes-ladders': 'board',
   'bank-alhaz': 'board',
   ludo: 'board',
@@ -288,6 +312,8 @@ interface LobbyScreenProps {
   onUpdateBuzzerSettings: (settings: BuzzerSettings) => void;
   onUpdateFlagsSettings: (settings: FlagsSettings) => void;
   onUpdateProverbsSettings: (settings: ProverbsSettings) => void;
+  onUpdateRoyalRumbleSettings: (settings: RoyalRumbleSettings) => void;
+  onUpdateWordRushSettings: (settings: WordRushSettings) => void;
   onAddCustomWyrQuestion: (optionA: string, optionB: string) => Promise<boolean>;
   onStartGame: () => void;
   isGeneratingQuestions?: boolean;
@@ -351,6 +377,8 @@ export function LobbyScreen({
   onUpdateBuzzerSettings,
   onUpdateFlagsSettings,
   onUpdateProverbsSettings,
+  onUpdateRoyalRumbleSettings,
+  onUpdateWordRushSettings,
   onAddCustomWyrQuestion,
   onStartGame,
   isGeneratingQuestions = false,
@@ -367,6 +395,9 @@ export function LobbyScreen({
   const [isAddingBot, setIsAddingBot] = useState(false);
   const [customLetterCategoryInput, setCustomLetterCategoryInput] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<LobbyCategoryFilter>('all');
+  const [gameSearchOpen, setGameSearchOpen] = useState(false);
+  const [gameSearchQuery, setGameSearchQuery] = useState('');
+  const gameSearchInputRef = useRef<HTMLInputElement>(null);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [confirmResetScores, setConfirmResetScores] = useState(false);
 
@@ -409,6 +440,10 @@ export function LobbyScreen({
     room.flagsSettings ?? DEFAULT_FLAGS_SETTINGS;
   const proverbsSettings: ProverbsSettings =
     room.proverbsSettings ?? DEFAULT_PROVERBS_SETTINGS;
+  const royalRumbleSettings: RoyalRumbleSettings =
+    room.royalRumbleSettings ?? DEFAULT_ROYAL_RUMBLE_SETTINGS;
+  const wordRushSettings: WordRushSettings =
+    room.wordRushSettings ?? DEFAULT_WORD_RUSH_SETTINGS;
   const isBaraSelected = room.selectedGameId === 'bara-elsalfa';
   const isMeenSelected = room.selectedGameId === 'meen-feena';
   const isCodenamesSelected = room.selectedGameId === 'codenames';
@@ -431,6 +466,8 @@ export function LobbyScreen({
   const isBuzzerSelected = room.selectedGameId === 'buzzer';
   const isFlagsSelected = room.selectedGameId === 'flags';
   const isProverbsSelected = room.selectedGameId === 'proverbs';
+  const isRoyalRumbleSelected = room.selectedGameId === 'royal-rumble';
+  const isWordRushSelected = room.selectedGameId === 'word-rush';
   const requiredMinPlayers = isBaraSelected
     ? BARA_MIN_PLAYERS
     : isMeenSelected
@@ -475,7 +512,11 @@ export function LobbyScreen({
                                             ? FLAGS_MIN_PLAYERS
                                             : isProverbsSelected
                                               ? PROVERBS_MIN_PLAYERS
-                                              : 1;
+                                              : isRoyalRumbleSelected
+                                                ? 2
+                                                : isWordRushSelected
+                                                  ? WORD_RUSH_MIN_PLAYERS
+                                                  : 1;
   const needsMorePlayers =
     (isBaraSelected ||
       isMeenSelected ||
@@ -498,7 +539,9 @@ export function LobbyScreen({
       isTriviaSelected ||
       isBuzzerSelected ||
       isFlagsSelected ||
-      isProverbsSelected) &&
+      isProverbsSelected ||
+      isRoyalRumbleSelected ||
+      isWordRushSelected) &&
     players.length < requiredMinPlayers;
 
   const handleCopyCode = async () => {
@@ -983,6 +1026,53 @@ export function LobbyScreen({
     });
   };
 
+  const handleRoyalRumbleCategoryChange = (category: RoyalRumbleCategoryId) => {
+    if (!isHost) return;
+    onUpdateRoyalRumbleSettings({ ...royalRumbleSettings, category });
+  };
+
+  const handleRoyalRumbleRoundsChange = (totalRounds: number) => {
+    if (!isHost) return;
+    onUpdateRoyalRumbleSettings({
+      ...royalRumbleSettings,
+      totalRounds: Math.min(25, Math.max(3, Math.round(totalRounds))),
+    });
+  };
+
+  const handleRoyalRumbleDurationChange = (roundDurationSec: number) => {
+    if (!isHost) return;
+    onUpdateRoyalRumbleSettings({
+      ...royalRumbleSettings,
+      roundDurationSec: roundDurationSec <= 0 ? 0 : Math.min(120, Math.max(10, Math.round(roundDurationSec))),
+    });
+  };
+
+  const handleWordRushLetterModeChange = (letterMode: WordRushLetterMode) => {
+    if (!isHost) return;
+    onUpdateWordRushSettings({ ...wordRushSettings, letterMode });
+  };
+
+  const handleWordRushTieRuleChange = (tieRule: WordRushTieRule) => {
+    if (!isHost) return;
+    onUpdateWordRushSettings({ ...wordRushSettings, tieRule });
+  };
+
+  const handleWordRushRoundsChange = (totalRounds: number) => {
+    if (!isHost) return;
+    onUpdateWordRushSettings({
+      ...wordRushSettings,
+      totalRounds: Math.min(20, Math.max(2, Math.round(totalRounds))),
+    });
+  };
+
+  const handleWordRushDurationChange = (roundDurationSec: number) => {
+    if (!isHost) return;
+    onUpdateWordRushSettings({
+      ...wordRushSettings,
+      roundDurationSec: Math.min(120, Math.max(15, Math.round(roundDurationSec))),
+    });
+  };
+
   const handleWhoAmIDurationChange = (turnDurationSec: WhoAmIDurationOption) => {
     if (!isHost) return;
     onUpdateWhoAmISettings({ ...whoAmISettings, turnDurationSec });
@@ -1023,10 +1113,18 @@ export function LobbyScreen({
     BOT_DIFFICULTY_OPTIONS.find((opt) => opt.id === selectedBotDifficulty) ??
     BOT_DIFFICULTY_OPTIONS[1];
 
-  const filteredGames =
-    categoryFilter === 'all'
-      ? GAMES
-      : GAMES.filter((g) => GAME_LOBBY_CATEGORY[g.id] === categoryFilter);
+  const categoryFilteredGames = useMemo(
+    () =>
+      categoryFilter === 'all'
+        ? GAMES
+        : GAMES.filter((g) => GAME_LOBBY_CATEGORY[g.id] === categoryFilter),
+    [categoryFilter],
+  );
+
+  const filteredGames = useMemo(
+    () => filterGamesByQuery(categoryFilteredGames, gameSearchQuery),
+    [categoryFilteredGames, gameSearchQuery],
+  );
 
   return (
     <motion.div
@@ -1034,41 +1132,45 @@ export function LobbyScreen({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="max-w-[1400px] mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5"
+      className="max-w-[1400px] mx-auto px-3.5 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5"
     >
       {/* Compact Top Room Code & Invite Strip */}
       <section
         aria-label="معلومات الغرفة ومشاركتها"
-        className="rounded-3xl bg-[#161F33] border border-white/[0.08] px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
+        className="rounded-3xl bg-[#161F33] border border-white/[0.08] px-4 py-3.5 sm:px-5 lg:px-6 sm:py-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4 min-w-0"
       >
-        <div className="flex items-center gap-3.5 flex-wrap">
-          <span className="text-xs font-semibold text-slate-400">كود الغرفة</span>
-          <span
-            dir="ltr"
-            className="font-mono text-2xl sm:text-3xl font-bold tracking-[0.26em] text-amber-300 tabular-nums select-all"
-          >
-            {room.code}
-          </span>
-          <span className="hidden md:inline text-xs text-slate-400">
+        <div className="flex items-center justify-between sm:justify-start gap-3 flex-wrap min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <span className="text-xs font-semibold text-slate-400 whitespace-nowrap">
+              كود الغرفة
+            </span>
+            <span
+              dir="ltr"
+              className="font-mono text-xl sm:text-2xl lg:text-3xl font-bold tracking-[0.24em] text-amber-300 tabular-nums select-all"
+            >
+              {room.code}
+            </span>
+          </div>
+          <span className="hidden lg:inline text-xs text-slate-400 truncate">
             شارك الكود أو الرابط مع أصحابك للانضمام
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 w-full sm:w-auto min-w-0">
           <motion.button
             type="button"
             whileTap={{ scale: 0.96 }}
             onClick={handleCopyCode}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[#0E1525] border border-white/10 hover:border-amber-400/40 text-slate-100 text-xs sm:text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="min-h-[40px] px-3 sm:px-3.5 rounded-xl bg-[#0E1525] border border-white/10 hover:border-amber-400/40 text-slate-100 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             {copiedType === 'code' ? (
               <>
-                <Check className="w-4 h-4 text-emerald-400" />
+                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span className="text-emerald-300">تم نسخ الكود</span>
               </>
             ) : (
               <>
-                <Copy className="w-4 h-4 text-amber-400" />
+                <Copy className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>نسخ الكود</span>
               </>
             )}
@@ -1078,16 +1180,16 @@ export function LobbyScreen({
             type="button"
             whileTap={{ scale: 0.96 }}
             onClick={handleCopyInviteLink}
-            className="min-h-[40px] px-3.5 rounded-xl bg-amber-400/15 border border-amber-400/35 hover:bg-amber-400/25 text-amber-200 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="min-h-[40px] px-3 sm:px-3.5 rounded-xl bg-amber-400/15 border border-amber-400/35 hover:bg-amber-400/25 text-amber-200 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             {copiedType === 'link' ? (
               <>
-                <Check className="w-4 h-4 text-emerald-400" />
+                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span className="text-emerald-300">تم نسخ الرابط</span>
               </>
             ) : (
               <>
-                <Link2 className="w-4 h-4 text-amber-300" />
+                <Link2 className="w-4 h-4 text-amber-300 shrink-0" />
                 <span>نسخ رابط الدعوة</span>
               </>
             )}
@@ -1096,31 +1198,34 @@ export function LobbyScreen({
       </section>
 
       {/* Main 2-Column Lobby Workspace: Sticky Right Settings/Launch Panel (order-1) + Left Catalog/Players (order-2) */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5 items-start">
         {/* Left Main Workspace in RTL (order-2): Compact Players Bar + Compact Filtered Games Grid */}
-        <div className="order-2 md:col-span-6 lg:col-span-7 space-y-5 min-w-0">
+        <div className="order-2 md:col-span-6 lg:col-span-7 space-y-4 sm:space-y-5 min-w-0">
           {/* Compact Players + Quick Bot Adder */}
           <section
             aria-label="اللاعبون في الغرفة"
-            className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-3.5"
+            className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-3.5 min-w-0 overflow-hidden"
           >
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <Users className="w-5 h-5 text-amber-400 shrink-0" />
-                <h2 className="font-display font-bold text-base sm:text-lg text-white">
+            {/* Row 1: Players Count + Personal/Score Actions */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <Users className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0" />
+                <h2 className="font-display font-bold text-base sm:text-lg text-white whitespace-nowrap">
                   اللاعبون
                 </h2>
-                <span className="text-xs font-bold text-slate-400 tabular-nums">
+                <span className="text-xs font-bold text-slate-400 tabular-nums whitespace-nowrap">
                   ({players.length} / {MEEN_ELAQRAB_MAX_PLAYERS})
                 </span>
+              </div>
 
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     sound.click();
                     setAvatarPickerOpen((prev) => !prev);
                   }}
-                  className={`min-h-[32px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                     avatarPickerOpen
                       ? 'bg-amber-400/20 border-amber-400 text-amber-200'
                       : 'bg-[#0E1525] border-white/10 hover:border-amber-400/40 text-slate-200'
@@ -1136,82 +1241,85 @@ export function LobbyScreen({
                       sound.click();
                       setConfirmResetScores(true);
                     }}
-                    className="min-h-[32px] px-2.5 rounded-xl bg-[#0E1525] border border-white/10 hover:border-rose-400/45 text-rose-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[36px] px-3 rounded-xl bg-[#0E1525] border border-white/10 hover:border-rose-400/45 text-rose-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                     <span>تصفير النقاط</span>
                   </button>
                 )}
 
                 {isHost && hasAnyScore && confirmResetScores && (
-                  <div className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/15 border border-rose-400/35 px-2.5 py-1">
-                    <span className="text-[11px] font-bold text-rose-200">تأكيد تصفير النقاط؟</span>
+                  <div className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/15 border border-rose-400/35 px-2.5 py-1 shrink-0">
+                    <span className="text-[11px] font-bold text-rose-200 whitespace-nowrap">
+                      تصفير النقاط؟
+                    </span>
                     <button
                       type="button"
                       onClick={async () => {
                         setConfirmResetScores(false);
                         await onResetScores();
                       }}
-                      className="min-h-[26px] px-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                      className="min-h-[28px] px-2.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors"
                     >
-                      نعم، صفّر
+                      تأكيد
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmResetScores(false)}
-                      className="min-h-[26px] px-2 rounded-lg bg-[#0E1525] text-slate-300 hover:text-white text-[11px] font-semibold cursor-pointer transition-colors"
+                      className="min-h-[28px] px-2 rounded-lg bg-[#0E1525] text-slate-300 hover:text-white text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
                     >
                       إلغاء
                     </button>
                   </div>
                 )}
               </div>
-
-              {isHost && (
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <div
-                    className="inline-flex items-center rounded-xl bg-[#0E1525] border border-white/[0.08] p-0.5"
-                    role="radiogroup"
-                    aria-label="اختيار مستوى البوت"
-                  >
-                    {BOT_DIFFICULTY_OPTIONS.map((option) => {
-                      const active = selectedBotDifficulty === option.id;
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => {
-                            sound.click();
-                            setSelectedBotDifficulty(option.id);
-                          }}
-                          className={`min-h-[32px] px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-amber-400/20 text-amber-200 font-bold'
-                              : 'text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          {option.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.96 }}
-                    disabled={players.length >= MEEN_ELAQRAB_MAX_PLAYERS || isAddingBot}
-                    onClick={handleAddBotClick}
-                    className="min-h-[36px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
-                    <Bot className="w-3.5 h-3.5" />
-                    <span>أضف بوت ({selectedDifficultyOption.label})</span>
-                  </motion.button>
-                </div>
-              )}
             </div>
+
+            {/* Row 2: Host Bot Controls Bar (Wraps cleanly without overflow on tablet & mobile) */}
+            {isHost && (
+              <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5 min-w-0">
+                <div
+                  className="grid grid-cols-3 items-center rounded-xl bg-[#0E1525] border border-white/[0.08] p-1 gap-1 flex-1 min-w-[180px] lg:flex-initial"
+                  role="radiogroup"
+                  aria-label="اختيار مستوى البوت"
+                >
+                  {BOT_DIFFICULTY_OPTIONS.map((option) => {
+                    const active = selectedBotDifficulty === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          sound.click();
+                          setSelectedBotDifficulty(option.id);
+                        }}
+                        className={`min-w-0 min-h-[32px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                          active
+                            ? 'bg-amber-400/20 text-amber-200 font-bold'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  disabled={players.length >= MEEN_ELAQRAB_MAX_PLAYERS || isAddingBot}
+                  onClick={handleAddBotClick}
+                  className="flex-1 lg:flex-initial min-w-0 max-w-full min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-xs inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Plus className="w-3.5 h-3.5 stroke-[2.75] shrink-0" />
+                  <Bot className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">أضف بوت ({selectedDifficultyOption.label})</span>
+                </motion.button>
+              </div>
+            )}
 
             <AnimatePresence initial={false}>
               {avatarPickerOpen && (
@@ -1223,19 +1331,19 @@ export function LobbyScreen({
                   className="rounded-2xl bg-[#0E1525] border border-amber-400/25 p-3.5 space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-amber-200">
+                    <span className="text-xs font-bold text-amber-200 leading-snug">
                       اختر شخصيتك داخل الغرفة (الشخصيات المختارة لغيرك مقفلة)
                     </span>
                     <button
                       type="button"
                       onClick={() => setAvatarPickerOpen(false)}
                       aria-label="إغلاق قائمة الشخصيات"
-                      className="min-h-[28px] min-w-[28px] rounded-lg text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+                      className="min-h-[30px] min-w-[30px] rounded-lg text-slate-400 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
-                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+                  <div className="grid grid-cols-4 sm:grid-cols-7 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-2">
                     {AVATARS.map((avatar) => {
                       const isSelected = avatar.id === currentPlayerAvatarId;
                       const taken = isAvatarTakenInRoom(
@@ -1266,7 +1374,7 @@ export function LobbyScreen({
                           <span className="text-xl leading-none" aria-hidden="true">
                             {avatar.emoji}
                           </span>
-                          <span className="text-[9.5px] font-semibold text-slate-300 leading-tight truncate max-w-full">
+                          <span className="text-[10px] font-semibold text-slate-300 leading-tight truncate max-w-full">
                             {avatar.label}
                           </span>
                           {taken && (
@@ -1282,7 +1390,7 @@ export function LobbyScreen({
               )}
             </AnimatePresence>
 
-            <ul className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+            <ul className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-2.5">
               {players.map((player) => {
                 const avatar = getAvatarById(player.avatarId);
                 const playerIsHost = player.id === room.hostId;
@@ -1305,7 +1413,7 @@ export function LobbyScreen({
                     initial={{ opacity: 0, scale: 0.96 }}
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ duration: 0.16 }}
-                    className="rounded-2xl bg-[#0E1525] border border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2"
+                    className="min-w-0 rounded-2xl bg-[#0E1525] border border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div
@@ -1373,19 +1481,63 @@ export function LobbyScreen({
 
           {/* Compact Filterable Games Grid */}
           <section aria-label="اختر اللعبة" className="space-y-3.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-baseline gap-2.5">
-                <h2 className="font-display font-bold text-lg sm:text-xl text-white">
-                  اختر اللعبة
-                </h2>
-                <span className="text-xs text-slate-400">
-                  {isHost ? 'اضغط لتحديد اللعبة وضبطها' : 'يختارها صاحب الغرفة'}
-                </span>
+            <div className="space-y-3">
+              {/* Row 1: Section Title + Compact Quick Search Toggle/Input */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-baseline gap-2 min-w-0">
+                  <h2 className="font-display font-bold text-base sm:text-lg lg:text-xl text-white whitespace-nowrap">
+                    اختر اللعبة
+                  </h2>
+                  <span className="hidden sm:inline text-xs text-slate-400 truncate">
+                    {isHost ? 'اضغط لتحديد اللعبة وضبطها' : 'يختارها صاحب الغرفة'}
+                  </span>
+                </div>
+
+                {gameSearchOpen || gameSearchQuery ? (
+                  <div className="flex items-center gap-2 w-full sm:w-64 min-h-[38px] px-3 rounded-xl bg-[#0E1525] border border-amber-400/50 transition-colors">
+                    <Search className="w-4 h-4 text-amber-400 shrink-0" />
+                    <input
+                      ref={gameSearchInputRef}
+                      type="text"
+                      value={gameSearchQuery}
+                      onChange={(e) => setGameSearchQuery(e.target.value)}
+                      placeholder="ابحث عن لعبة..."
+                      aria-label="ابحث عن لعبة"
+                      className="flex-1 min-w-0 bg-transparent text-white placeholder:text-slate-500 text-xs sm:text-sm font-medium outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGameSearchQuery('');
+                        setGameSearchOpen(false);
+                      }}
+                      aria-label="إغلاق البحث"
+                      className="min-h-[28px] min-w-[28px] rounded-lg text-slate-400 hover:text-white inline-flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.click();
+                      setGameSearchOpen(true);
+                      window.setTimeout(() => gameSearchInputRef.current?.focus(), 40);
+                    }}
+                    aria-label="بحث سريع في الألعاب"
+                    title="بحث سريع في الألعاب"
+                    className="min-h-[36px] px-3 rounded-xl bg-[#161F33] border border-white/[0.09] hover:border-amber-400/45 text-slate-300 hover:text-amber-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                  >
+                    <Search className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>بحث</span>
+                  </button>
+                )}
               </div>
 
-              {/* Category Filter Tabs */}
+              {/* Row 2: Disciplined Category Filter Tabs */}
               <div
-                className="flex items-center gap-1.5 flex-wrap"
+                className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 min-w-0"
                 role="tablist"
                 aria-label="تصفية الألعاب حسب التصنيف"
               >
@@ -1405,7 +1557,7 @@ export function LobbyScreen({
                         sound.click();
                         setCategoryFilter(tab.id);
                       }}
-                      className={`min-h-[34px] px-3 rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                      className={`min-h-[36px] px-3 rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                         active
                           ? 'bg-amber-400 text-[#0D1321]'
                           : 'bg-[#161F33] border border-white/[0.08] text-slate-300 hover:border-white/20'
@@ -1425,99 +1577,128 @@ export function LobbyScreen({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3">
-              {filteredGames.map((game) => {
-                const isSelected = game.id === room.selectedGameId;
-
-                return (
-                  <motion.div
-                    key={game.id}
-                    role={isHost ? 'button' : undefined}
-                    tabIndex={isHost ? 0 : undefined}
-                    aria-pressed={isHost ? isSelected : undefined}
-                    whileTap={isHost ? { scale: 0.985 } : undefined}
-                    onClick={() => isHost && onSelectGame(game.id)}
-                    onKeyDown={(e) => {
-                      if (isHost && (e.key === 'Enter' || e.key === ' ')) {
-                        e.preventDefault();
-                        onSelectGame(game.id);
-                      }
+            {filteredGames.length === 0 ? (
+              <div className="rounded-2xl bg-[#161F33] border border-white/[0.08] p-6 text-center space-y-3">
+                <p className="font-display font-bold text-sm sm:text-base text-slate-200">
+                  لا توجد ألعاب مطابقة لـ «{gameSearchQuery}»
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {categoryFilter !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setCategoryFilter('all')}
+                      className="min-h-[36px] px-3.5 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-200 hover:bg-amber-400/25 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      البحث في كل التصنيفات
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGameSearchQuery('');
+                      setGameSearchOpen(false);
                     }}
-                    className={`text-right rounded-2xl overflow-hidden flex flex-col transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
-                      isSelected
-                        ? 'bg-[#1A2640] border-2 border-amber-400 shadow-lg shadow-amber-500/10'
-                        : 'bg-[#161F33] border border-white/[0.08] hover:border-white/20'
-                    } ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
+                    className="min-h-[36px] px-3.5 rounded-xl bg-[#0E1525] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
                   >
-                    <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0E1525]">
-                      <GameArtwork
-                        src={game.imageUrl}
-                        alt={`صورة لعبة ${game.title}`}
-                        title={game.title}
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#161F33] via-transparent to-transparent opacity-85" />
+                    مسح البحث
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-3.5">
+                {filteredGames.map((game) => {
+                  const isSelected = game.id === room.selectedGameId;
 
-                      {isSelected && (
-                        <div className="absolute top-2.5 left-2.5 w-7 h-7 rounded-full bg-amber-400 text-[#0D1321] flex items-center justify-center shadow-md">
-                          <Check className="w-4 h-4 stroke-[2.75]" />
+                  return (
+                    <motion.div
+                      key={game.id}
+                      role={isHost ? 'button' : undefined}
+                      tabIndex={isHost ? 0 : undefined}
+                      aria-pressed={isHost ? isSelected : undefined}
+                      whileTap={isHost ? { scale: 0.985 } : undefined}
+                      onClick={() => isHost && onSelectGame(game.id)}
+                      onKeyDown={(e) => {
+                        if (isHost && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          onSelectGame(game.id);
+                        }
+                      }}
+                      className={`min-w-0 text-right rounded-2xl overflow-hidden flex flex-col transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                        isSelected
+                          ? 'bg-[#1A2640] border-2 border-amber-400 shadow-lg shadow-amber-500/10'
+                          : 'bg-[#161F33] border border-white/[0.08] hover:border-white/20'
+                      } ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
+                    >
+                      <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0E1525]">
+                        <GameArtwork
+                          src={game.imageUrl}
+                          alt={`صورة لعبة ${game.title}`}
+                          title={game.title}
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#161F33] via-transparent to-transparent opacity-85" />
+
+                        {isSelected && (
+                          <div className="absolute top-2.5 left-2.5 w-7 h-7 rounded-full bg-amber-400 text-[#0D1321] flex items-center justify-center shadow-md">
+                            <Check className="w-4 h-4 stroke-[2.75]" />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-3.5 pt-2.5 flex-1 flex flex-col justify-between gap-2.5 w-full">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="font-display font-bold text-[15px] sm:text-base text-white truncate">
+                              {game.title}
+                            </h3>
+                            {isSelected && (
+                              <span className="text-[11px] font-bold text-amber-300 whitespace-nowrap shrink-0">
+                                مختارة
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-300/85 leading-relaxed line-clamp-1">
+                            {game.tagline}
+                          </p>
                         </div>
-                      )}
-                    </div>
 
-                    <div className="p-3.5 pt-2 flex-1 flex flex-col justify-between gap-2 w-full">
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="font-display font-bold text-base text-white truncate">
-                            {game.title}
-                          </h3>
-                          {isSelected && (
-                            <span className="text-[11px] font-bold text-amber-300 whitespace-nowrap shrink-0">
-                              مختارة
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-400 tabular-nums min-w-0">
+                            <span className="whitespace-nowrap">
+                              {game.minPlayers}–{game.maxPlayers} لاعبين
                             </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-300/85 leading-relaxed line-clamp-1">
-                          {game.tagline}
-                        </p>
-                      </div>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate">{game.durationLabel}</span>
+                          </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
-                        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 tabular-nums min-w-0">
-                          <span className="whitespace-nowrap">
-                            {game.minPlayers}–{game.maxPlayers} لاعبين
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="truncate">{game.durationLabel}</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenGameGuide(game.id);
+                            }}
+                            aria-label={`تعليمات لعبة ${game.title}`}
+                            className="min-h-[30px] px-2.5 rounded-lg bg-[#0E1525] border border-white/10 hover:border-amber-400/50 text-amber-200 hover:text-amber-100 text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                          >
+                            <Info className="w-3 h-3 text-amber-400 shrink-0" />
+                            <span>الشرح</span>
+                          </button>
                         </div>
-
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenGameGuide(game.id);
-                          }}
-                          aria-label={`تعليمات لعبة ${game.title}`}
-                          className="min-h-[28px] px-2 rounded-lg bg-[#0E1525] border border-white/10 hover:border-amber-400/50 text-amber-200 hover:text-amber-100 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                        >
-                          <Info className="w-3 h-3 text-amber-400 shrink-0" />
-                          <span>الشرح</span>
-                        </button>
                       </div>
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </div>
+                    </motion.div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         </div>
 
-        {/* Right-Side Settings & Launch Panel in RTL (order-1): All Settings Visible Without Scroll */}
+        {/* Right-Side Settings & Launch Panel in RTL (order-1): Natural Vertical Flow */}
         <aside
           aria-label="إعدادات اللعبة المختارة وبدء اللعب"
-          className="order-1 md:col-span-6 lg:col-span-5 md:sticky md:top-20 rounded-3xl bg-[#161F33] border border-white/[0.08] overflow-hidden flex flex-col shadow-xl shadow-black/25"
+          className="order-1 md:col-span-6 lg:col-span-5 min-w-0 rounded-3xl bg-[#161F33] border border-white/[0.08] overflow-hidden flex flex-col shadow-xl shadow-black/25"
         >
-          {/* Compact Header */}
-          <div className="px-4 py-3 sm:px-5 sm:py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0 bg-[#182339]">
+          {/* Settings Header */}
+          <div className="px-4 py-3.5 sm:px-5 border-b border-white/[0.08] flex items-center justify-between gap-3 bg-[#182339]">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl overflow-hidden bg-[#0E1525] border border-white/10 shrink-0">
                 <GameArtwork
@@ -1548,8 +1729,8 @@ export function LobbyScreen({
             </button>
           </div>
 
-          {/* Full Unclipped Settings Body */}
-          <div className="px-4 py-3.5 sm:px-5 sm:py-4 space-y-3">
+          {/* Natural Stacked Settings Body */}
+          <div className="px-4 py-4 sm:px-5 sm:py-5 flex flex-col gap-4 min-w-0">
             {isCodenamesSelected && (
               <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-4 space-y-2">
                 <p className="font-display font-bold text-sm text-white">
@@ -1592,7 +1773,7 @@ export function LobbyScreen({
 
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="اختيار قسم الكلمات"
                     >
@@ -1605,7 +1786,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleCategoryChange(cat.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-right transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -1698,7 +1879,7 @@ export function LobbyScreen({
 
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="اختيار نوع الأسئلة"
                     >
@@ -1711,7 +1892,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleMeenCategoryChange(cat.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-right transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -1771,46 +1952,51 @@ export function LobbyScreen({
                 </div>
 
                 {/* Auto-advance transition selector */}
-                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
-                    <Clock className="w-4 h-4 text-amber-400" />
-                    <span>الانتقال للسؤال التالي</span>
-                  </div>
-                  {isHost ? (
-                    <div
-                      className="flex flex-wrap gap-2"
-                      role="radiogroup"
-                      aria-label="طريقة الانتقال للسؤال التالي في مين فينا"
-                    >
-                      {AUTO_ADVANCE_OPTIONS.map((opt) => {
-                        const active = normalizeAutoAdvanceSec(meenSettings.autoAdvanceSec) === opt.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            onClick={() => {
-                              sound.click();
-                              handleMeenAutoAdvanceChange(opt.value);
-                            }}
-                            className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
-                              active
-                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold'
-                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
-                            }`}
-                          >
-                            <span>{opt.label}</span>
-                            {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
-                          </button>
-                        );
-                      })}
+                <div className="pt-2.5 border-t border-white/[0.07]">
+                  <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-200">
+                        <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+                        <span>الانتقال للسؤال التالي</span>
+                      </div>
+                      {!isHost && (
+                        <span className="text-xs text-amber-300 font-bold shrink-0">
+                          {formatAutoAdvanceSummary(meenSettings.autoAdvanceSec)}
+                        </span>
+                      )}
                     </div>
-                  ) : (
-                    <p className="text-sm text-amber-300 font-semibold">
-                      {formatAutoAdvanceSummary(meenSettings.autoAdvanceSec)}
-                    </p>
-                  )}
+                    {isHost && (
+                      <div
+                        className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2"
+                        role="radiogroup"
+                        aria-label="طريقة الانتقال للسؤال التالي في مين فينا"
+                      >
+                        {AUTO_ADVANCE_OPTIONS.map((opt) => {
+                          const active = normalizeAutoAdvanceSec(meenSettings.autoAdvanceSec) === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              onClick={() => {
+                                sound.click();
+                                handleMeenAutoAdvanceChange(opt.value);
+                              }}
+                              className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                                active
+                                  ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold'
+                                  : 'bg-[#161F33] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                              }`}
+                            >
+                              <span className="leading-snug min-w-0 truncate">{opt.label}</span>
+                              {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </motion.div>
             )}
@@ -1847,7 +2033,7 @@ export function LobbyScreen({
 
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="اختيار قسم كلمات الرسم"
                     >
@@ -1860,7 +2046,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleDrawCategoryChange(cat.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-right transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -2149,7 +2335,7 @@ export function LobbyScreen({
 
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="اختيار طابع أسئلة لو خيرت"
                     >
@@ -2162,7 +2348,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleWyrCategoryChange(cat.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-right transition-colors inline-flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-right transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -2290,7 +2476,7 @@ export function LobbyScreen({
                       </div>
 
                       {/* Toggleable Built-in Categories */}
-                      <div className="flex flex-wrap gap-2">
+                      <div className="grid grid-cols-2 xl:grid-cols-3 gap-2">
                         {BUILTIN_LETTER_CATEGORIES.map((cat) => {
                           const active = letterSettings.categories.some(
                             (c) => c.id === cat.id,
@@ -2301,13 +2487,13 @@ export function LobbyScreen({
                               type="button"
                               aria-pressed={active}
                               onClick={() => handleToggleLetterBuiltinCategory(cat)}
-                              className={`min-h-[40px] px-3.5 py-2 rounded-xl text-right text-[13px] font-semibold transition-colors inline-flex items-center gap-2 cursor-pointer ${
+                              className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-right text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                                 active
                                   ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                   : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
                               }`}
                             >
-                              <span className="leading-snug">{cat.label}</span>
+                              <span className="leading-snug min-w-0 break-words">{cat.label}</span>
                               {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                             </button>
                           );
@@ -2339,7 +2525,7 @@ export function LobbyScreen({
                       )}
 
                       {/* Add Custom Category Input */}
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
                         <input
                           type="text"
                           value={customLetterCategoryInput}
@@ -2353,7 +2539,7 @@ export function LobbyScreen({
                             }
                           }}
                           placeholder="أضف فئة مخصصة (مثلاً: مهنة، مشروب، لاعب كرة)..."
-                          className="flex-1 min-h-[44px] px-3.5 rounded-2xl bg-[#0E1525] border border-white/10 text-base text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400 disabled:opacity-50"
+                          className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-2xl bg-[#0E1525] border border-white/10 text-base text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400 disabled:opacity-50"
                         />
                         <button
                           type="button"
@@ -2725,14 +2911,14 @@ export function LobbyScreen({
                 className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-4 space-y-2"
               >
                 <p className="text-xs font-semibold text-slate-300">
-                  قوانين الطاولة (٢ إلى ٦ لاعبين)
+                  قوانين الطاولة (٢ إلى ١٢ لاعباً)
                 </p>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  تُوزع ٤٩ ورقة (تحتوي على بطاقة شايب واحدة فقط) وتُستبعد الأزواج تلقائياً. من يفرغ أوراقه يفوز، ومن يتبقى معه الشايب في النهاية يخسر!
+                  تُوزع ٤٩ ورقة (تحتوي على بطاقة شايب واحدة فقط) وتُستبعد الأزواج تلقائياً مع ضمان حصول كل لاعب على أوراقه عند البداية. من يفرغ أوراقه يفوز، ومن يتبقى معه الشايب في النهاية يخسر!
                 </p>
-                {players.length > 6 && (
+                {players.length > 12 && (
                   <p className="text-xs text-amber-300/90 pt-0.5">
-                    ملاحظة: يشارك أول ٦ لاعبين في الغرفة في لعبة الشايب.
+                    ملاحظة: يشارك أول ١٢ لاعباً في الغرفة في لعبة الشايب.
                   </p>
                 )}
               </motion.div>
@@ -2831,7 +3017,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="فئة أسئلة اخدعهم"
                     >
@@ -2845,7 +3031,7 @@ export function LobbyScreen({
                             aria-checked={active}
                             title={cat.shortDesc}
                             onClick={() => handleIkhdaahomCategoryChange(cat.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3088,7 +3274,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="فئة أسئلة مين الأقرب"
                     >
@@ -3102,7 +3288,7 @@ export function LobbyScreen({
                             aria-checked={active}
                             title={cat.shortDesc}
                             onClick={() => handleMeenElaqrabCategoryChange(cat.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3179,7 +3365,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="تصنيف شخصيات من أنا؟"
                     >
@@ -3192,7 +3378,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleWhoAmICategoryChange(cat.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3270,7 +3456,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="فئة تحديات مزاد"
                     >
@@ -3284,7 +3470,7 @@ export function LobbyScreen({
                             aria-checked={active}
                             title={cat.shortDesc}
                             onClick={() => handleMazadCategoryChange(cat.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3366,7 +3552,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="فئة أسئلة معلومات عامة"
                     >
@@ -3380,7 +3566,7 @@ export function LobbyScreen({
                             aria-checked={active}
                             title={cat.shortDesc}
                             onClick={() => handleTriviaCategoryChange(cat.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3457,7 +3643,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="فئة أسئلة لعبة الجرس"
                     >
@@ -3471,7 +3657,7 @@ export function LobbyScreen({
                             aria-checked={active}
                             title={cat.shortDesc}
                             onClick={() => handleBuzzerCategoryChange(cat.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3491,14 +3677,14 @@ export function LobbyScreen({
                 </div>
 
                 {/* Buzzer Answer Mode Selector */}
-                <div className="space-y-2.5">
+                <div className="space-y-2.5 pt-3 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Layers className="w-4 h-4 text-amber-400" />
                     <span>نمط الإجابة</span>
                   </div>
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="نمط الإجابة في لعبة الجرس"
                     >
@@ -3513,7 +3699,9 @@ export function LobbyScreen({
                             aria-checked={active}
                             title={modeOpt.shortDesc}
                             onClick={() => handleBuzzerAnswerModeChange(modeOpt.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                              modeOpt.id === 'mixed' ? 'col-span-2' : ''
+                            } ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3593,7 +3781,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="نطاق أعلام الدول"
                     >
@@ -3606,7 +3794,7 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleFlagsCategoryChange(cat.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3626,14 +3814,14 @@ export function LobbyScreen({
                 </div>
 
                 {/* Flags Answer Mode Selector */}
-                <div className="space-y-2.5">
+                <div className="space-y-2.5 pt-3 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Layers className="w-4 h-4 text-amber-400" />
                     <span>طريقة الإجابة</span>
                   </div>
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="طريقة الإجابة في لعبة أعلام"
                     >
@@ -3646,7 +3834,9 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleFlagsAnswerModeChange(modeOpt.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                              modeOpt.id === 'mixed' ? 'col-span-2' : ''
+                            } ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3725,7 +3915,7 @@ export function LobbyScreen({
                   </div>
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="فئة لعبة أكمل المثل"
                     >
@@ -3738,7 +3928,9 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleProverbsCategoryChange(cat.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                              cat.id === 'mixed' ? 'col-span-2' : ''
+                            } ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3758,14 +3950,14 @@ export function LobbyScreen({
                 </div>
 
                 {/* Proverbs Answer Mode Selector */}
-                <div className="space-y-2.5">
+                <div className="space-y-2.5 pt-3 border-t border-white/[0.07]">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Layers className="w-4 h-4 text-amber-400" />
                     <span>نمط الإجابة</span>
                   </div>
                   {isHost ? (
                     <div
-                      className="flex flex-wrap gap-2"
+                      className="grid grid-cols-2 gap-2"
                       role="radiogroup"
                       aria-label="نمط الإجابة في لعبة أكمل المثل"
                     >
@@ -3778,7 +3970,9 @@ export function LobbyScreen({
                             role="radio"
                             aria-checked={active}
                             onClick={() => handleProverbsAnswerModeChange(modeOpt.id)}
-                            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[13px] font-semibold transition-colors inline-flex items-center gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                              modeOpt.id === 'mixed' ? 'col-span-2' : ''
+                            } ${
                               active
                                 ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3828,12 +4022,501 @@ export function LobbyScreen({
                 </p>
               </motion.div>
             )}
+
+            {isRoyalRumbleSelected && (
+              <motion.div
+                key="royal-rumble-settings"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2 }}
+                className="space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Swords className="w-4 h-4 text-amber-400" />
+                    <h3 className="text-sm font-bold text-white">إعدادات الرويال رامبل</h3>
+                  </div>
+                  {!isHost && (
+                    <span className="text-[11px] text-slate-400">
+                      يحددها صاحب الغرفة قبل البدء
+                    </span>
+                  )}
+                </div>
+
+                {/* Category Selector */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <span>تصنيف الأسئلة</span>
+                  </div>
+                  {isHost ? (
+                    <div
+                      className="grid grid-cols-2 gap-2"
+                      role="radiogroup"
+                      aria-label="تصنيف أسئلة الرويال رامبل"
+                    >
+                      {ROYAL_RUMBLE_CATEGORIES.map((cat) => {
+                        const active = royalRumbleSettings.category === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => handleRoyalRumbleCategoryChange(cat.id)}
+                            className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                              cat.id === 'mixed' ? 'col-span-2' : ''
+                            } ${
+                              active
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            <span className="leading-snug">{cat.label}</span>
+                            {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-amber-300 font-semibold">
+                      {getRoyalRumbleCategoryLabel(royalRumbleSettings.category)}
+                    </p>
+                  )}
+                </div>
+
+                {/* Stacked Rounds & Duration Cards (Single Column for Clean Breathing Room) */}
+                <div className="grid grid-cols-1 gap-3 pt-3 border-t border-white/[0.07]">
+                  {/* Rounds Card */}
+                  <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-bold text-slate-200">
+                        عدد الجولات
+                      </span>
+                      <span className="text-xs sm:text-sm font-black text-amber-300 tabular-nums">
+                        {royalRumbleSettings.totalRounds} جولة
+                      </span>
+                    </div>
+                    {isHost && (
+                      <>
+                        <input
+                          type="range"
+                          min={3}
+                          max={20}
+                          step={1}
+                          value={royalRumbleSettings.totalRounds}
+                          onChange={(e) =>
+                            handleRoyalRumbleRoundsChange(Number(e.target.value))
+                          }
+                          aria-label="عدد جولات الرويال رامبل"
+                          className="w-full accent-amber-400 cursor-pointer"
+                        />
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {[5, 8, 10, 15].map((preset) => {
+                            const active = royalRumbleSettings.totalRounds === preset;
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => handleRoyalRumbleRoundsChange(preset)}
+                                className={`min-h-[34px] px-2 rounded-xl text-xs font-bold tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
+                                  active
+                                    ? 'bg-amber-400 text-[#0D1321]'
+                                    : 'bg-[#161F33] border border-white/10 text-slate-300 hover:border-amber-400/50'
+                                }`}
+                              >
+                                {preset} جولات
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Round Duration Card (Supports Open/Flexible Timer) */}
+                  <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-bold text-slate-200">
+                        مدة التفكير والكتابة
+                      </span>
+                      <span className="text-xs sm:text-sm font-black text-amber-300 tabular-nums">
+                        {royalRumbleSettings.roundDurationSec <= 0
+                          ? 'مفتوح / مرن'
+                          : `${royalRumbleSettings.roundDurationSec} ثانية`}
+                      </span>
+                    </div>
+                    {isHost && (
+                      <>
+                        <input
+                          type="range"
+                          min={0}
+                          max={90}
+                          step={5}
+                          value={royalRumbleSettings.roundDurationSec}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            handleRoyalRumbleDurationChange(v < 10 ? 0 : v);
+                          }}
+                          aria-label="مدة الجولة في الرويال رامبل"
+                          className="w-full accent-amber-400 cursor-pointer"
+                        />
+                        <div className="grid grid-cols-5 gap-1.5">
+                          {[
+                            { value: 0, label: 'مفتوح' },
+                            { value: 15, label: '15 ث' },
+                            { value: 30, label: '30 ث' },
+                            { value: 45, label: '45 ث' },
+                            { value: 60, label: '60 ث' },
+                          ].map((preset) => {
+                            const active =
+                              royalRumbleSettings.roundDurationSec === preset.value;
+                            return (
+                              <button
+                                key={preset.value}
+                                type="button"
+                                onClick={() =>
+                                  handleRoyalRumbleDurationChange(preset.value)
+                                }
+                                className={`min-h-[34px] px-1.5 rounded-xl text-xs font-bold tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
+                                  active
+                                    ? 'bg-amber-400 text-[#0D1321]'
+                                    : 'bg-[#161F33] border border-white/10 text-slate-300 hover:border-amber-400/50'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
+                  كل إجابة فريدة ومختلفة عن البقية تمنحك +١ نقطة، والإجابات المتشابهة تتصادم وتخرج بصفر — مع أدوات تحكيم فورية للهوست بعد كل كشف!
+                </p>
+              </motion.div>
+            )}
+
+            {isWordRushSelected && (
+              <motion.div
+                key="word-rush-settings"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2 }}
+                className="space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Type className="w-4 h-4 text-amber-400" />
+                    <h3 className="text-sm font-bold text-white">إعدادات لعبة الكلمات</h3>
+                  </div>
+                  {!isHost && (
+                    <span className="text-[11px] text-slate-400">
+                      يحددها صاحب الغرفة قبل البدء
+                    </span>
+                  )}
+                </div>
+
+                {/* Letter Selection Mode */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <span>طريقة اختيار الحرف</span>
+                  </div>
+                  {isHost ? (
+                    <div
+                      className="grid grid-cols-1 gap-2"
+                      role="radiogroup"
+                      aria-label="طريقة اختيار حرف الجولة"
+                    >
+                      {WORD_RUSH_LETTER_MODES.map((opt) => {
+                        const active = wordRushSettings.letterMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => handleWordRushLetterModeChange(opt.id)}
+                            className={`w-full px-3 py-2.5 rounded-xl text-right transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                              active
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold shadow-sm shadow-amber-500/10'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            <div>
+                              <div className="text-[13px] font-bold leading-snug">
+                                {opt.label}
+                              </div>
+                              <div className="text-[11px] text-slate-400 font-normal mt-0.5">
+                                {opt.description}
+                              </div>
+                            </div>
+                            {active && (
+                              <Check className="w-4 h-4 text-amber-300 shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-amber-300 font-semibold">
+                      {getWordRushLetterModeLabel(wordRushSettings.letterMode)}
+                    </p>
+                  )}
+                </div>
+
+                {/* Tie Rule Selector */}
+                <div className="space-y-2.5 pt-3 border-t border-white/[0.07]">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+                    <Crown className="w-4 h-4 text-amber-400" />
+                    <span>قاعدة التعادل في الصدارة</span>
+                  </div>
+                  {isHost ? (
+                    <div
+                      className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                      role="radiogroup"
+                      aria-label="قاعدة التعادل في لعبة الكلمات"
+                    >
+                      {WORD_RUSH_TIE_RULES.map((rule) => {
+                        const active = wordRushSettings.tieRule === rule.id;
+                        return (
+                          <button
+                            key={rule.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => handleWordRushTieRuleChange(rule.id)}
+                            className={`w-full px-3 py-2.5 rounded-xl text-right transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                              active
+                                ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold'
+                                : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            <div>
+                              <div className="text-xs font-bold leading-snug">
+                                {rule.label}
+                              </div>
+                              <div className="text-[11px] text-slate-400 font-normal mt-0.5">
+                                {rule.description}
+                              </div>
+                            </div>
+                            {active && (
+                              <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-amber-300 font-semibold">
+                      {getWordRushTieRuleLabel(wordRushSettings.tieRule)}
+                    </p>
+                  )}
+                </div>
+
+                {/* Stacked Rounds & Duration Cards (Single Column for Clean Breathing Room) */}
+                <div className="grid grid-cols-1 gap-3 pt-3 border-t border-white/[0.07]">
+                  {/* Rounds Card */}
+                  <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-bold text-slate-200">
+                        عدد الجولات
+                      </span>
+                      <span className="text-xs sm:text-sm font-black text-amber-300 tabular-nums">
+                        {wordRushSettings.totalRounds} جولة
+                      </span>
+                    </div>
+                    {isHost && (
+                      <>
+                        <input
+                          type="range"
+                          min={2}
+                          max={20}
+                          step={1}
+                          value={wordRushSettings.totalRounds}
+                          onChange={(e) =>
+                            handleWordRushRoundsChange(Number(e.target.value))
+                          }
+                          aria-label="عدد جولات لعبة الكلمات"
+                          className="w-full accent-amber-400 cursor-pointer"
+                        />
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {[3, 5, 8, 10].map((preset) => {
+                            const active = wordRushSettings.totalRounds === preset;
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => handleWordRushRoundsChange(preset)}
+                                className={`min-h-[34px] px-2 rounded-xl text-xs font-bold tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
+                                  active
+                                    ? 'bg-amber-400 text-[#0D1321]'
+                                    : 'bg-[#161F33] border border-white/10 text-slate-300 hover:border-amber-400/50'
+                                }`}
+                              >
+                                {preset} جولات
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Round Duration Card */}
+                  <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-bold text-slate-200">
+                        مدة كل جولة
+                      </span>
+                      <span className="text-xs sm:text-sm font-black text-amber-300 tabular-nums">
+                        {wordRushSettings.roundDurationSec} ثانية
+                      </span>
+                    </div>
+                    {isHost && (
+                      <>
+                        <input
+                          type="range"
+                          min={15}
+                          max={120}
+                          step={5}
+                          value={wordRushSettings.roundDurationSec}
+                          onChange={(e) =>
+                            handleWordRushDurationChange(Number(e.target.value))
+                          }
+                          aria-label="مدة الجولة في لعبة الكلمات"
+                          className="w-full accent-amber-400 cursor-pointer"
+                        />
+                        <div className="grid grid-cols-5 gap-1.5">
+                          {[20, 30, 45, 60, 90].map((sec) => {
+                            const active =
+                              wordRushSettings.roundDurationSec === sec;
+                            return (
+                              <button
+                                key={sec}
+                                type="button"
+                                onClick={() => handleWordRushDurationChange(sec)}
+                                className={`min-h-[34px] px-1.5 rounded-xl text-xs font-bold tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
+                                  active
+                                    ? 'bg-amber-400 text-[#0D1321]'
+                                    : 'bg-[#161F33] border border-white/10 text-slate-300 hover:border-amber-400/50'
+                                }`}
+                              >
+                                {sec} ث
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
+                  اكتب أكبر عدد من الكلمات التي تبدأ بحرف الجولة، ثم يراجع الهوست كلمات الجميع ويعتمدها بضغطة واحدة — وصاحب أعلى عدد كلمات مقبولة يكسب +١ نقطة!
+                </p>
+              </motion.div>
+            )}
           </AnimatePresence>
 
+            {/* General Room Toggles (AI Questions + Timer) */}
+            <div className="pt-3.5 border-t border-white/[0.08] space-y-2.5">
+              <p className="text-xs font-bold text-slate-300">خيارات الغرفة والمؤقت</p>
+
+              <div className="grid grid-cols-1 gap-2.5">
+                {supportsAiQuestions && (
+                  <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3.5 py-3 flex items-center justify-between gap-3.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                      <div className="min-w-0 space-y-0.5">
+                        <span className="text-xs sm:text-[13px] font-bold text-white block leading-snug">
+                          أسئلة الذكاء الاصطناعي
+                        </span>
+                        <span className="text-[11px] text-slate-400 block leading-snug">
+                          {useAiQuestions ? 'توليد متجدد + احتياطي محلي' : 'البنك المحلي فقط'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {isHost ? (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={useAiQuestions}
+                        onClick={() => onToggleUseAiQuestions(!useAiQuestions)}
+                        className={`min-h-[34px] min-w-[74px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                          useAiQuestions
+                            ? 'bg-amber-400/20 border-amber-400/60 text-amber-200'
+                            : 'bg-[#161F33] border-white/10 text-slate-300 hover:border-white/25'
+                        }`}
+                      >
+                        <span>{useAiQuestions ? 'مفعّل' : 'إيقاف'}</span>
+                      </button>
+                    ) : (
+                      <span
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
+                          useAiQuestions
+                            ? 'bg-amber-400/15 text-amber-300'
+                            : 'bg-white/[0.06] text-slate-400'
+                        }`}
+                      >
+                        {useAiQuestions ? 'مفعّل' : 'إيقاف'}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3.5 py-3 flex items-center justify-between gap-3.5">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Timer className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-0.5">
+                      <span className="text-xs sm:text-[13px] font-bold text-white block leading-snug">
+                        المؤقت (التايمر)
+                      </span>
+                      <span className="text-[11px] text-slate-400 block leading-snug">
+                        {timerEnabled ? 'مفعّل لكل جولة' : 'مُلغى — اللعب بدون عد تنازلي'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {isHost ? (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={timerEnabled}
+                      onClick={() => onUpdateTimerEnabled(!timerEnabled)}
+                      className={`min-h-[34px] min-w-[74px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                        timerEnabled
+                          ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                          : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                      }`}
+                    >
+                      <span>{timerEnabled ? 'مفعّل' : 'مُلغى'}</span>
+                    </button>
+                  ) : (
+                    <span
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
+                        timerEnabled
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-amber-500/15 text-amber-300'
+                      }`}
+                    >
+                      {timerEnabled ? 'مفعّل' : 'مُلغى'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
 
-          {/* Footer: Alerts + Compact AI & Timer Toggles + Launch CTA */}
-          <div className="px-4 py-3 sm:px-5 sm:py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-white/[0.08] bg-[#121A2B] space-y-2.5 shrink-0">
+          {/* Bottom Launch Bar: Alerts + Primary Start Game CTA */}
+          <div className="px-4 py-3.5 sm:px-5 sm:py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-white/[0.08] bg-[#11192A] flex flex-col gap-3">
             {(error || (isHost && needsMorePlayers)) && (
               <div
                 role="alert"
@@ -3861,102 +4544,13 @@ export function LobbyScreen({
               </div>
             )}
 
-            {/* Compact Side-by-Side Room Toggles (AI Questions + Timer) */}
-            <div
-              className={`grid gap-2 ${
-                supportsAiQuestions ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
-              }`}
-            >
-              {supportsAiQuestions && (
-                <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3 py-2 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <div className="min-w-0">
-                      <span className="text-[11px] font-bold text-white block truncate">
-                        أسئلة الذكاء الاصطناعي
-                      </span>
-                      <span className="text-[10px] text-slate-400 block truncate">
-                        {useAiQuestions ? 'توليد متجدد + احتياطي' : 'البنك المحلي فقط'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {isHost ? (
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={useAiQuestions}
-                      onClick={() => onToggleUseAiQuestions(!useAiQuestions)}
-                      className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center transition-colors shrink-0 cursor-pointer ${
-                        useAiQuestions
-                          ? 'bg-amber-400/20 border-amber-400/60 text-amber-200'
-                          : 'bg-[#161F33] border-white/10 text-slate-300 hover:border-white/25'
-                      }`}
-                    >
-                      <span>{useAiQuestions ? 'مفعّل' : 'إيقاف'}</span>
-                    </button>
-                  ) : (
-                    <span
-                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${
-                        useAiQuestions
-                          ? 'bg-amber-400/15 text-amber-300'
-                          : 'bg-white/[0.06] text-slate-400'
-                      }`}
-                    >
-                      {useAiQuestions ? 'مفعّل' : 'إيقاف'}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3 py-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Timer className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <div className="min-w-0">
-                    <span className="text-[11px] font-bold text-white block truncate">
-                      المؤقت (التايمر)
-                    </span>
-                    <span className="text-[10px] text-slate-400 block truncate">
-                      {timerEnabled ? 'مفعّل لكل جولة' : 'مُلغى — بدون وقت'}
-                    </span>
-                  </div>
-                </div>
-
-                {isHost ? (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={timerEnabled}
-                    onClick={() => onUpdateTimerEnabled(!timerEnabled)}
-                    className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center transition-colors shrink-0 cursor-pointer ${
-                      timerEnabled
-                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                        : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                    }`}
-                  >
-                    <span>{timerEnabled ? 'مفعّل' : 'مُلغى'}</span>
-                  </button>
-                ) : (
-                  <span
-                    className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${
-                      timerEnabled
-                        ? 'bg-emerald-500/15 text-emerald-300'
-                        : 'bg-amber-500/15 text-amber-300'
-                    }`}
-                  >
-                    {timerEnabled ? 'مفعّل' : 'مُلغى'}
-                  </span>
-                )}
-              </div>
-            </div>
-
             {isHost ? (
               <motion.button
                 type="button"
                 whileTap={isGeneratingQuestions ? undefined : { scale: 0.97 }}
                 disabled={needsMorePlayers || isGeneratingQuestions}
                 onClick={onStartGame}
-                className="w-full min-h-[46px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-300 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-amber-500/15 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                className="w-full min-h-[46px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-300 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-amber-500/20 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
               >
                 {isGeneratingQuestions ? (
                   <>

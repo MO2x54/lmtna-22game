@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 export type GameId =
   | 'bara-elsalfa'
   | 'meen-feena'
@@ -20,7 +22,9 @@ export type GameId =
   | 'trivia'
   | 'buzzer'
   | 'flags'
-  | 'proverbs';
+  | 'proverbs'
+  | 'royal-rumble'
+  | 'word-rush';
 
 export type RoomStatus = 'lobby' | 'playing';
 
@@ -145,6 +149,10 @@ export type CodenamesTeam = 'red' | 'blue';
 
 export type CodenamesRole = 'spymaster' | 'operative';
 
+export type CodenamesMode = 'classic' | 'blitz';
+
+export type CodenamesWordPackId = 'all' | 'classic' | 'culture' | 'daily';
+
 export type CodenamesCardColor = 'red' | 'blue' | 'neutral' | 'assassin';
 
 export type CodenamesPhase = 'team-setup' | 'playing' | 'finished';
@@ -152,6 +160,15 @@ export type CodenamesPhase = 'team-setup' | 'playing' | 'finished';
 export type CodenamesTurnStage = 'giving-clue' | 'guessing';
 
 export type CodenamesWinReason = 'all-found' | 'assassin';
+
+export interface CodenamesSettings {
+  mode: CodenamesMode;
+  wordPack: CodenamesWordPackId;
+  timerEnabled: boolean;
+  turnDurationSec: number;
+  teamsLocked: boolean;
+  allowBonusGuess: boolean;
+}
 
 export interface CodenamesAssignment {
   team: CodenamesTeam;
@@ -175,18 +192,33 @@ export interface CodenamesClue {
   turnNumber: number;
 }
 
+export interface CodenamesLogEntry {
+  id: string;
+  type: 'start' | 'clue' | 'guess' | 'end-turn' | 'timeout' | 'win';
+  team?: CodenamesTeam;
+  actorName?: string;
+  word?: string;
+  count?: number;
+  cardColor?: CodenamesCardColor;
+  message: string;
+  createdAt: number;
+}
+
 export interface CodenamesGameState {
   roundNumber: number;
   phase: CodenamesPhase;
   assignments: Record<string, CodenamesAssignment>;
+  settings?: CodenamesSettings;
   startingTeam: CodenamesTeam;
   currentTeam: CodenamesTeam;
   turnStage: CodenamesTurnStage;
   turnNumber: number;
+  turnStartedAt?: number | null;
   board: CodenamesCard[];
   currentClue: CodenamesClue | null;
   guessesRemaining: number;
   clueHistory: CodenamesClue[];
+  gameLog?: CodenamesLogEntry[];
   redTotal: number;
   blueTotal: number;
   redRemaining: number;
@@ -236,10 +268,14 @@ export interface DrawPoint {
   y: number;
 }
 
+export type DrawToolKind = 'freehand' | 'fill' | 'line' | 'rect' | 'ellipse';
+
 export interface DrawStroke {
   id: string;
   color: string;
   size: number;
+  tool?: DrawToolKind;
+  filled?: boolean;
   isEraser?: boolean;
   points: DrawPoint[];
 }
@@ -1601,11 +1637,166 @@ export interface ProverbsGameState {
   startedAt: number;
 }
 
+// ---------- Royal Rumble (الرويال رامبل) Types ----------
+
+export type RoyalRumbleCategoryId =
+  | 'mixed'
+  | 'gamers'
+  | 'football'
+  | 'daily'
+  | 'general';
+
+export interface RoyalRumbleSettings {
+  category: RoyalRumbleCategoryId;
+  totalRounds: number;
+  /** 0 = وقت مفتوح/مرن (بدون عداد إجباري)، أو مدة بالثواني */
+  roundDurationSec: number;
+  autoAdvanceSec?: number;
+}
+
+export interface RoyalRumblePrompt {
+  id: string;
+  category: Exclude<RoyalRumbleCategoryId, 'mixed'>;
+  categoryLabel: string;
+  prompt: string;
+  examples: string[];
+}
+
+export interface RoyalRumbleAnswer {
+  playerId: string;
+  text: string;
+  submittedAt: number;
+}
+
+export type RoyalRumbleEntryStatus = 'unique' | 'duplicate' | 'invalid' | 'empty';
+
+export interface RoyalRumbleRoundEntry {
+  playerId: string;
+  rawText: string;
+  normalizedText: string;
+  groupKey: string;
+  status: RoyalRumbleEntryStatus;
+  pointsEarned: number;
+  hostOverride?: 'accept' | 'reject' | null;
+  mergedWithGroupKey?: string | null;
+}
+
+export interface RoyalRumbleHostAction {
+  id: string;
+  actorName: string;
+  summary: string;
+  at: number;
+}
+
+export interface RoyalRumbleRoundSummary {
+  roundNumber: number;
+  prompt: RoyalRumblePrompt;
+  entries: RoyalRumbleRoundEntry[];
+  uniqueCount: number;
+  duplicateCount: number;
+  lastHostAction?: RoyalRumbleHostAction | null;
+}
+
+export type RoyalRumbleJudgeAction =
+  | { type: 'award'; targetPlayerId: string }
+  | { type: 'reject'; targetPlayerId: string }
+  | { type: 'merge'; sourcePlayerId: string; targetPlayerId: string }
+  | { type: 'unmerge'; targetPlayerId: string }
+  | { type: 'reset-auto' };
+
+export type RoyalRumblePhase = 'writing' | 'review' | 'finished';
+
+export interface RoyalRumbleGameState {
+  phase: RoyalRumblePhase;
+  roundNumber: number;
+  totalRounds: number;
+  roundDurationSec: number;
+  category: RoyalRumbleCategoryId;
+  currentPrompt: RoyalRumblePrompt;
+  promptDeck: RoyalRumblePrompt[];
+  usedPromptIds: string[];
+  writingStartedAt: number;
+  writingEndsAt: number | null;
+  answers: Record<string, RoyalRumbleAnswer>;
+  roundSummary: RoyalRumbleRoundSummary | null;
+  matchScores: Record<string, number>;
+  uniqueCounts: Record<string, number>;
+  duplicateCounts: Record<string, number>;
+  startedAt: number;
+}
+
+// ---------- Word Rush (لعبة الكلمات) Types ----------
+
+export type WordRushLetterMode = 'random' | 'easy-random' | 'host-pick';
+
+export type WordRushTieRule = 'shared' | 'none';
+
+export interface WordRushSettings {
+  totalRounds: number;
+  roundDurationSec: number;
+  letterMode: WordRushLetterMode;
+  tieRule: WordRushTieRule;
+}
+
+export interface WordRushWordItem {
+  id: string;
+  text: string;
+  normalized: string;
+  submittedAt: number;
+  approved: boolean;
+  autoFlagReason?: string | null;
+}
+
+export interface WordRushRoundResultEntry {
+  playerId: string;
+  acceptedCount: number;
+  totalSubmitted: number;
+  pointsEarned: number;
+  isRoundWinner: boolean;
+}
+
+export interface WordRushRoundSummary {
+  roundNumber: number;
+  letter: string;
+  winnerIds: string[];
+  topAcceptedCount: number;
+  isTie: boolean;
+  tieNoPoints: boolean;
+  entries: WordRushRoundResultEntry[];
+}
+
+export type WordRushPhase =
+  | 'letter-setup'
+  | 'writing'
+  | 'review'
+  | 'round-results'
+  | 'finished';
+
+export interface WordRushGameState {
+  phase: WordRushPhase;
+  roundNumber: number;
+  totalRounds: number;
+  roundDurationSec: number;
+  letterMode: WordRushLetterMode;
+  tieRule: WordRushTieRule;
+  currentLetter: string;
+  usedLetters: string[];
+  writingStartedAt: number | null;
+  writingEndsAt: number | null;
+  /** playerId -> list of submitted words for the current round */
+  wordsByPlayer: Record<string, WordRushWordItem[]>;
+  roundSummary: WordRushRoundSummary | null;
+  matchScores: Record<string, number>;
+  totalAcceptedWords: Record<string, number>;
+  startedAt: number;
+}
+
 // ---------- Core Room & Player Types ----------
 
 export interface AvatarOption {
   id: string;
-  emoji: string;
+  emoji: ReactNode;
+  imageUrl?: string;
   label: string;
   bgClass: string;
 }
@@ -1615,6 +1806,8 @@ export interface Player {
   name: string;
   avatarId: string;
   joinedAt: number;
+  deviceId?: string;
+  sessionId?: string;
   isDemo?: boolean;
   isBot?: boolean;
   isTemporaryBot?: boolean;
@@ -1623,9 +1816,19 @@ export interface Player {
   botDifficulty?: BotDifficulty;
 }
 
+export interface HostTransferEvent {
+  id: string;
+  previousHostName: string;
+  newHostId: string;
+  newHostName: string;
+  reason: 'left' | 'timeout';
+  timestamp: number;
+}
+
 export interface RoomState {
   code: string;
   hostId: string;
+  hostTransferEvent?: HostTransferEvent | null;
   selectedGameId: GameId;
   status: RoomStatus;
   createdAt: number;
@@ -1634,6 +1837,7 @@ export interface RoomState {
   useAiQuestions?: boolean;
   players: Record<string, Player>;
   kickedPlayerIds?: Record<string, number>;
+  kickedDeviceIds?: Record<string, number>;
   baraSettings?: BaraSettings;
   baraGame?: BaraGameState | null;
   meenSettings?: MeenSettings;
@@ -1676,6 +1880,10 @@ export interface RoomState {
   flagsGame?: FlagsGameState | null;
   proverbsSettings?: ProverbsSettings;
   proverbsGame?: ProverbsGameState | null;
+  royalRumbleSettings?: RoyalRumbleSettings;
+  royalRumbleGame?: RoyalRumbleGameState | null;
+  wordRushSettings?: WordRushSettings;
+  wordRushGame?: WordRushGameState | null;
   scores?: Record<string, number>;
   usedBaraWords?: string[];
   usedMeenQuestionIds?: string[];
@@ -1691,6 +1899,7 @@ export interface RoomState {
   usedBuzzerQuestionIds?: string[];
   usedFlagIds?: string[];
   usedProverbIds?: string[];
+  usedRoyalRumblePromptIds?: string[];
   usedQuizPrompts?: Partial<Record<GameId, string[]>>;
 }
 
@@ -1719,6 +1928,8 @@ export interface RoomService {
   joinRoom(code: string, player: Player): Promise<RoomState>;
   getRoomSnapshot(code: string): Promise<RoomState | null>;
   reclaimDisconnectedPlayer?(code: string, player: Player): Promise<void>;
+  cancelPresence?(code: string, playerId: string): Promise<void>;
+  transferHostIfTimedOut?(code: string): Promise<void>;
   leaveRoom(code: string, playerId: string): Promise<void>;
   updatePlayerAvatar(code: string, playerId: string, avatarId: string): Promise<void>;
   updateTimerEnabled(code: string, hostId: string, enabled: boolean): Promise<void>;
@@ -1808,6 +2019,16 @@ export interface RoomService {
     hostId: string,
     settings: ProverbsSettings,
   ): Promise<void>;
+  updateRoyalRumbleSettings(
+    code: string,
+    hostId: string,
+    settings: RoyalRumbleSettings,
+  ): Promise<void>;
+  updateWordRushSettings(
+    code: string,
+    hostId: string,
+    settings: WordRushSettings,
+  ): Promise<void>;
   startGame(code: string, hostId: string, aiDeck?: unknown): Promise<void>;
   // Bara El Salfa actions
   startNextBaraRound(code: string, hostId: string): Promise<void>;
@@ -1830,10 +2051,17 @@ export interface RoomService {
     code: string,
     actorId: string,
     targetPlayerId: string,
-    team: CodenamesTeam,
-    role: CodenamesRole,
+    team: CodenamesTeam | null,
+    role: CodenamesRole | 'spectator',
+  ): Promise<void>;
+  updateCodenamesSettings?(
+    code: string,
+    hostId: string,
+    settings: Partial<CodenamesSettings>,
   ): Promise<void>;
   shuffleCodenamesTeams(code: string, hostId: string): Promise<void>;
+  resetCodenamesTeams?(code: string, hostId: string): Promise<void>;
+  resetCodenamesTable?(code: string, hostId: string): Promise<void>;
   launchCodenamesBoard(code: string, hostId: string): Promise<void>;
   submitCodenamesClue(
     code: string,
@@ -1842,9 +2070,9 @@ export interface RoomService {
     count: number,
   ): Promise<void>;
   guessCodenamesCard(code: string, actorId: string, cardIndex: number): Promise<void>;
-  endCodenamesTurn(code: string, actorId: string): Promise<void>;
+  endCodenamesTurn(code: string, actorId: string, timedOut?: boolean): Promise<void>;
   openCodenamesTeamSetup(code: string, hostId: string): Promise<void>;
-  simulateDemoCodenamesStep?(code: string, hostId: string): Promise<void>;
+  updatePlayerName?(code: string, playerId: string, name: string): Promise<void>;
   // Draw & Guess actions
   chooseDrawWord(code: string, actorId: string, word: string): Promise<void>;
   syncDrawStrokes(code: string, actorId: string, strokes: DrawStroke[]): Promise<void>;
@@ -2129,6 +2357,50 @@ export interface RoomService {
   ): Promise<void>;
   nextProverbsRound(code: string, hostId: string): Promise<void>;
   restartProverbsGame(code: string, hostId: string, aiDeck?: unknown): Promise<void>;
+  // Royal Rumble (الرويال رامبل) actions
+  submitRoyalRumbleAnswer(
+    code: string,
+    playerId: string,
+    text: string,
+  ): Promise<void>;
+  revealRoyalRumbleRound(code: string, hostId: string): Promise<void>;
+  judgeRoyalRumbleRound(
+    code: string,
+    hostId: string,
+    action: RoyalRumbleJudgeAction,
+  ): Promise<void>;
+  nextRoyalRumbleRound(code: string, hostId: string): Promise<void>;
+  restartRoyalRumbleGame(code: string, hostId: string): Promise<void>;
+  // Word Rush (لعبة الكلمات) actions
+  startWordRushLetterRound(
+    code: string,
+    hostId: string,
+    letter: string,
+    durationSec?: number,
+  ): Promise<void>;
+  addWordRushWord(code: string, playerId: string, text: string): Promise<void>;
+  removeWordRushWord(code: string, playerId: string, wordId: string): Promise<void>;
+  endWordRushWriting(code: string, hostId: string): Promise<void>;
+  toggleWordRushWordApproval(
+    code: string,
+    hostId: string,
+    targetPlayerId: string,
+    wordId: string,
+    approved?: boolean,
+  ): Promise<void>;
+  bulkSetWordRushPlayerWords(
+    code: string,
+    hostId: string,
+    targetPlayerId: string,
+    mode: 'approve-all' | 'reject-flagged',
+  ): Promise<void>;
+  finalizeWordRushRound(code: string, hostId: string): Promise<void>;
+  nextWordRushRound(
+    code: string,
+    hostId: string,
+    options?: { nextDurationSec?: number; nextLetter?: string },
+  ): Promise<void>;
+  restartWordRushGame(code: string, hostId: string): Promise<void>;
   // Room lifecycle & Bot actions
   returnToLobby(code: string, hostId: string): Promise<void>;
   kickPlayer(code: string, hostId: string, targetPlayerId: string): Promise<void>;

@@ -38,7 +38,7 @@ import {
   haveAllActiveMeenPlayersVoted,
   resolveMeenRoundReveal,
 } from './meenEngine';
-import { stripMatchingPairsFromHand } from './shayebEngine';
+import { findShayebPairsInHand, stripMatchingPairsFromHand } from './shayebEngine';
 import {
   finalizeCurrentTelephoneStep,
   haveAllActivePlayersSubmitted,
@@ -51,6 +51,7 @@ import { recoverBuzzerAfterPlayerRemoval } from './buzzerEngine';
 import { recoverFlagsAfterPlayerRemoval } from './flagsEngine';
 import { recoverMazadAfterPlayerRemoval } from './mazadEngine';
 import { recoverProverbsAfterPlayerRemoval } from './proverbsEngine';
+import { recoverRoyalRumbleAfterPlayerRemoval } from './royalRumbleEngine';
 import { recoverTriviaAfterPlayerRemoval } from './triviaEngine';
 import {
   haveAllActiveWyrPlayersVoted,
@@ -381,6 +382,23 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
     }
   }
 
+  // 11g) Royal Rumble (الرويال رامبل)
+  if (
+    roomAfterRemoval.selectedGameId === 'royal-rumble' &&
+    roomAfterRemoval.royalRumbleGame
+  ) {
+    const res = recoverRoyalRumbleAfterPlayerRemoval(
+      roomAfterRemoval,
+      roomAfterRemoval.royalRumbleGame,
+    );
+    if (res) {
+      patch.royalRumbleGame = res.royalRumbleGame;
+      if (res.scores) {
+        currentScores = res.scores;
+      }
+    }
+  }
+
   // 12) Snakes & Ladders
   if (
     roomAfterRemoval.selectedGameId === 'snakes-ladders' &&
@@ -500,8 +518,14 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
         const nextTurnId = remainingHolders.includes(game.currentTurnId)
           ? game.currentTurnId
           : remainingHolders[0];
+        const nextTurnHasPairs =
+          findShayebPairsInHand(nextHands[nextTurnId] ?? []).length > 0;
         const nextTurnStage =
-          nextTurnId !== game.currentTurnId ? 'draw' : (game.turnStage ?? 'draw');
+          nextTurnId === game.currentTurnId &&
+          (game.turnStage ?? 'draw') === 'discard-pair' &&
+          nextTurnHasPairs
+            ? 'discard-pair'
+            : 'draw';
         patch.shayebGame = {
           ...game,
           hands: nextHands,

@@ -5,6 +5,7 @@ import {
   ref,
   remove,
   runTransaction,
+  serverTimestamp,
   set,
   update,
   type Database,
@@ -60,6 +61,8 @@ import {
   normalizeProverbsCategoryId,
   PROVERBS_BANK,
 } from '../data/proverbsData';
+import { DEFAULT_ROYAL_RUMBLE_SETTINGS } from '../data/royalRumbleData';
+import { DEFAULT_WORD_RUSH_SETTINGS } from '../data/wordRushData';
 import { normalizeAutoAdvanceSec } from '../lib/autoAdvance';
 import {
   createNextBaraRoundPatch,
@@ -75,8 +78,8 @@ import {
   createCodenamesPlayingPatch,
   createCodenamesTeamSetupState,
   getTeamSpymasterId,
-  pickDemoClueForTeam,
-  pickDemoGuessCardIndex,
+  isTeamSpymaster,
+  normalizeCodenamesSettings,
   sanitizeAssignments,
   teamHasRealOperative,
   updatePlayerAssignment,
@@ -253,6 +256,28 @@ import {
   createProverbsGamePatch,
   resolveProverbsRound,
 } from '../lib/proverbsEngine';
+import {
+  applyNextRoyalRumbleRound,
+  applyRoyalRumbleAnswer,
+  applyRoyalRumbleHostJudge,
+  createRoyalRumbleGamePatch,
+  normalizeRoyalRumbleGame,
+  normalizeRoyalRumbleSettings,
+  resolveRoyalRumbleRound,
+} from '../lib/royalRumbleEngine';
+import {
+  applyAddWordRushWord,
+  applyBulkWordRushPlayerWords,
+  applyEndWordRushWriting,
+  applyFinalizeWordRushRound,
+  applyNextWordRushRound,
+  applyRemoveWordRushWord,
+  applyStartWordRushLetterRound,
+  applyToggleWordRushWordApproval,
+  createWordRushGamePatch,
+  normalizeWordRushGame,
+  normalizeWordRushSettings,
+} from '../lib/wordRushEngine';
 import { sanitizeActiveGamesAfterPlayerRemoval } from '../lib/kickRecovery';
 import {
   formatTempBotName,
@@ -275,6 +300,7 @@ import type {
   BuzzerSettings,
   CodenamesGameState,
   CodenamesRole,
+  CodenamesSettings,
   CodenamesTeam,
   DominoGameState,
   DominoPlacedTile,
@@ -289,6 +315,7 @@ import type {
   FlagsRoundEntry,
   FlagsSettings,
   GameId,
+  HostTransferEvent,
   IkhdaahomGameState,
   IkhdaahomOption,
   IkhdaahomQuestion,
@@ -318,6 +345,8 @@ import type {
   ProverbsSettings,
   RoomService,
   RoomState,
+  RoyalRumbleJudgeAction,
+  RoyalRumbleSettings,
   ShayebCard,
   ShayebGameState,
   SnakesLaddersGameState,
@@ -342,6 +371,7 @@ import type {
   WhoAmIGuessEntry,
   WhoAmIQuestionEntry,
   WhoAmISettings,
+  WordRushSettings,
   WyrChoice,
   WyrGameState,
   WyrQuestion,
@@ -368,17 +398,58 @@ export function normalizeRoomCode(raw: string): string {
     .slice(0, 4);
 }
 
-function getNextHostId(players: Record<string, Player>, excludeId: string): string | null {
+export const HOST_DISCONNECT_TIMEOUT_MS = 10_000;
+
+function getNextConnectedHostId(
+  players: Record<string, Player>,
+  excludeId: string,
+): string | null {
   const connectedHumans = Object.values(players)
+    .filter(
+      (p) =>
+        p.id !== excludeId &&
+        !isAutomatedPlayer(p) &&
+        typeof p.disconnectedAt !== 'number',
+    )
+    .sort((a, b) => a.joinedAt - b.joinedAt);
+  return connectedHumans[0]?.id ?? null;
+}
+
+function getNextHostId(players: Record<string, Player>, excludeId: string): string | null {
+  const connected = getNextConnectedHostId(players, excludeId);
+  if (connected) {
+    return connected;
+  }
+  const lobbyDisconnectedHumans = Object.values(players)
     .filter((p) => p.id !== excludeId && !isAutomatedPlayer(p))
     .sort((a, b) => a.joinedAt - b.joinedAt);
-  if (connectedHumans[0]?.id) {
-    return connectedHumans[0].id;
+  if (lobbyDisconnectedHumans[0]?.id) {
+    return lobbyDisconnectedHumans[0].id;
   }
   const temporaryDisconnectedHumans = Object.values(players)
     .filter((p) => p.id !== excludeId && Boolean(p.isTemporaryBot))
     .sort((a, b) => a.joinedAt - b.joinedAt);
   return temporaryDisconnectedHumans[0]?.id ?? null;
+}
+
+function buildHostTransferEvent(
+  previousHost: Player | undefined,
+  newHost: Player | undefined,
+  newHostId: string,
+  reason: 'left' | 'timeout',
+): HostTransferEvent {
+  const now = Date.now();
+  return {
+    id: `ht_${now}_${Math.random().toString(36).slice(2, 6)}`,
+    previousHostName:
+      stripTempBotSuffix(previousHost?.originalName || previousHost?.name || '') ||
+      'صاحب الغرفة',
+    newHostId,
+    newHostName:
+      stripTempBotSuffix(newHost?.originalName || newHost?.name || '') || 'لاعب',
+    reason,
+    timestamp: now,
+  };
 }
 
 function buildTemporaryBotRecord(player: Player, now = Date.now()): Player {
@@ -406,6 +477,8 @@ function restorePlayerFromTemporaryBot(
     name: cleanName || 'لاعب',
     avatarId: incomingPlayer.avatarId || existingPlayer.avatarId,
     joinedAt: existingPlayer.joinedAt,
+    deviceId: incomingPlayer.deviceId ?? existingPlayer.deviceId,
+    sessionId: incomingPlayer.sessionId ?? existingPlayer.sessionId,
     isBot: false,
     isTemporaryBot: false,
   };
@@ -463,15 +536,40 @@ export function isRoomStale(roomRaw: unknown, now = Date.now()): boolean {
 function validateAndResolveJoinTarget(
   existing: RoomState,
   player: Player,
-): { targetPlayerId: string; existingSeat: Player | undefined; cleanName: string } {
+): {
+  targetPlayerId: string;
+  existingSeat: Player | undefined;
+  cleanName: string;
+  duplicateDeviceIdsToRemove: string[];
+} {
   const cleanName = stripTempBotSuffix(player.name).trim();
   const normalizedIncoming = normalizePlayerName(cleanName);
   if (!normalizedIncoming || cleanName.length < 2) {
     throw new Error('اكتب اسمك الأول (حرفين على الأقل) قبل ما تدخل الغرفة.');
   }
 
+  // Block players or devices explicitly kicked from this room
+  if (
+    existing.kickedPlayerIds?.[player.id] ||
+    (player.deviceId && existing.kickedDeviceIds?.[player.deviceId])
+  ) {
+    throw new Error('تم إخراجك من هذه الغرفة بواسطة صاحب الغرفة ولا يمكنك العودة إليها.');
+  }
+
   let targetPlayerId = player.id;
   let existingSeat = existing.players[player.id];
+
+  // Prevent the same device/browser from creating duplicate players in the same room:
+  // reuse and update the existing seat bound to this deviceId.
+  if (!existingSeat && player.deviceId) {
+    const matchingDeviceSeat = Object.values(existing.players).find(
+      (p) => !p.isDemo && (!p.isBot || p.isTemporaryBot) && p.deviceId === player.deviceId,
+    );
+    if (matchingDeviceSeat) {
+      targetPlayerId = matchingDeviceSeat.id;
+      existingSeat = matchingDeviceSeat;
+    }
+  }
 
   if (!existingSeat && existing.status === 'playing') {
     const matchingTempBot = Object.values(existing.players).find(
@@ -485,8 +583,26 @@ function validateAndResolveJoinTarget(
     }
   }
 
+  if (existing.kickedPlayerIds?.[targetPlayerId]) {
+    throw new Error('تم إخراجك من هذه الغرفة بواسطة صاحب الغرفة ولا يمكنك العودة إليها.');
+  }
+
+  // Collect any stray duplicate seats with the same deviceId so only 1 seat exists per device
+  const duplicateDeviceIdsToRemove = player.deviceId
+    ? Object.values(existing.players)
+        .filter(
+          (p) =>
+            p.id !== targetPlayerId &&
+            !p.isDemo &&
+            (!p.isBot || p.isTemporaryBot) &&
+            p.deviceId === player.deviceId,
+        )
+        .map((p) => p.id)
+    : [];
+  const dupSet = new Set(duplicateDeviceIdsToRemove);
+
   const conflictingPlayer = Object.values(existing.players).find((p) => {
-    if (p.id === targetPlayerId) return false;
+    if (p.id === targetPlayerId || dupSet.has(p.id)) return false;
     const existingNorm = normalizePlayerName(
       p.isTemporaryBot ? (p.originalName ?? p.name) : p.name,
     );
@@ -500,7 +616,7 @@ function validateAndResolveJoinTarget(
     throw new Error('هذا الاسم مستخدم بالفعل في الغرفة. من فضلك اختر اسماً مختلفاً.');
   }
 
-  return { targetPlayerId, existingSeat, cleanName };
+  return { targetPlayerId, existingSeat, cleanName, duplicateDeviceIdsToRemove };
 }
 
 function normalizeBaraGame(game: BaraGameState | null | undefined): BaraGameState | null {
@@ -555,8 +671,11 @@ function normalizeCodenamesGame(
   return {
     ...game,
     assignments: sanitizeAssignments(players, game.assignments ?? {}),
+    settings: normalizeCodenamesSettings(game.settings),
+    turnStartedAt: game.turnStartedAt ?? null,
     board: Array.isArray(game.board) ? game.board : [],
     clueHistory: Array.isArray(game.clueHistory) ? game.clueHistory : [],
+    gameLog: Array.isArray(game.gameLog) ? game.gameLog : [],
     currentClue: game.currentClue ?? null,
     winnerTeam: game.winnerTeam ?? null,
     winReason: game.winReason ?? null,
@@ -601,14 +720,27 @@ function translateFirebaseError(err: unknown, fallback: string): Error {
   return err instanceof Error ? err : new Error(fallback);
 }
 
+const VALID_DRAW_TOOLS = new Set(['freehand', 'fill', 'line', 'rect', 'ellipse']);
+
 function sanitizeDrawStroke(stroke: DrawStroke): DrawStroke {
   const pts = Array.isArray(stroke.points) ? stroke.points : [];
-  // Keep stroke payload lean (cap to 160 points per stroke)
+  const tool =
+    typeof stroke.tool === 'string' && VALID_DRAW_TOOLS.has(stroke.tool)
+      ? stroke.tool
+      : undefined;
+
   let trimmedPts = pts;
-  if (pts.length > 160) {
+  if (tool === 'fill') {
+    trimmedPts = pts.length > 0 ? [pts[0]] : [];
+  } else if (tool === 'line' || tool === 'rect' || tool === 'ellipse') {
+    trimmedPts =
+      pts.length >= 2 ? [pts[0], pts[pts.length - 1]] : pts.slice(0, 1);
+  } else if (pts.length > 160) {
+    // Keep freehand stroke payload lean (cap to 160 points per stroke)
     const step = (pts.length - 1) / 159;
     trimmedPts = Array.from({ length: 160 }, (_, i) => pts[Math.round(i * step)]);
   }
+
   const cleanPoints = trimmedPts.map((pt) => ({
     x: Math.round(Math.max(0, Math.min(1, pt.x)) * 1000) / 1000,
     y: Math.round(Math.max(0, Math.min(1, pt.y)) * 1000) / 1000,
@@ -620,6 +752,12 @@ function sanitizeDrawStroke(stroke: DrawStroke): DrawStroke {
     size: stroke.size,
     points: cleanPoints,
   };
+  if (tool && tool !== 'freehand') {
+    result.tool = tool;
+  }
+  if (stroke.filled) {
+    result.filled = true;
+  }
   if (stroke.isEraser) {
     result.isEraser = true;
   }
@@ -637,10 +775,18 @@ function normalizeStrokesCollection(raw: unknown): DrawStroke[] {
       .map(([, val]) => val)
       .filter(Boolean);
   }
-  return list.map((s) => ({
-    ...s,
-    points: Array.isArray(s.points) ? s.points : [],
-  }));
+  return list.map((s) => {
+    const tool =
+      typeof s.tool === 'string' && VALID_DRAW_TOOLS.has(s.tool)
+        ? s.tool
+        : undefined;
+    return {
+      ...s,
+      ...(tool && tool !== 'freehand' ? { tool } : {}),
+      ...(s.filled ? { filled: true } : {}),
+      points: Array.isArray(s.points) ? s.points : [],
+    };
+  });
 }
 
 function normalizeDrawGame(
@@ -2327,8 +2473,52 @@ function ensureFourPlayersForSpades(room: RoomState): {
   };
 }
 
+function sanitizePlayersMap(
+  rawPlayers: Record<string, Player> | undefined | null,
+  kickedPlayerIds: Record<string, number>,
+  kickedDeviceIds: Record<string, number>,
+): { players: Record<string, Player>; ghostIds: string[] } {
+  const players: Record<string, Player> = {};
+  const ghostIds: string[] = [];
+  if (!rawPlayers || typeof rawPlayers !== 'object') {
+    return { players, ghostIds };
+  }
+
+  for (const [key, entry] of Object.entries(rawPlayers)) {
+    // Reject malformed ghost entries (e.g., partial { disconnectedAt } created by stale onDisconnect)
+    if (
+      !entry ||
+      typeof entry !== 'object' ||
+      typeof entry.id !== 'string' ||
+      entry.id.trim().length === 0 ||
+      typeof entry.name !== 'string' ||
+      entry.name.trim().length === 0
+    ) {
+      ghostIds.push(key);
+      continue;
+    }
+
+    const joinedAt = typeof entry.joinedAt === 'number' ? entry.joinedAt : 0;
+    const kickedByIdAt = kickedPlayerIds[key] ?? kickedPlayerIds[entry.id];
+    const kickedByDeviceAt = entry.deviceId ? kickedDeviceIds[entry.deviceId] : undefined;
+    if (
+      (typeof kickedByIdAt === 'number' && kickedByIdAt >= joinedAt) ||
+      (typeof kickedByDeviceAt === 'number' && kickedByDeviceAt >= joinedAt)
+    ) {
+      ghostIds.push(key);
+      continue;
+    }
+
+    players[key] = entry;
+  }
+
+  return { players, ghostIds };
+}
+
 function normalizeRoom(data: RoomState): RoomState {
-  const players = data.players ?? {};
+  const kickedPlayerIds = data.kickedPlayerIds ?? {};
+  const kickedDeviceIds = data.kickedDeviceIds ?? {};
+  const { players } = sanitizePlayersMap(data.players, kickedPlayerIds, kickedDeviceIds);
   const rawLetterSettings = data.letterSettings;
   const normalizedLetterSettings: LetterSettings = rawLetterSettings
     ? {
@@ -2355,7 +2545,8 @@ function normalizeRoom(data: RoomState): RoomState {
   return {
     ...data,
     players,
-    kickedPlayerIds: data.kickedPlayerIds ?? {},
+    kickedPlayerIds,
+    kickedDeviceIds,
     timerEnabled: typeof data.timerEnabled === 'boolean' ? data.timerEnabled : true,
     useAiQuestions:
       typeof data.useAiQuestions === 'boolean' ? data.useAiQuestions : true,
@@ -2642,6 +2833,10 @@ function normalizeRoom(data: RoomState): RoomState {
       autoAdvanceSec: normalizeAutoAdvanceSec(data.proverbsSettings?.autoAdvanceSec),
     },
     proverbsGame: normalizeProverbsGame(data.proverbsGame),
+    royalRumbleSettings: normalizeRoyalRumbleSettings(data.royalRumbleSettings),
+    royalRumbleGame: normalizeRoyalRumbleGame(data.royalRumbleGame),
+    wordRushSettings: normalizeWordRushSettings(data.wordRushSettings),
+    wordRushGame: normalizeWordRushGame(data.wordRushGame),
     scores: data.scores ?? {},
     usedBaraWords: data.usedBaraWords ?? [],
     usedMeenQuestionIds: data.usedMeenQuestionIds ?? [],
@@ -2657,6 +2852,7 @@ function normalizeRoom(data: RoomState): RoomState {
     usedBuzzerQuestionIds: normalizeStringArray(data.usedBuzzerQuestionIds),
     usedFlagIds: normalizeStringArray(data.usedFlagIds),
     usedProverbIds: normalizeStringArray(data.usedProverbIds),
+    usedRoyalRumblePromptIds: normalizeStringArray(data.usedRoyalRumblePromptIds),
     usedQuizPrompts: normalizeUsedQuizPromptsMap(data.usedQuizPrompts),
   };
 }
@@ -2670,8 +2866,7 @@ function canActorControlDrawer(
 }
 
 function canActorGiveClue(_room: RoomState, game: CodenamesGameState, actorId: string): boolean {
-  const spymasterId = getTeamSpymasterId(game.assignments, game.currentTeam);
-  return actorId === spymasterId;
+  return isTeamSpymaster(game.assignments, game.currentTeam, actorId);
 }
 
 function canActorGuessCard(room: RoomState, game: CodenamesGameState, actorId: string): boolean {
@@ -2701,13 +2896,30 @@ class FirebaseRoomService implements RoomService {
   private presenceCleanups = new Map<string, () => void>();
   private presenceMeta = new Map<
     string,
-    { code: string; playerId: string; status: 'lobby' | 'playing'; name: string }
+    {
+      code: string;
+      playerId: string;
+      status: 'lobby' | 'playing';
+      name: string;
+      sessionId?: string;
+    }
   >();
   private lastSyncedStrokes = new Map<string, { count: number; lastId: string | null }>();
   private lastCleanupAt = 0;
+  private serverTimeOffsetMs = 0;
 
   constructor(db: Database) {
     this.db = db;
+    try {
+      onValue(ref(this.db, '.info/serverTimeOffset'), (snap) => {
+        const val = snap.val();
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          this.serverTimeOffsetMs = val;
+        }
+      });
+    } catch {
+      // Ignore server time offset subscription errors
+    }
   }
 
   private async cleanupStaleRooms(skipCode?: string): Promise<void> {
@@ -2757,8 +2969,9 @@ class FirebaseRoomService implements RoomService {
       .cancel()
       .catch(() => {})
       .finally(() => {
+        // Guard strictly against async race if cancelPresence/cleanupPresence ran while cancel() resolved
         const latest = this.presenceMeta.get(key);
-        if (!latest) return;
+        if (!latest || latest !== meta) return;
         if (latest.status === 'playing') {
           const baseName = stripTempBotSuffix(latest.name) || 'لاعب';
           void onDisconnect(pRef).update(
@@ -2768,15 +2981,15 @@ class FirebaseRoomService implements RoomService {
               isBot: true,
               isTemporaryBot: true,
               botDifficulty: 'medium',
-              disconnectedAt: Date.now(),
+              disconnectedAt: serverTimestamp(),
             }),
           );
         } else {
-          // Do NOT remove lobby seats on transient WebSocket drops — mark disconnectedAt only.
-          // Explicit departures via leaveRoom cancel onDisconnect and remove the player cleanly.
+          // Do NOT remove lobby seats on transient WebSocket drops — mark server disconnect time only.
+          // Explicit departures via leaveRoom or kickPlayer cancel onDisconnect cleanly.
           void onDisconnect(pRef).update(
             stripUndefined({
-              disconnectedAt: Date.now(),
+              disconnectedAt: serverTimestamp(),
             }),
           );
         }
@@ -2792,6 +3005,7 @@ class FirebaseRoomService implements RoomService {
     playerId: string,
     status: 'lobby' | 'playing' = 'lobby',
     playerName = 'لاعب',
+    sessionId?: string,
   ) {
     const key = `${code}:${playerId}`;
     this.cleanupPresence(code, playerId);
@@ -2800,6 +3014,7 @@ class FirebaseRoomService implements RoomService {
       playerId,
       status,
       name: stripTempBotSuffix(playerName) || 'لاعب',
+      sessionId,
     });
 
     const connectedRef = ref(this.db, '.info/connected');
@@ -2814,11 +3029,33 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  async cancelPresence(code: string, playerId: string): Promise<void> {
+    this.cleanupPresence(code, playerId);
+    try {
+      await onDisconnect(this.playerRef(code, playerId)).cancel();
+    } catch {
+      // Best-effort server-side onDisconnect cancellation
+    }
+  }
+
   private syncPresenceModeForRoom(room: RoomState) {
-    for (const [key, meta] of this.presenceMeta.entries()) {
+    for (const [key, meta] of Array.from(this.presenceMeta.entries())) {
       if (meta.code !== room.code) continue;
       const p = room.players?.[meta.playerId];
-      if (!p || p.isTemporaryBot) continue;
+      const wasKicked =
+        Boolean(room.kickedPlayerIds?.[meta.playerId]) ||
+        Boolean(p?.deviceId && room.kickedDeviceIds?.[p.deviceId]);
+      const supersededByNewTab = Boolean(
+        meta.sessionId && p?.sessionId && p.sessionId !== meta.sessionId,
+      );
+
+      // Immediately disarm onDisconnect if player was removed, kicked, or superseded by a newer tab
+      if (!p || wasKicked || supersededByNewTab) {
+        void this.cancelPresence(room.code, meta.playerId);
+        continue;
+      }
+
+      if (p.isTemporaryBot) continue;
       const cleanName = stripTempBotSuffix(p.name) || meta.name;
       if (meta.status !== room.status || meta.name !== cleanName) {
         meta.status = room.status;
@@ -2864,6 +3101,7 @@ class FirebaseRoomService implements RoomService {
           [player.id]: { ...player, joinedAt: now },
         },
         kickedPlayerIds: {},
+        kickedDeviceIds: {},
         baraSettings: { ...DEFAULT_BARA_SETTINGS },
         baraGame: null,
         meenSettings: { ...DEFAULT_MEEN_SETTINGS },
@@ -2909,6 +3147,10 @@ class FirebaseRoomService implements RoomService {
         flagsGame: null,
         proverbsSettings: { ...DEFAULT_PROVERBS_SETTINGS },
         proverbsGame: null,
+        royalRumbleSettings: { ...DEFAULT_ROYAL_RUMBLE_SETTINGS },
+        royalRumbleGame: null,
+        wordRushSettings: { ...DEFAULT_WORD_RUSH_SETTINGS },
+        wordRushGame: null,
         scores: { [player.id]: 0 },
         usedBaraWords: [],
         usedMeenQuestionIds: [],
@@ -2924,11 +3166,12 @@ class FirebaseRoomService implements RoomService {
         usedBuzzerQuestionIds: [],
         usedFlagIds: [],
         usedProverbIds: [],
+        usedRoyalRumblePromptIds: [],
         usedQuizPrompts: {},
       };
 
       await set(this.roomRef(code), stripUndefined(room));
-      this.registerPresence(code, player.id, 'lobby', player.name);
+      this.registerPresence(code, player.id, 'lobby', player.name, player.sessionId);
       void this.cleanupStaleRooms(code);
       return room;
     } catch (err) {
@@ -2955,10 +3198,12 @@ class FirebaseRoomService implements RoomService {
         throw new Error('انتهت صلاحية هذه الغرفة أو غادرها جميع اللاعبين.');
       }
 
-      const { targetPlayerId, existingSeat, cleanName } = validateAndResolveJoinTarget(
-        existing,
-        player,
-      );
+      const {
+        targetPlayerId,
+        existingSeat,
+        cleanName,
+        duplicateDeviceIdsToRemove,
+      } = validateAndResolveJoinTarget(existing, player);
 
       if (!existingSeat && activePlayerCount >= MEEN_ELAQRAB_MAX_PLAYERS) {
         throw new Error('الغرفة ممتلئة حالياً (الحد الأقصى ١٦ لاعباً).');
@@ -2983,28 +3228,36 @@ class FirebaseRoomService implements RoomService {
             joinedAt: now,
           };
 
+      const dupRemovals: Record<string, null> = {};
+      for (const dupId of duplicateDeviceIdsToRemove) {
+        dupRemovals[`players/${dupId}`] = null;
+        dupRemovals[`scores/${dupId}`] = null;
+      }
+
       await set(this.playerRef(code, targetPlayerId), stripUndefined(playerData));
       await this.safeUpdate(code, {
         updatedAt: now,
         [`scores/${targetPlayerId}`]: existing.scores?.[targetPlayerId] ?? 0,
-        ...(existing.kickedPlayerIds?.[targetPlayerId]
-          ? { [`kickedPlayerIds/${targetPlayerId}`]: null }
-          : {}),
+        ...dupRemovals,
       });
-      this.registerPresence(code, targetPlayerId, existing.status, playerData.name);
+      this.registerPresence(
+        code,
+        targetPlayerId,
+        existing.status,
+        playerData.name,
+        playerData.sessionId,
+      );
       void this.cleanupStaleRooms(code);
 
-      const nextKicked = { ...(existing.kickedPlayerIds ?? {}) };
-      delete nextKicked[targetPlayerId];
+      const nextPlayers = { ...existing.players, [targetPlayerId]: playerData };
+      for (const dupId of duplicateDeviceIdsToRemove) {
+        delete nextPlayers[dupId];
+      }
 
       return {
         ...existing,
         updatedAt: now,
-        players: {
-          ...existing.players,
-          [targetPlayerId]: playerData,
-        },
-        kickedPlayerIds: nextKicked,
+        players: nextPlayers,
       };
     } catch (err) {
       throw translateFirebaseError(err, 'تعذر الانضمام للغرفة، تأكد من الكود وحاول تاني.');
@@ -3030,21 +3283,53 @@ class FirebaseRoomService implements RoomService {
 
   async reclaimDisconnectedPlayer(code: string, player: Player): Promise<void> {
     let targetStatus: 'lobby' | 'playing' = 'playing';
+    let didReclaim = false;
+    let shouldCancelPresence = false;
+    let resolvedName = player.name;
+    let resolvedSessionId = player.sessionId;
     try {
       await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-        if (!currentRaw) return currentRaw;
+        if (!currentRaw) {
+          shouldCancelPresence = true;
+          return currentRaw;
+        }
         const room = normalizeRoom(currentRaw);
         targetStatus = room.status;
-        if (room.kickedPlayerIds?.[player.id]) return currentRaw;
+        if (
+          room.kickedPlayerIds?.[player.id] ||
+          (player.deviceId && room.kickedDeviceIds?.[player.deviceId])
+        ) {
+          shouldCancelPresence = true;
+          return currentRaw;
+        }
 
         const seat = room.players?.[player.id];
         if (!seat) {
+          shouldCancelPresence = true;
           return currentRaw;
         }
-        if (!seat.isTemporaryBot && typeof seat.disconnectedAt !== 'number') {
+
+        const needsSessionSync = Boolean(
+          player.sessionId && seat.sessionId !== player.sessionId,
+        );
+        const needsDeviceSync = Boolean(
+          player.deviceId && seat.deviceId !== player.deviceId,
+        );
+        if (
+          !seat.isTemporaryBot &&
+          typeof seat.disconnectedAt !== 'number' &&
+          !needsSessionSync &&
+          !needsDeviceSync
+        ) {
+          didReclaim = true;
+          resolvedName = seat.name;
+          resolvedSessionId = seat.sessionId ?? player.sessionId;
           return currentRaw;
         }
         const restored = restorePlayerFromTemporaryBot(seat, player);
+        didReclaim = true;
+        resolvedName = restored.name;
+        resolvedSessionId = restored.sessionId;
         return stripUndefined({
           ...room,
           updatedAt: Date.now(),
@@ -3054,7 +3339,12 @@ class FirebaseRoomService implements RoomService {
           },
         });
       });
-      this.registerPresence(code, player.id, targetStatus, player.name);
+
+      if (shouldCancelPresence) {
+        await this.cancelPresence(code, player.id);
+      } else if (didReclaim) {
+        this.registerPresence(code, player.id, targetStatus, resolvedName, resolvedSessionId);
+      }
     } catch {
       // Best-effort reclaim
     }
@@ -3099,10 +3389,17 @@ class FirebaseRoomService implements RoomService {
       delete cleanedRecoveryScores[playerId];
     }
 
+    const hostTransferEvent =
+      room.hostId === playerId
+        ? buildHostTransferEvent(players[playerId], players[nextHost], nextHost, 'left')
+        : undefined;
+
     await cancelDisconnectPromise;
     await this.safeUpdate(code, {
       [`players/${playerId}`]: null,
-      ...(room.hostId === playerId ? { hostId: nextHost } : {}),
+      ...(room.hostId === playerId
+        ? { hostId: nextHost, hostTransferEvent }
+        : {}),
       ...otherRecoveryPatch,
       ...(cleanedRecoveryScores
         ? { scores: cleanedRecoveryScores }
@@ -3123,6 +3420,60 @@ class FirebaseRoomService implements RoomService {
       }
     } catch {
       // Best-effort orphan room cleanup
+    }
+  }
+
+  async transferHostIfTimedOut(code: string): Promise<void> {
+    try {
+      await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+        if (!currentRaw) return currentRaw;
+        const room = normalizeRoom(currentRaw);
+        const players = room.players;
+        const curHost = room.hostId ? players[room.hostId] : undefined;
+
+        const hostMissingOrPermanentBot =
+          !curHost || (Boolean(curHost.isBot) && !curHost.isTemporaryBot);
+        const hostDisconnected = Boolean(
+          curHost && (typeof curHost.disconnectedAt === 'number' || curHost.isTemporaryBot),
+        );
+
+        if (!hostMissingOrPermanentBot && !hostDisconnected) {
+          return currentRaw;
+        }
+
+        if (!hostMissingOrPermanentBot && curHost) {
+          const nowServerMs = Date.now() + this.serverTimeOffsetMs;
+          const elapsedMs =
+            typeof curHost.disconnectedAt === 'number'
+              ? Math.max(0, nowServerMs - curHost.disconnectedAt)
+              : HOST_DISCONNECT_TIMEOUT_MS;
+          if (elapsedMs < HOST_DISCONNECT_TIMEOUT_MS - 300) {
+            return currentRaw;
+          }
+        }
+
+        const nextHostId =
+          getNextConnectedHostId(players, room.hostId) ??
+          (hostMissingOrPermanentBot ? getNextHostId(players, room.hostId) : null);
+        if (!nextHostId || nextHostId === room.hostId) {
+          return currentRaw;
+        }
+
+        const reason: 'left' | 'timeout' = hostMissingOrPermanentBot ? 'left' : 'timeout';
+        return stripUndefined({
+          ...room,
+          hostId: nextHostId,
+          hostTransferEvent: buildHostTransferEvent(
+            curHost,
+            players[nextHostId],
+            nextHostId,
+            reason,
+          ),
+          updatedAt: Date.now(),
+        });
+      });
+    } catch {
+      // Best-effort atomic host failover
     }
   }
 
@@ -3165,6 +3516,48 @@ class FirebaseRoomService implements RoomService {
           [playerId]: {
             ...existingPlayer,
             avatarId,
+          },
+        },
+        updatedAt: Date.now(),
+      });
+    });
+    if (validationError) throw validationError;
+  }
+
+  async updatePlayerName(
+    code: string,
+    playerId: string,
+    rawName: string,
+  ): Promise<void> {
+    const cleanName = rawName.trim().slice(0, 24);
+    if (cleanName.length < 2) {
+      throw new Error('يجب أن يتكون الاسم من حرفين على الأقل.');
+    }
+    const normalizedIncoming = normalizePlayerName(cleanName);
+    let validationError: Error | null = null;
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const existingPlayer = room.players[playerId];
+      if (!existingPlayer) return currentRaw;
+
+      const duplicate = Object.values(room.players).some(
+        (p) =>
+          p.id !== playerId &&
+          normalizePlayerName(p.originalName ?? p.name) === normalizedIncoming,
+      );
+      if (duplicate) {
+        validationError = new Error('هذا الاسم مستخدم بالفعل داخل الغرفة.');
+        return currentRaw;
+      }
+
+      return stripUndefined({
+        ...room,
+        players: {
+          ...room.players,
+          [playerId]: {
+            ...existingPlayer,
+            name: cleanName,
           },
         },
         updatedAt: Date.now(),
@@ -3509,6 +3902,38 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  async updateRoyalRumbleSettings(
+    code: string,
+    hostId: string,
+    settings: RoyalRumbleSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      royalRumbleSettings: normalizeRoyalRumbleSettings(settings),
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateWordRushSettings(
+    code: string,
+    hostId: string,
+    settings: WordRushSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      wordRushSettings: normalizeWordRushSettings(settings),
+      updatedAt: Date.now(),
+    });
+  }
+
   async startGame(
     code: string,
     hostId: string,
@@ -3542,6 +3967,8 @@ class FirebaseRoomService implements RoomService {
       buzzerGame: null,
       flagsGame: null,
       proverbsGame: null,
+      royalRumbleGame: null,
+      wordRushGame: null,
     };
 
     if (room.selectedGameId === 'bara-elsalfa') {
@@ -3845,6 +4272,31 @@ class FirebaseRoomService implements RoomService {
       return;
     }
 
+    if (room.selectedGameId === 'royal-rumble') {
+      const rrPatch = createRoyalRumbleGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        royalRumbleSettings: rrPatch.royalRumbleSettings,
+        royalRumbleGame: rrPatch.royalRumbleGame,
+        usedRoyalRumblePromptIds: rrPatch.usedRoyalRumblePromptIds,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'word-rush') {
+      const wrPatch = createWordRushGamePatch(room);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        wordRushSettings: wrPatch.wordRushSettings,
+        wordRushGame: wrPatch.wordRushGame,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
     await this.safeUpdate(code, {
       ...resetAllGames,
       status: 'playing',
@@ -4114,15 +4566,23 @@ class FirebaseRoomService implements RoomService {
     code: string,
     actorId: string,
     targetPlayerId: string,
-    team: CodenamesTeam,
-    role: CodenamesRole,
+    team: CodenamesTeam | null,
+    role: CodenamesRole | 'spectator',
   ): Promise<void> {
     const snap = await get(this.roomRef(code));
     if (!snap.exists()) return;
     const room = normalizeRoom(snap.val() as RoomState);
     const game = room.codenamesGame;
-    if (!game || game.phase !== 'team-setup') return;
-    if (actorId !== targetPlayerId) return;
+    if (!game || (game.phase !== 'team-setup' && game.phase !== 'playing')) return;
+
+    const settings = normalizeCodenamesSettings(game.settings);
+    const isHostActor = actorId === room.hostId;
+    if (!isHostActor) {
+      if (actorId !== targetPlayerId) return;
+      if (settings.teamsLocked) {
+        throw new Error('الفرق مقفلة حالياً من قِبل صاحب الغرفة.');
+      }
+    }
 
     const nextAssignments = updatePlayerAssignment(
       room.players,
@@ -4138,16 +4598,73 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  async updateCodenamesSettings(
+    code: string,
+    hostId: string,
+    partial: Partial<CodenamesSettings>,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.codenamesGame;
+    if (room.hostId !== hostId || !game) return;
+
+    const nextSettings = normalizeCodenamesSettings({
+      ...normalizeCodenamesSettings(game.settings),
+      ...partial,
+    });
+
+    const patch: Record<string, unknown> = {
+      'codenamesGame/settings': nextSettings,
+      updatedAt: Date.now(),
+    };
+    if (game.phase === 'playing') {
+      patch['codenamesGame/turnStartedAt'] = nextSettings.timerEnabled
+        ? (game.turnStartedAt ?? Date.now())
+        : null;
+    }
+
+    await this.safeUpdate(code, patch);
+  }
+
   async shuffleCodenamesTeams(code: string, hostId: string): Promise<void> {
     const snap = await get(this.roomRef(code));
     if (!snap.exists()) return;
     const room = normalizeRoom(snap.val() as RoomState);
     const game = room.codenamesGame;
-    if (room.hostId !== hostId || !game || game.phase !== 'team-setup') return;
+    if (room.hostId !== hostId || !game) return;
 
     const nextAssignments = buildBalancedAssignments(room.players, true);
     await this.safeUpdate(code, {
       'codenamesGame/assignments': nextAssignments,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async resetCodenamesTeams(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.codenamesGame;
+    if (room.hostId !== hostId || !game) return;
+
+    await this.safeUpdate(code, {
+      'codenamesGame/assignments': {},
+      updatedAt: Date.now(),
+    });
+  }
+
+  async resetCodenamesTable(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const setupState = createCodenamesTeamSetupState(room, {
+      preserveAssignments: true,
+    });
+    await this.safeUpdate(code, {
+      codenamesGame: setupState,
       updatedAt: Date.now(),
     });
   }
@@ -4204,14 +4721,22 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
-  async endCodenamesTurn(code: string, actorId: string): Promise<void> {
+  async endCodenamesTurn(
+    code: string,
+    actorId: string,
+    timedOut = false,
+  ): Promise<void> {
     const snap = await get(this.roomRef(code));
     if (!snap.exists()) return;
     const room = normalizeRoom(snap.val() as RoomState);
     const game = room.codenamesGame;
-    if (!game || !canActorEndTurn(room, game, actorId)) return;
+    if (!game) return;
+    const allowed =
+      canActorEndTurn(room, game, actorId) ||
+      (timedOut && room.hostId === actorId);
+    if (!allowed) return;
 
-    const nextGame = applyCodenamesEndTurn(game);
+    const nextGame = applyCodenamesEndTurn(game, timedOut);
     await this.safeUpdate(code, {
       codenamesGame: nextGame,
       updatedAt: Date.now(),
@@ -4223,9 +4748,10 @@ class FirebaseRoomService implements RoomService {
     if (!snap.exists()) return;
     const room = normalizeRoom(snap.val() as RoomState);
     if (room.hostId !== hostId) return;
-    if (room.codenamesGame && room.codenamesGame.phase === 'playing') return;
 
-    const setupState = createCodenamesTeamSetupState(room);
+    const setupState = createCodenamesTeamSetupState(room, {
+      preserveAssignments: true,
+    });
     await this.safeUpdate(code, {
       codenamesGame: setupState,
       updatedAt: Date.now(),
@@ -4317,7 +4843,8 @@ class FirebaseRoomService implements RoomService {
 
       const resolved = applyDrawGuess(room, game, playerId, text);
       finalOutcome = resolved.outcome;
-      if (resolved.outcome === 'ignored') {
+      // Do not write public messages for ignored or private close guesses
+      if (resolved.outcome === 'ignored' || resolved.outcome === 'close') {
         return currentRaw;
       }
 
@@ -6662,6 +7189,298 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  // ---------- Royal Rumble (الرويال رامبل) ----------
+
+  async submitRoyalRumbleAnswer(
+    code: string,
+    playerId: string,
+    text: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.royalRumbleGame;
+      if (!game || game.phase !== 'writing') return currentRaw;
+      const resolved = applyRoyalRumbleAnswer(room, game, playerId, text);
+      if (resolved.royalRumbleGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        royalRumbleGame: resolved.royalRumbleGame,
+        scores: resolved.scores ?? room.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async revealRoyalRumbleRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.royalRumbleGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'writing') {
+        return currentRaw;
+      }
+      const resolved = resolveRoyalRumbleRound(room, game);
+      return stripUndefined({
+        ...room,
+        royalRumbleGame: resolved.royalRumbleGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async judgeRoyalRumbleRound(
+    code: string,
+    hostId: string,
+    action: RoyalRumbleJudgeAction,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.royalRumbleGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'review') {
+        return currentRaw;
+      }
+      const resolved = applyRoyalRumbleHostJudge(room, game, hostId, action);
+      if (resolved.royalRumbleGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        royalRumbleGame: resolved.royalRumbleGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextRoyalRumbleRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.royalRumbleGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'review') return;
+
+    const nextGame = applyNextRoyalRumbleRound(room, game);
+    await this.safeUpdate(code, {
+      royalRumbleGame: nextGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartRoyalRumbleGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createRoyalRumbleGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      royalRumbleSettings: patch.royalRumbleSettings,
+      royalRumbleGame: patch.royalRumbleGame,
+      usedRoyalRumblePromptIds: patch.usedRoyalRumblePromptIds,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Word Rush (لعبة الكلمات) ----------
+
+  async startWordRushLetterRound(
+    code: string,
+    hostId: string,
+    letter: string,
+    durationSec?: number,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.wordRushGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'letter-setup') {
+        return currentRaw;
+      }
+      const nextGame = applyStartWordRushLetterRound(
+        room,
+        game,
+        letter,
+        durationSec,
+      );
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        wordRushSettings: normalizeWordRushSettings({
+          ...(room.wordRushSettings ?? DEFAULT_WORD_RUSH_SETTINGS),
+          roundDurationSec: nextGame.roundDurationSec,
+        }),
+        wordRushGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async addWordRushWord(
+    code: string,
+    playerId: string,
+    text: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.wordRushGame;
+      if (!game || game.phase !== 'writing') return currentRaw;
+      const nextGame = applyAddWordRushWord(room, game, playerId, text);
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        wordRushGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async removeWordRushWord(
+    code: string,
+    playerId: string,
+    wordId: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.wordRushGame;
+      if (!game || game.phase !== 'writing') return currentRaw;
+      const nextGame = applyRemoveWordRushWord(room, game, playerId, wordId);
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        wordRushGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async endWordRushWriting(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.wordRushGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'writing') {
+        return currentRaw;
+      }
+      const nextGame = applyEndWordRushWriting(room, game);
+      return stripUndefined({
+        ...room,
+        wordRushGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async toggleWordRushWordApproval(
+    code: string,
+    hostId: string,
+    targetPlayerId: string,
+    wordId: string,
+    approved?: boolean,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.wordRushGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'review') {
+        return currentRaw;
+      }
+      const nextGame = applyToggleWordRushWordApproval(
+        game,
+        targetPlayerId,
+        wordId,
+        approved,
+      );
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        wordRushGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async bulkSetWordRushPlayerWords(
+    code: string,
+    hostId: string,
+    targetPlayerId: string,
+    mode: 'approve-all' | 'reject-flagged',
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.wordRushGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'review') {
+        return currentRaw;
+      }
+      const nextGame = applyBulkWordRushPlayerWords(game, targetPlayerId, mode);
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        wordRushGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async finalizeWordRushRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw as RoomState);
+      const game = room.wordRushGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'review') {
+        return currentRaw;
+      }
+      const resolved = applyFinalizeWordRushRound(room, game);
+      return stripUndefined({
+        ...room,
+        wordRushGame: resolved.wordRushGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextWordRushRound(
+    code: string,
+    hostId: string,
+    options?: { nextDurationSec?: number; nextLetter?: string },
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.wordRushGame;
+    if (room.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = applyNextWordRushRound(room, game, options);
+    await this.safeUpdate(code, {
+      wordRushSettings: normalizeWordRushSettings({
+        ...(room.wordRushSettings ?? DEFAULT_WORD_RUSH_SETTINGS),
+        roundDurationSec: nextGame.roundDurationSec,
+      }),
+      wordRushGame: nextGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartWordRushGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createWordRushGamePatch(room);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      wordRushSettings: patch.wordRushSettings,
+      wordRushGame: patch.wordRushGame,
+      updatedAt: Date.now(),
+    });
+  }
+
   // ---------- Lobby & Moderation ----------
 
   async returnToLobby(code: string, hostId: string): Promise<void> {
@@ -6698,6 +7517,8 @@ class FirebaseRoomService implements RoomService {
         buzzerGame: null,
         flagsGame: null,
         proverbsGame: null,
+        royalRumbleGame: null,
+        wordRushGame: null,
         updatedAt: Date.now(),
       });
     });
@@ -6725,22 +7546,55 @@ class FirebaseRoomService implements RoomService {
   }
 
   async kickPlayer(code: string, hostId: string, targetPlayerId: string): Promise<void> {
-    const snap = await get(this.roomRef(code));
-    if (!snap.exists()) return;
-    const room = normalizeRoom(snap.val() as RoomState);
-    if (room.hostId !== hostId || targetPlayerId === hostId) return;
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      if (room.hostId !== hostId || targetPlayerId === hostId) return currentRaw;
 
-    await remove(this.playerRef(code, targetPlayerId));
-    const remainingPlayers = { ...room.players };
-    delete remainingPlayers[targetPlayerId];
-    const recoveryPatch = sanitizeActiveGamesAfterPlayerRemoval(
-      { ...room, players: remainingPlayers },
-      targetPlayerId,
-    );
-    await this.safeUpdate(code, {
-      ...recoveryPatch,
-      [`kickedPlayerIds/${targetPlayerId}`]: Date.now(),
-      updatedAt: Date.now(),
+      const targetPlayer = room.players[targetPlayerId];
+      const targetDeviceId = targetPlayer?.deviceId;
+      const now = Date.now();
+
+      const remainingPlayers: Record<string, Player> = {};
+      for (const [id, p] of Object.entries(room.players)) {
+        if (id === targetPlayerId) continue;
+        if (targetDeviceId && p.deviceId === targetDeviceId && id !== hostId) continue;
+        remainingPlayers[id] = p;
+      }
+
+      const recoveryPatch = sanitizeActiveGamesAfterPlayerRemoval(
+        { ...room, players: remainingPlayers },
+        targetPlayerId,
+      );
+
+      const nextScores: Record<string, number> = {
+        ...(recoveryPatch.scores ?? room.scores ?? {}),
+      };
+      delete nextScores[targetPlayerId];
+      for (const id of Object.keys(nextScores)) {
+        if (!remainingPlayers[id]) {
+          delete nextScores[id];
+        }
+      }
+
+      const nextKickedPlayerIds: Record<string, number> = {
+        ...(room.kickedPlayerIds ?? {}),
+        [targetPlayerId]: now,
+      };
+      const nextKickedDeviceIds: Record<string, number> = {
+        ...(room.kickedDeviceIds ?? {}),
+        ...(targetDeviceId ? { [targetDeviceId]: now } : {}),
+      };
+
+      return stripUndefined({
+        ...room,
+        ...recoveryPatch,
+        players: remainingPlayers,
+        scores: nextScores,
+        kickedPlayerIds: nextKickedPlayerIds,
+        kickedDeviceIds: nextKickedDeviceIds,
+        updatedAt: now,
+      });
     });
   }
 
@@ -6797,7 +7651,22 @@ class FirebaseRoomService implements RoomService {
           onUpdate(null);
           return;
         }
-        const data = normalizeRoom(snapshot.val() as RoomState);
+        const rawVal = snapshot.val() as RoomState;
+        const rawKickedIds = rawVal.kickedPlayerIds ?? {};
+        const rawKickedDevices = rawVal.kickedDeviceIds ?? {};
+        const { ghostIds } = sanitizePlayersMap(
+          rawVal.players,
+          rawKickedIds,
+          rawKickedDevices,
+        );
+        if (ghostIds.length > 0) {
+          // Proactively scrub any ghost/stale-onDisconnect entries from Firebase RTDB
+          for (const ghostId of ghostIds) {
+            void remove(this.playerRef(code, ghostId)).catch(() => {});
+          }
+        }
+
+        const data = normalizeRoom(rawVal);
         const players = data.players;
         const playerCount = Object.keys(players).length;
 
@@ -6809,16 +7678,16 @@ class FirebaseRoomService implements RoomService {
 
         this.syncPresenceModeForRoom(data);
 
-        // Atomic host failover if the current host disconnected unexpectedly
-        if (!data.hostId || !players[data.hostId] || isAutomatedPlayer(players[data.hostId])) {
+        // Atomic host failover: immediately if host is completely gone/permanent-bot,
+        // or after HOST_DISCONNECT_TIMEOUT_MS (10s) if host disconnected unexpectedly.
+        const currentHost = data.hostId ? players[data.hostId] : undefined;
+        const hostMissingOrPermanentBot =
+          !currentHost || (Boolean(currentHost.isBot) && !currentHost.isTemporaryBot);
+
+        if (hostMissingOrPermanentBot) {
           const fallbackHost = getNextHostId(players, '');
           if (fallbackHost) {
-            void runTransaction(ref(this.db, `rooms/${code}/hostId`), (curHost) => {
-              if (!curHost || !players[curHost as string] || isAutomatedPlayer(players[curHost as string])) {
-                return fallbackHost;
-              }
-              return curHost;
-            });
+            void this.transferHostIfTimedOut(code);
             onUpdate({ ...data, hostId: fallbackHost });
             return;
           }
@@ -6826,6 +7695,18 @@ class FirebaseRoomService implements RoomService {
             void remove(this.roomRef(code));
             onUpdate(null);
             return;
+          }
+        } else if (
+          currentHost &&
+          (typeof currentHost.disconnectedAt === 'number' || currentHost.isTemporaryBot)
+        ) {
+          const nowServerMs = Date.now() + this.serverTimeOffsetMs;
+          const elapsedMs =
+            typeof currentHost.disconnectedAt === 'number'
+              ? Math.max(0, nowServerMs - currentHost.disconnectedAt)
+              : HOST_DISCONNECT_TIMEOUT_MS;
+          if (elapsedMs >= HOST_DISCONNECT_TIMEOUT_MS) {
+            void this.transferHostIfTimedOut(code);
           }
         }
         onUpdate(data);
@@ -6983,6 +7864,7 @@ class LocalRoomService implements RoomService {
         [player.id]: { ...player, joinedAt: now },
       },
       kickedPlayerIds: {},
+      kickedDeviceIds: {},
       baraSettings: { ...DEFAULT_BARA_SETTINGS },
       baraGame: null,
       meenSettings: { ...DEFAULT_MEEN_SETTINGS },
@@ -7028,6 +7910,10 @@ class LocalRoomService implements RoomService {
       flagsGame: null,
       proverbsSettings: { ...DEFAULT_PROVERBS_SETTINGS },
       proverbsGame: null,
+      royalRumbleSettings: { ...DEFAULT_ROYAL_RUMBLE_SETTINGS },
+      royalRumbleGame: null,
+      wordRushSettings: { ...DEFAULT_WORD_RUSH_SETTINGS },
+      wordRushGame: null,
       scores: { [player.id]: 0 },
       usedBaraWords: [],
       usedMeenQuestionIds: [],
@@ -7043,6 +7929,7 @@ class LocalRoomService implements RoomService {
       usedBuzzerQuestionIds: [],
       usedFlagIds: [],
       usedProverbIds: [],
+      usedRoyalRumblePromptIds: [],
       usedQuizPrompts: {},
     };
 
@@ -7071,10 +7958,12 @@ class LocalRoomService implements RoomService {
       throw new Error('انتهت صلاحية هذه الغرفة أو غادرها جميع اللاعبين.');
     }
 
-    const { targetPlayerId, existingSeat, cleanName } = validateAndResolveJoinTarget(
-      existing,
-      player,
-    );
+    const {
+      targetPlayerId,
+      existingSeat,
+      cleanName,
+      duplicateDeviceIdsToRemove,
+    } = validateAndResolveJoinTarget(existing, player);
 
     if (!existingSeat && activePlayerCount >= MEEN_ELAQRAB_MAX_PLAYERS) {
       throw new Error('الغرفة ممتلئة حالياً (الحد الأقصى ١٦ لاعباً).');
@@ -7099,21 +7988,24 @@ class LocalRoomService implements RoomService {
           joinedAt: now,
         };
 
-    const nextKicked = { ...(existing.kickedPlayerIds ?? {}) };
-    delete nextKicked[targetPlayerId];
+    const nextPlayers = {
+      ...existing.players,
+      [targetPlayerId]: playerData,
+    };
+    const nextScores = {
+      ...existing.scores,
+      [targetPlayerId]: existing.scores?.[targetPlayerId] ?? 0,
+    };
+    for (const dupId of duplicateDeviceIdsToRemove) {
+      delete nextPlayers[dupId];
+      delete nextScores[dupId];
+    }
 
     const updated: RoomState = {
       ...existing,
       updatedAt: now,
-      players: {
-        ...existing.players,
-        [targetPlayerId]: playerData,
-      },
-      kickedPlayerIds: nextKicked,
-      scores: {
-        ...existing.scores,
-        [targetPlayerId]: existing.scores?.[targetPlayerId] ?? 0,
-      },
+      players: nextPlayers,
+      scores: nextScores,
     };
 
     rooms[code] = updated;
@@ -7141,11 +8033,29 @@ class LocalRoomService implements RoomService {
     const existingRaw = rooms[code];
     if (!existingRaw) return;
     const existing = normalizeRoom(existingRaw);
-    if (existing.kickedPlayerIds?.[player.id]) return;
+    if (
+      existing.kickedPlayerIds?.[player.id] ||
+      (player.deviceId && existing.kickedDeviceIds?.[player.deviceId])
+    ) {
+      return;
+    }
 
     const seat = existing.players?.[player.id];
     if (!seat) return;
-    if (!seat.isTemporaryBot && typeof seat.disconnectedAt !== 'number') return;
+    const needsSessionSync = Boolean(
+      player.sessionId && seat.sessionId !== player.sessionId,
+    );
+    const needsDeviceSync = Boolean(
+      player.deviceId && seat.deviceId !== player.deviceId,
+    );
+    if (
+      !seat.isTemporaryBot &&
+      typeof seat.disconnectedAt !== 'number' &&
+      !needsSessionSync &&
+      !needsDeviceSync
+    ) {
+      return;
+    }
     const restored = restorePlayerFromTemporaryBot(seat, player);
     rooms[code] = {
       ...existing,
@@ -7176,9 +8086,20 @@ class LocalRoomService implements RoomService {
     const updatedScores = { ...(existing.scores ?? {}) };
     delete updatedScores[playerId];
 
+    const hostTransferEvent =
+      existing.hostId === playerId
+        ? buildHostTransferEvent(
+            existing.players[playerId],
+            existing.players[nextHost],
+            nextHost,
+            'left',
+          )
+        : existing.hostTransferEvent;
+
     const nextRoomBase: RoomState = {
       ...existing,
       hostId: existing.hostId === playerId ? nextHost : existing.hostId,
+      hostTransferEvent,
       updatedAt: Date.now(),
       players: updatedPlayers,
       scores: updatedScores,
@@ -7195,6 +8116,48 @@ class LocalRoomService implements RoomService {
       ...recoveryPatch,
     };
 
+    this.writeAllRooms(rooms, code);
+  }
+
+  async transferHostIfTimedOut(code: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const players = existing.players;
+    const curHost = existing.hostId ? players[existing.hostId] : undefined;
+
+    const hostMissingOrPermanentBot =
+      !curHost || (Boolean(curHost.isBot) && !curHost.isTemporaryBot);
+    const hostDisconnected = Boolean(
+      curHost && (typeof curHost.disconnectedAt === 'number' || curHost.isTemporaryBot),
+    );
+    if (!hostMissingOrPermanentBot && !hostDisconnected) return;
+
+    if (!hostMissingOrPermanentBot && curHost) {
+      const elapsedMs =
+        typeof curHost.disconnectedAt === 'number'
+          ? Math.max(0, Date.now() - curHost.disconnectedAt)
+          : HOST_DISCONNECT_TIMEOUT_MS;
+      if (elapsedMs < HOST_DISCONNECT_TIMEOUT_MS - 300) return;
+    }
+
+    const nextHostId =
+      getNextConnectedHostId(players, existing.hostId) ??
+      (hostMissingOrPermanentBot ? getNextHostId(players, existing.hostId) : null);
+    if (!nextHostId || nextHostId === existing.hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      hostId: nextHostId,
+      hostTransferEvent: buildHostTransferEvent(
+        curHost,
+        players[nextHostId],
+        nextHostId,
+        hostMissingOrPermanentBot ? 'left' : 'timeout',
+      ),
+      updatedAt: Date.now(),
+    };
     this.writeAllRooms(rooms, code);
   }
 
@@ -7239,6 +8202,46 @@ class LocalRoomService implements RoomService {
         [playerId]: {
           ...targetPlayer,
           avatarId,
+        },
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updatePlayerName(
+    code: string,
+    playerId: string,
+    rawName: string,
+  ): Promise<void> {
+    const cleanName = rawName.trim().slice(0, 24);
+    if (cleanName.length < 2) {
+      throw new Error('يجب أن يتكون الاسم من حرفين على الأقل.');
+    }
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const targetPlayer = existing.players[playerId];
+    if (!targetPlayer) return;
+
+    const normalizedIncoming = normalizePlayerName(cleanName);
+    const duplicate = Object.values(existing.players).some(
+      (p) =>
+        p.id !== playerId &&
+        normalizePlayerName(p.originalName ?? p.name) === normalizedIncoming,
+    );
+    if (duplicate) {
+      throw new Error('هذا الاسم مستخدم بالفعل داخل الغرفة.');
+    }
+
+    rooms[code] = {
+      ...existing,
+      players: {
+        ...existing.players,
+        [playerId]: {
+          ...targetPlayer,
+          name: cleanName,
         },
       },
       updatedAt: Date.now(),
@@ -7645,6 +8648,44 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  async updateRoyalRumbleSettings(
+    code: string,
+    hostId: string,
+    settings: RoyalRumbleSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      royalRumbleSettings: normalizeRoyalRumbleSettings(settings),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateWordRushSettings(
+    code: string,
+    hostId: string,
+    settings: WordRushSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      wordRushSettings: normalizeWordRushSettings(settings),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   async startGame(
     code: string,
     hostId: string,
@@ -7679,6 +8720,8 @@ class LocalRoomService implements RoomService {
       buzzerGame: null,
       flagsGame: null,
       proverbsGame: null,
+      royalRumbleGame: null,
+      wordRushGame: null,
     };
 
     if (existing.selectedGameId === 'bara-elsalfa') {
@@ -8023,6 +9066,35 @@ class LocalRoomService implements RoomService {
         usedProverbIds: proverbsPatch.usedProverbIds,
         usedQuizPrompts: proverbsPatch.usedQuizPrompts,
         scores: proverbsPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'royal-rumble') {
+      const rrPatch = createRoyalRumbleGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        royalRumbleSettings: rrPatch.royalRumbleSettings,
+        royalRumbleGame: rrPatch.royalRumbleGame,
+        usedRoyalRumblePromptIds: rrPatch.usedRoyalRumblePromptIds,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'word-rush') {
+      const wrPatch = createWordRushGamePatch(existing);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        wordRushSettings: wrPatch.wordRushSettings,
+        wordRushGame: wrPatch.wordRushGame,
         updatedAt: Date.now(),
       };
       this.writeAllRooms(rooms, code);
@@ -8431,16 +9503,24 @@ class LocalRoomService implements RoomService {
     code: string,
     actorId: string,
     targetPlayerId: string,
-    team: CodenamesTeam,
-    role: CodenamesRole,
+    team: CodenamesTeam | null,
+    role: CodenamesRole | 'spectator',
   ): Promise<void> {
     const rooms = this.readAllRooms();
     const existingRaw = rooms[code];
     if (!existingRaw) return;
     const existing = normalizeRoom(existingRaw);
     const game = existing.codenamesGame;
-    if (!game || game.phase !== 'team-setup') return;
-    if (actorId !== targetPlayerId) return;
+    if (!game || (game.phase !== 'team-setup' && game.phase !== 'playing')) return;
+
+    const settings = normalizeCodenamesSettings(game.settings);
+    const isHostActor = actorId === existing.hostId;
+    if (!isHostActor) {
+      if (actorId !== targetPlayerId) return;
+      if (settings.teamsLocked) {
+        throw new Error('الفرق مقفلة حالياً من قِبل صاحب الغرفة.');
+      }
+    }
 
     const nextAssignments = updatePlayerAssignment(
       existing.players,
@@ -8461,13 +9541,47 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  async updateCodenamesSettings(
+    code: string,
+    hostId: string,
+    partial: Partial<CodenamesSettings>,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.codenamesGame;
+    if (existing.hostId !== hostId || !game) return;
+
+    const nextSettings = normalizeCodenamesSettings({
+      ...normalizeCodenamesSettings(game.settings),
+      ...partial,
+    });
+
+    rooms[code] = {
+      ...existing,
+      codenamesGame: {
+        ...game,
+        settings: nextSettings,
+        turnStartedAt:
+          game.phase === 'playing'
+            ? nextSettings.timerEnabled
+              ? (game.turnStartedAt ?? Date.now())
+              : null
+            : game.turnStartedAt ?? null,
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   async shuffleCodenamesTeams(code: string, hostId: string): Promise<void> {
     const rooms = this.readAllRooms();
     const existingRaw = rooms[code];
     if (!existingRaw) return;
     const existing = normalizeRoom(existingRaw);
     const game = existing.codenamesGame;
-    if (existing.hostId !== hostId || !game || game.phase !== 'team-setup') return;
+    if (existing.hostId !== hostId || !game) return;
 
     rooms[code] = {
       ...existing,
@@ -8475,6 +9589,42 @@ class LocalRoomService implements RoomService {
         ...game,
         assignments: buildBalancedAssignments(existing.players, true),
       },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async resetCodenamesTeams(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.codenamesGame;
+    if (existing.hostId !== hostId || !game) return;
+
+    rooms[code] = {
+      ...existing,
+      codenamesGame: {
+        ...game,
+        assignments: {},
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async resetCodenamesTable(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      codenamesGame: createCodenamesTeamSetupState(existing, {
+        preserveAssignments: true,
+      }),
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);
@@ -8541,15 +9691,23 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
-  async endCodenamesTurn(code: string, actorId: string): Promise<void> {
+  async endCodenamesTurn(
+    code: string,
+    actorId: string,
+    timedOut = false,
+  ): Promise<void> {
     const rooms = this.readAllRooms();
     const existingRaw = rooms[code];
     if (!existingRaw) return;
     const existing = normalizeRoom(existingRaw);
     const game = existing.codenamesGame;
-    if (!game || !canActorEndTurn(existing, game, actorId)) return;
+    if (!game) return;
+    const allowed =
+      canActorEndTurn(existing, game, actorId) ||
+      (timedOut && existing.hostId === actorId);
+    if (!allowed) return;
 
-    const nextGame = applyCodenamesEndTurn(game);
+    const nextGame = applyCodenamesEndTurn(game, timedOut);
     rooms[code] = {
       ...existing,
       codenamesGame: nextGame,
@@ -8564,50 +9722,15 @@ class LocalRoomService implements RoomService {
     if (!existingRaw) return;
     const existing = normalizeRoom(existingRaw);
     if (existing.hostId !== hostId) return;
-    if (existing.codenamesGame && existing.codenamesGame.phase === 'playing') return;
 
     rooms[code] = {
       ...existing,
-      codenamesGame: createCodenamesTeamSetupState(existing),
+      codenamesGame: createCodenamesTeamSetupState(existing, {
+        preserveAssignments: true,
+      }),
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);
-  }
-
-  async simulateDemoCodenamesStep(code: string, hostId: string): Promise<void> {
-    const rooms = this.readAllRooms();
-    const existingRaw = rooms[code];
-    if (!existingRaw) return;
-    const existing = normalizeRoom(existingRaw);
-    const game = existing.codenamesGame;
-    if (existing.hostId !== hostId || !game || game.phase !== 'playing') return;
-
-    if (game.turnStage === 'giving-clue') {
-      const spymasterId = getTeamSpymasterId(game.assignments, game.currentTeam) ?? hostId;
-      const demoClue = pickDemoClueForTeam(game);
-      const nextGame = applyCodenamesClue(
-        game,
-        existing.players,
-        spymasterId,
-        demoClue.word,
-        demoClue.count,
-      );
-      rooms[code] = { ...existing, codenamesGame: nextGame, updatedAt: Date.now() };
-      this.writeAllRooms(rooms, code);
-      return;
-    }
-
-    if (game.turnStage === 'guessing') {
-      const demoOpEntry = Object.entries(game.assignments).find(
-        ([id, a]) => a.team === game.currentTeam && existing.players[id]?.isDemo,
-      );
-      const actorId = demoOpEntry?.[0] ?? hostId;
-      const cardIndex = pickDemoGuessCardIndex(game);
-      if (cardIndex === null) return;
-      const nextGame = applyCodenamesGuess(game, existing.players, actorId, cardIndex);
-      rooms[code] = { ...existing, codenamesGame: nextGame, updatedAt: Date.now() };
-      this.writeAllRooms(rooms, code);
-    }
   }
 
   // ---------- Draw & Guess ----------
@@ -8668,7 +9791,9 @@ class LocalRoomService implements RoomService {
     if (!game || game.phase !== 'drawing') return 'ignored';
 
     const resolved = applyDrawGuess(existing, game, playerId, text);
-    if (resolved.outcome === 'ignored') return 'ignored';
+    if (resolved.outcome === 'ignored' || resolved.outcome === 'close') {
+      return resolved.outcome;
+    }
 
     rooms[code] = {
       ...existing,
@@ -11289,6 +12414,316 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  // ---------- Royal Rumble (الرويال رامبل) ----------
+
+  async submitRoyalRumbleAnswer(
+    code: string,
+    playerId: string,
+    text: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.royalRumbleGame;
+    if (!game || game.phase !== 'writing') return;
+
+    const resolved = applyRoyalRumbleAnswer(existing, game, playerId, text);
+    if (resolved.royalRumbleGame === game) return;
+    rooms[code] = {
+      ...existing,
+      royalRumbleGame: resolved.royalRumbleGame,
+      scores: resolved.scores ?? existing.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async revealRoyalRumbleRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.royalRumbleGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'writing') return;
+
+    const resolved = resolveRoyalRumbleRound(existing, game);
+    rooms[code] = {
+      ...existing,
+      royalRumbleGame: resolved.royalRumbleGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async judgeRoyalRumbleRound(
+    code: string,
+    hostId: string,
+    action: RoyalRumbleJudgeAction,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.royalRumbleGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'review') return;
+
+    const resolved = applyRoyalRumbleHostJudge(existing, game, hostId, action);
+    if (resolved.royalRumbleGame === game) return;
+    rooms[code] = {
+      ...existing,
+      royalRumbleGame: resolved.royalRumbleGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextRoyalRumbleRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.royalRumbleGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'review') return;
+
+    const nextGame = applyNextRoyalRumbleRound(existing, game);
+    rooms[code] = {
+      ...existing,
+      royalRumbleGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartRoyalRumbleGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createRoyalRumbleGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      royalRumbleSettings: patch.royalRumbleSettings,
+      royalRumbleGame: patch.royalRumbleGame,
+      usedRoyalRumblePromptIds: patch.usedRoyalRumblePromptIds,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Word Rush (لعبة الكلمات) ----------
+
+  async startWordRushLetterRound(
+    code: string,
+    hostId: string,
+    letter: string,
+    durationSec?: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.wordRushGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'letter-setup') return;
+
+    const nextGame = applyStartWordRushLetterRound(
+      existing,
+      game,
+      letter,
+      durationSec,
+    );
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      wordRushSettings: normalizeWordRushSettings({
+        ...(existing.wordRushSettings ?? DEFAULT_WORD_RUSH_SETTINGS),
+        roundDurationSec: nextGame.roundDurationSec,
+      }),
+      wordRushGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async addWordRushWord(
+    code: string,
+    playerId: string,
+    text: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.wordRushGame;
+    if (!game || game.phase !== 'writing') return;
+
+    const nextGame = applyAddWordRushWord(existing, game, playerId, text);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      wordRushGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async removeWordRushWord(
+    code: string,
+    playerId: string,
+    wordId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.wordRushGame;
+    if (!game || game.phase !== 'writing') return;
+
+    const nextGame = applyRemoveWordRushWord(existing, game, playerId, wordId);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      wordRushGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async endWordRushWriting(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.wordRushGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'writing') return;
+
+    const nextGame = applyEndWordRushWriting(existing, game);
+    rooms[code] = {
+      ...existing,
+      wordRushGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async toggleWordRushWordApproval(
+    code: string,
+    hostId: string,
+    targetPlayerId: string,
+    wordId: string,
+    approved?: boolean,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.wordRushGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'review') return;
+
+    const nextGame = applyToggleWordRushWordApproval(
+      game,
+      targetPlayerId,
+      wordId,
+      approved,
+    );
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      wordRushGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async bulkSetWordRushPlayerWords(
+    code: string,
+    hostId: string,
+    targetPlayerId: string,
+    mode: 'approve-all' | 'reject-flagged',
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.wordRushGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'review') return;
+
+    const nextGame = applyBulkWordRushPlayerWords(game, targetPlayerId, mode);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      wordRushGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async finalizeWordRushRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.wordRushGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'review') return;
+
+    const resolved = applyFinalizeWordRushRound(existing, game);
+    rooms[code] = {
+      ...existing,
+      wordRushGame: resolved.wordRushGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextWordRushRound(
+    code: string,
+    hostId: string,
+    options?: { nextDurationSec?: number; nextLetter?: string },
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.wordRushGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'round-results') return;
+
+    const nextGame = applyNextWordRushRound(existing, game, options);
+    rooms[code] = {
+      ...existing,
+      wordRushSettings: normalizeWordRushSettings({
+        ...(existing.wordRushSettings ?? DEFAULT_WORD_RUSH_SETTINGS),
+        roundDurationSec: nextGame.roundDurationSec,
+      }),
+      wordRushGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartWordRushGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createWordRushGamePatch(existing);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      wordRushSettings: patch.wordRushSettings,
+      wordRushGame: patch.wordRushGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   // ---------- Lobby & Moderation ----------
 
   async returnToLobby(code: string, hostId: string): Promise<void> {
@@ -11324,6 +12759,8 @@ class LocalRoomService implements RoomService {
       buzzerGame: null,
       flagsGame: null,
       proverbsGame: null,
+      royalRumbleGame: null,
+      wordRushGame: null,
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);
@@ -11358,26 +12795,48 @@ class LocalRoomService implements RoomService {
     const existing = normalizeRoom(existingRaw);
     if (existing.hostId !== hostId || targetPlayerId === hostId) return;
 
-    const updatedPlayers = { ...existing.players };
-    delete updatedPlayers[targetPlayerId];
+    const targetPlayer = existing.players[targetPlayerId];
+    const targetDeviceId = targetPlayer?.deviceId;
+    const now = Date.now();
+
+    const updatedPlayers: Record<string, Player> = {};
+    for (const [id, p] of Object.entries(existing.players)) {
+      if (id === targetPlayerId) continue;
+      if (targetDeviceId && p.deviceId === targetDeviceId && id !== hostId) continue;
+      updatedPlayers[id] = p;
+    }
 
     const nextRoomBase: RoomState = {
       ...existing,
-      updatedAt: Date.now(),
+      updatedAt: now,
       players: updatedPlayers,
       kickedPlayerIds: {
         ...(existing.kickedPlayerIds ?? {}),
-        [targetPlayerId]: Date.now(),
+        [targetPlayerId]: now,
+      },
+      kickedDeviceIds: {
+        ...(existing.kickedDeviceIds ?? {}),
+        ...(targetDeviceId ? { [targetDeviceId]: now } : {}),
       },
     };
     const recoveryPatch = sanitizeActiveGamesAfterPlayerRemoval(
       nextRoomBase,
       targetPlayerId,
     );
+    const nextScores: Record<string, number> = {
+      ...(recoveryPatch.scores ?? existing.scores ?? {}),
+    };
+    delete nextScores[targetPlayerId];
+    for (const id of Object.keys(nextScores)) {
+      if (!updatedPlayers[id]) {
+        delete nextScores[id];
+      }
+    }
 
     rooms[code] = {
       ...nextRoomBase,
       ...recoveryPatch,
+      scores: nextScores,
     };
     this.writeAllRooms(rooms, code);
   }
