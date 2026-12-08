@@ -768,74 +768,79 @@ export function useRoom() {
       let count = 10;
       let category = 'mixed';
       let answerMode: string | undefined;
-      let excludePrompts: string[] = [];
+      const priorRoomPrompts = currentRoom.usedQuizPrompts?.[gameId] ?? [];
+      let currentDeckPrompts: string[] = [];
 
       if (gameId === 'trivia') {
         const s = currentRoom.triviaSettings ?? DEFAULT_TRIVIA_SETTINGS;
         count = s.totalRounds;
         category = s.category;
-        excludePrompts =
-          currentRoom.triviaGame?.questionDeck.map((q) => q.question).slice(-35) ?? [];
+        currentDeckPrompts =
+          currentRoom.triviaGame?.questionDeck.map((q) => q.question) ?? [];
       } else if (gameId === 'buzzer') {
         const s = currentRoom.buzzerSettings ?? DEFAULT_BUZZER_SETTINGS;
         count = s.totalRounds;
         category = s.category;
         answerMode = s.answerMode ?? 'mixed';
-        excludePrompts =
-          currentRoom.buzzerGame?.questionDeck.map((q) => q.question).slice(-35) ?? [];
+        currentDeckPrompts =
+          currentRoom.buzzerGame?.questionDeck.map((q) => q.question) ?? [];
       } else if (gameId === 'proverbs') {
         const s = currentRoom.proverbsSettings ?? DEFAULT_PROVERBS_SETTINGS;
         count = s.totalRounds;
         category = s.category;
         answerMode = s.answerMode;
-        excludePrompts =
-          currentRoom.proverbsGame?.questionDeck.map((p) => p.fullText).slice(-35) ?? [];
+        currentDeckPrompts =
+          currentRoom.proverbsGame?.questionDeck.map((p) => p.fullText) ?? [];
       } else if (gameId === 'flags') {
         const s = currentRoom.flagsSettings ?? DEFAULT_FLAGS_SETTINGS;
         count = s.totalRounds;
         category = s.category;
         answerMode = s.answerMode;
-        excludePrompts =
-          currentRoom.flagsGame?.questionDeck.map((f) => f.nameAr).slice(-35) ?? [];
+        currentDeckPrompts =
+          currentRoom.flagsGame?.questionDeck.map((f) => f.nameAr) ?? [];
       } else if (gameId === 'ikhdaahom') {
         const s = currentRoom.ikhdaahomSettings ?? DEFAULT_IKHDAAHOM_SETTINGS;
         count = s.totalRounds;
         category = s.category;
-        excludePrompts =
-          currentRoom.ikhdaahomGame?.questionDeck.map((q) => q.prompt).slice(-35) ?? [];
+        currentDeckPrompts =
+          currentRoom.ikhdaahomGame?.questionDeck.map((q) => q.prompt) ?? [];
       } else if (gameId === 'meen-elaqrab') {
         const s = currentRoom.meenElaqrabSettings ?? DEFAULT_MEEN_ELAQRAB_SETTINGS;
         count = s.totalRounds;
         category = s.category;
-        excludePrompts =
-          currentRoom.meenElaqrabGame?.questionDeck.map((q) => q.prompt).slice(-35) ?? [];
+        currentDeckPrompts =
+          currentRoom.meenElaqrabGame?.questionDeck.map((q) => q.prompt) ?? [];
       } else if (gameId === 'who-am-i') {
         const s = currentRoom.whoAmISettings ?? DEFAULT_WHO_AM_I_SETTINGS;
         count = s.roundsPerPlayer;
         category = s.category;
-        excludePrompts =
-          currentRoom.whoAmIGame?.customCharacters?.map((c) => c.name).slice(-35) ?? [];
+        currentDeckPrompts =
+          currentRoom.whoAmIGame?.customCharacters?.map((c) => c.name) ?? [];
       } else if (gameId === 'would-you-rather') {
         const s = currentRoom.wyrSettings ?? DEFAULT_WYR_SETTINGS;
         count = s.totalRounds;
         category = s.category;
-        excludePrompts =
-          currentRoom.wyrGame?.questionDeck
-            .map((q) => `${q.optionA} / ${q.optionB}`)
-            .slice(-35) ?? [];
+        currentDeckPrompts =
+          currentRoom.wyrGame?.questionDeck.map(
+            (q) => `${q.optionA} / ${q.optionB}`,
+          ) ?? [];
       } else if (gameId === 'meen-feena') {
         const s = currentRoom.meenSettings ?? DEFAULT_MEEN_SETTINGS;
         count = s.totalRounds;
         category = s.category;
-        excludePrompts =
-          currentRoom.meenGame?.questionDeck.map((q) => q.text).slice(-35) ?? [];
+        currentDeckPrompts =
+          currentRoom.meenGame?.questionDeck.map((q) => q.text) ?? [];
       } else if (gameId === 'mazad') {
         const s = currentRoom.mazadSettings ?? DEFAULT_MAZAD_SETTINGS;
         count = s.totalRounds;
         category = s.category;
-        excludePrompts =
-          currentRoom.mazadGame?.promptDeck.map((p) => p.title).slice(-35) ?? [];
+        currentDeckPrompts =
+          currentRoom.mazadGame?.promptDeck.map((p) => p.title) ?? [];
       }
+
+      const excludePrompts = Array.from(
+        new Set([...priorRoomPrompts, ...currentDeckPrompts]),
+      ).slice(-120);
 
       generatingQuestionsRef.current = true;
       setIsGeneratingQuestions(true);
@@ -1285,6 +1290,15 @@ export function useRoom() {
     await service.endLetterWriting(activeRoomCode, profile.id);
   }, [activeRoomCode, profile.id, service]);
 
+  const stopLetterBus = useCallback(
+    async (answers: Record<string, string>) => {
+      if (!activeRoomCode) return;
+      sound.roundEnd();
+      await service.stopLetterBus(activeRoomCode, profile.id, answers);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
   const setLetterReviewCategory = useCallback(
     async (categoryIndex: number) => {
       if (!activeRoomCode) return;
@@ -1299,6 +1313,20 @@ export function useRoom() {
       if (!activeRoomCode) return;
       sound.click();
       await service.toggleLetterAnswerRejection(
+        activeRoomCode,
+        profile.id,
+        categoryId,
+        targetPlayerId,
+      );
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const toggleLetterAnswerDuplicate = useCallback(
+    async (categoryId: string, targetPlayerId: string) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.toggleLetterAnswerDuplicate(
         activeRoomCode,
         profile.id,
         categoryId,
@@ -2540,8 +2568,10 @@ export function useRoom() {
     restartWyrGame,
     submitLetterAnswers,
     endLetterWriting,
+    stopLetterBus,
     setLetterReviewCategory,
     toggleLetterAnswerRejection,
+    toggleLetterAnswerDuplicate,
     toggleLetterAnswerObjection,
     finishLetterReview,
     nextLetterRound,

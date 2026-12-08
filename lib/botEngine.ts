@@ -128,6 +128,7 @@ import {
   applyProverbsAnswer,
   chooseProverbsBotAnswer,
 } from './proverbsEngine';
+import { getServerNow } from './serverTime';
 
 export interface BotDifficultyOption {
   id: BotDifficulty;
@@ -2165,7 +2166,7 @@ export function applySingleBotTick(room: RoomState): {
       if (eligibleBots.length === 0) return { changed: false, nextRoom: room };
 
       const shuffled = [...eligibleBots].sort(() => Math.random() - 0.5);
-      const now = Date.now();
+      const now = getServerNow();
       const buzzerBot = shuffled.find((b) =>
         shouldBuzzerBotPressNow(game, getEffectiveBotDifficulty(b), now),
       );

@@ -347,7 +347,7 @@ export function DrawPlayView({
                         ? 'أحسنت! يمكنك الدردشة بدون كشف الكلمة...'
                         : 'اكتب تخمينك هنا...'
                     }
-                    className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl bg-[#161F33] border border-white/10 focus:border-amber-400 focus:outline-none text-base sm:text-sm text-white placeholder:text-slate-500"
+                    className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl bg-[#161F33] border border-white/10 focus:border-amber-400 focus:outline-none text-base text-white placeholder:text-slate-500"
                   />
                   <motion.button
                     type="submit"

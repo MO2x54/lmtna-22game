@@ -5,6 +5,7 @@ import {
 } from '../data/meenElaqrabQuestions';
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
 import type {
   BotDifficulty,
   MeenElaqrabEntry,
@@ -91,6 +92,7 @@ export function createMeenElaqrabGamePatch(
   meenElaqrabSettings: MeenElaqrabSettings;
   meenElaqrabGame: MeenElaqrabGameState;
   usedMeenElaqrabQuestionIds: string[];
+  usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>>;
   scores: Record<string, number>;
 } {
   const raw = room.meenElaqrabSettings ?? DEFAULT_MEEN_ELAQRAB_SETTINGS;
@@ -114,16 +116,31 @@ export function createMeenElaqrabGamePatch(
     autoAdvanceSec,
   };
 
+  const priorPrompts = room.usedQuizPrompts?.['meen-elaqrab'] ?? [];
+  const freshAi = Array.isArray(aiDeckOverride)
+    ? filterFreshQuizItems(aiDeckOverride, priorPrompts, (q) => q.prompt)
+    : [];
+
   let questionDeck: MeenElaqrabQuestion[];
   let nextUsedIds: string[];
-  if (Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0) {
-    questionDeck = aiDeckOverride.slice(0, settings.totalRounds);
+  if (freshAi.length >= settings.totalRounds) {
+    questionDeck = freshAi.slice(0, settings.totalRounds);
     nextUsedIds = room.usedMeenElaqrabQuestionIds ?? [];
+  } else if (freshAi.length > 0) {
+    const picked = pickMeenElaqrabDeck(
+      settings.totalRounds - freshAi.length,
+      room.usedMeenElaqrabQuestionIds ?? [],
+      settings.category,
+      [...priorPrompts, ...freshAi.map((q) => q.prompt)],
+    );
+    questionDeck = [...freshAi, ...picked.deck].slice(0, settings.totalRounds);
+    nextUsedIds = picked.nextUsedIds;
   } else {
     const picked = pickMeenElaqrabDeck(
       settings.totalRounds,
       room.usedMeenElaqrabQuestionIds ?? [],
       settings.category,
+      priorPrompts,
     );
     questionDeck = picked.deck;
     nextUsedIds = picked.nextUsedIds;
@@ -161,6 +178,11 @@ export function createMeenElaqrabGamePatch(
       startedAt: now,
     },
     usedMeenElaqrabQuestionIds: nextUsedIds,
+    usedQuizPrompts: mergeUsedQuizPromptsMap(
+      room.usedQuizPrompts,
+      'meen-elaqrab',
+      questionDeck.map((q) => q.prompt),
+    ),
     scores,
   };
 }

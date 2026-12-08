@@ -2652,12 +2652,15 @@ export function pickTriviaQuestionDeck(
   category: SharedQuizCategoryId,
   count: number,
   usedIds: string[] = [],
+  excludePrompts: string[] = [],
 ): { deck: TriviaQuestion[]; nextUsedIds: string[] } {
   const result = pickCategorizedDeck({
     items: TRIVIA_QUESTIONS,
     category,
     count,
     usedIds,
+    excludePrompts,
+    getPromptText: (q) => q.question,
   });
   return {
     deck: result.deck.map(shuffleTriviaQuestionOptions),

@@ -1040,11 +1040,14 @@ export function pickIkhdaahomDeck(
   totalRounds: number,
   usedIds: string[] = [],
   category: SharedQuizCategoryId = 'mixed',
+  excludePrompts: string[] = [],
 ): { deck: IkhdaahomQuestion[]; nextUsedIds: string[] } {
   return pickCategorizedDeck({
     items: IKHDAAHOM_QUESTIONS,
     category,
     count: totalRounds,
     usedIds,
+    excludePrompts,
+    getPromptText: (q) => q.prompt,
   });
 }

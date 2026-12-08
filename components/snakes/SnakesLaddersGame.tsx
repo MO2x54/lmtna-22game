@@ -219,37 +219,64 @@ export function SnakesLaddersGame({
     text: string;
     tone: 'neutral' | 'ladder' | 'snake' | 'bounce' | 'win';
   } | null>(null);
+  const [movingTokenAnim, setMovingTokenAnim] = useState<{
+    playerId: string;
+    kind: 'hopping' | 'ladder' | 'snake';
+    stepKey: number;
+  } | null>(null);
   const [isSubmittingRoll, setIsSubmittingRoll] = useState(false);
 
   const seenMoveIdRef = useRef<string | null>(game?.lastMove?.id ?? null);
   const timersRef = useRef<number[]>([]);
+  const intervalsRef = useRef<number[]>([]);
+  const isAnimatingRef = useRef(false);
+  const playersMapRef = useRef(room.players);
+  const latestPositionsRef = useRef<Record<string, number>>(game?.positions ?? {});
+  const speedRef = useRef(game?.speed ?? 'normal');
+
+  playersMapRef.current = room.players;
+  latestPositionsRef.current = game?.positions ?? {};
+  speedRef.current = game?.speed ?? 'normal';
 
   const clearAnimTimers = () => {
     for (const id of timersRef.current) {
       window.clearTimeout(id);
     }
+    for (const id of intervalsRef.current) {
+      window.clearInterval(id);
+    }
     timersRef.current = [];
+    intervalsRef.current = [];
   };
 
-  // Sync non-animating players & handle game reset
+  // Sync idle board positions without interrupting active hop/glide animations
   useEffect(() => {
     if (!game) return;
-    if (!game.lastMove) {
+    const moveId = game.lastMove?.id ?? null;
+    if (seenMoveIdRef.current === moveId && !isAnimatingRef.current) {
+      setDisplayPositions({ ...game.positions });
+    }
+  }, [game?.positions, game?.lastMove?.id]);
+
+  // Trigger move animation strictly on new lastMove.id (or reset when lastMove clears)
+  useEffect(() => {
+    if (!game) return;
+    const move = game.lastMove;
+
+    if (!move) {
       clearAnimTimers();
       seenMoveIdRef.current = null;
-      setDisplayPositions({ ...game.positions });
+      isAnimatingRef.current = false;
+      setDisplayPositions({ ...latestPositionsRef.current });
       setIsDiceRolling(false);
       setIsAnimatingMove(false);
+      setMovingTokenAnim(null);
       setActiveJumpHighlight(null);
       setEventBanner(null);
       return;
     }
 
-    const move = game.lastMove;
     if (seenMoveIdRef.current === move.id) {
-      if (!isAnimatingMove) {
-        setDisplayPositions({ ...game.positions });
-      }
       return;
     }
 
@@ -257,20 +284,23 @@ export function SnakesLaddersGame({
     seenMoveIdRef.current = move.id;
     clearAnimTimers();
 
-    const isFast = game.speed === 'fast';
+    const isFast = speedRef.current === 'fast';
     const rollDuration = isFast ? 280 : 440;
-    const hopDelay = isFast ? 100 : 165;
+    const hopDelay = isFast ? 115 : 185;
     const jumpPause = isFast ? 200 : 320;
+    const jumpGlideMs = isFast ? 460 : 680;
 
-    const movingPlayerName = room.players[move.playerId]?.name ?? 'لاعب';
+    const movingPlayerName = playersMapRef.current[move.playerId]?.name ?? 'لاعب';
 
     // Keep everyone else synced while placing moving player at fromSquare before hopping
+    isAnimatingRef.current = true;
     setDisplayPositions({
-      ...game.positions,
+      ...latestPositionsRef.current,
       [move.playerId]: move.fromSquare,
     });
     setIsDiceRolling(true);
     setIsAnimatingMove(true);
+    setMovingTokenAnim(null);
     setActiveJumpHighlight(null);
     sound.click();
 
@@ -278,7 +308,7 @@ export function SnakesLaddersGame({
     const tumbleInterval = window.setInterval(() => {
       setDisplayedDice(Math.floor(Math.random() * 6) + 1);
     }, 65);
-    timersRef.current.push(tumbleInterval as unknown as number);
+    intervalsRef.current.push(tumbleInterval);
 
     const tRollDone = window.setTimeout(() => {
       window.clearInterval(tumbleInterval);
@@ -294,7 +324,9 @@ export function SnakesLaddersGame({
           tone: 'bounce',
         });
         const tDone = window.setTimeout(() => {
-          setDisplayPositions({ ...game.positions });
+          setDisplayPositions({ ...latestPositionsRef.current });
+          setMovingTokenAnim(null);
+          isAnimatingRef.current = false;
           setIsAnimatingMove(false);
         }, isFast ? 420 : 650);
         timersRef.current.push(tDone);
@@ -309,6 +341,11 @@ export function SnakesLaddersGame({
 
       steps.forEach((sq, idx) => {
         const tHop = window.setTimeout(() => {
+          setMovingTokenAnim({
+            playerId: move.playerId,
+            kind: 'hopping',
+            stepKey: idx + 1,
+          });
           setDisplayPositions((prev) => ({ ...prev, [move.playerId]: sq }));
           sound.click();
         }, idx * hopDelay);
@@ -318,9 +355,15 @@ export function SnakesLaddersGame({
       const afterHopsMs = steps.length * hopDelay + 80;
 
       if (move.effect === 'ladder' || move.effect === 'snake') {
+        const jumpKind = move.effect;
         const tJump = window.setTimeout(() => {
+          setMovingTokenAnim({
+            playerId: move.playerId,
+            kind: jumpKind,
+            stepKey: steps.length + 1,
+          });
           setActiveJumpHighlight({
-            type: move.effect as 'ladder' | 'snake',
+            type: jumpKind,
             from: move.landedSquare,
             to: move.finalSquare,
           });
@@ -329,7 +372,7 @@ export function SnakesLaddersGame({
             [move.playerId]: move.finalSquare,
           }));
 
-          if (move.effect === 'ladder') {
+          if (jumpKind === 'ladder') {
             sound.reveal();
             setEventBanner({
               text: `${movingPlayerName} صعد سلماً ذهبياً! من ${move.landedSquare} إلى ${move.finalSquare}${
@@ -347,8 +390,11 @@ export function SnakesLaddersGame({
 
           const tClear = window.setTimeout(() => {
             setActiveJumpHighlight(null);
+            setMovingTokenAnim(null);
+            setDisplayPositions({ ...latestPositionsRef.current });
+            isAnimatingRef.current = false;
             setIsAnimatingMove(false);
-          }, isFast ? 420 : 620);
+          }, jumpGlideMs);
           timersRef.current.push(tClear);
         }, afterHopsMs + jumpPause);
         timersRef.current.push(tJump);
@@ -358,6 +404,9 @@ export function SnakesLaddersGame({
             text: `وصل ${movingPlayerName} إلى القمة 100 وفاز بالجولة!`,
             tone: 'win',
           });
+          setMovingTokenAnim(null);
+          setDisplayPositions({ ...latestPositionsRef.current });
+          isAnimatingRef.current = false;
           setIsAnimatingMove(false);
         }, afterHopsMs + 140);
         timersRef.current.push(tWin);
@@ -369,20 +418,19 @@ export function SnakesLaddersGame({
             }`,
             tone: 'neutral',
           });
+          setMovingTokenAnim(null);
+          setDisplayPositions({ ...latestPositionsRef.current });
+          isAnimatingRef.current = false;
           setIsAnimatingMove(false);
-        }, afterHopsMs + 60);
+        }, afterHopsMs + 80);
         timersRef.current.push(tEnd);
       }
     }, rollDuration);
 
     timersRef.current.push(tRollDone);
+  }, [game?.lastMove?.id, Boolean(game?.lastMove)]);
 
-    return () => {
-      window.clearInterval(tumbleInterval);
-    };
-  }, [game?.lastMove?.id, game?.speed, room.players]);
-
-  // Clean up on unmount
+  // Clean up timers on unmount
   useEffect(() => {
     return () => clearAnimTimers();
   }, []);
@@ -720,55 +768,98 @@ export function SnakesLaddersGame({
                 })}
               </svg>
 
-              {/* Animated Player & Bot Tokens Overlay */}
+              {/* Animated Player & Bot Tokens Overlay (flat stable key order so tokens never remount mid-hop) */}
               <div className="absolute inset-0 pointer-events-none">
-                {Array.from(playersBySquare.entries()).map(([sq, group]) => {
-                  const coords = getSquareCoords(sq);
-                  return group.map((player, idx) => {
-                    const avatar = getAvatarById(player.avatarId);
-                    const offset = getTokenOffset(idx, group.length);
-                    const isTurn = player.id === activeTurnPlayerId && game.phase === 'playing';
-                    const isSelf = player.id === currentPlayerId;
+                {players.map((player) => {
+                  const sq = displayPositions[player.id] ?? game.positions[player.id] ?? 0;
+                  if (sq <= 0) return null;
 
-                    return (
+                  const group = playersBySquare.get(sq) ?? [player];
+                  const idx = Math.max(
+                    0,
+                    group.findIndex((p) => p.id === player.id),
+                  );
+                  const coords = getSquareCoords(sq);
+                  const avatar = getAvatarById(player.avatarId);
+                  const offset = getTokenOffset(idx, group.length);
+                  const isTurn = player.id === activeTurnPlayerId && game.phase === 'playing';
+                  const isSelf = player.id === currentPlayerId;
+                  const activeAnim =
+                    movingTokenAnim?.playerId === player.id ? movingTokenAnim : null;
+                  const isFast = game.speed === 'fast';
+                  const moveTransition =
+                    activeAnim?.kind === 'ladder' || activeAnim?.kind === 'snake'
+                      ? { duration: isFast ? 0.42 : 0.62, ease: 'easeInOut' as const }
+                      : activeAnim?.kind === 'hopping'
+                        ? { duration: isFast ? 0.1 : 0.16, ease: 'easeOut' as const }
+                        : { duration: 0.22, ease: 'easeOut' as const };
+
+                  return (
+                    <motion.div
+                      key={player.id}
+                      initial={{
+                        left: `${coords.xPct + offset.dx}%`,
+                        top: `${coords.yPct + offset.dy}%`,
+                        x: '-50%',
+                        y: '-50%',
+                        scale: 0.55,
+                        opacity: 0,
+                      }}
+                      animate={{
+                        left: `${coords.xPct + offset.dx}%`,
+                        top: `${coords.yPct + offset.dy}%`,
+                        x: '-50%',
+                        y: '-50%',
+                        scale: isTurn ? 1.14 : 1,
+                        opacity: 1,
+                      }}
+                      transition={moveTransition}
+                      style={{
+                        zIndex: activeAnim ? 40 : isTurn ? 30 : isSelf ? 20 : 10,
+                      }}
+                      title={`${player.name} — مربع ${sq}`}
+                      className="absolute"
+                    >
                       <motion.div
-                        key={player.id}
-                        animate={{
-                          left: `${coords.xPct + offset.dx}%`,
-                          top: `${coords.yPct + offset.dy}%`,
-                          scale: isTurn ? 1.15 : 1,
-                        }}
+                        key={activeAnim ? `${activeAnim.kind}-${activeAnim.stepKey}` : 'idle'}
+                        initial={false}
+                        animate={
+                          activeAnim?.kind === 'hopping'
+                            ? { y: [0, -7, 0] }
+                            : activeAnim?.kind === 'ladder'
+                              ? { scale: [1, 1.18, 1] }
+                              : activeAnim?.kind === 'snake'
+                                ? { rotate: [0, -14, 14, -8, 0] }
+                                : { y: 0, scale: 1, rotate: 0 }
+                        }
                         transition={{
-                          type: 'spring',
-                          stiffness: 340,
-                          damping: 26,
+                          duration:
+                            activeAnim?.kind === 'hopping'
+                              ? isFast
+                                ? 0.11
+                                : 0.16
+                              : isFast
+                                ? 0.36
+                                : 0.52,
+                          ease: 'easeInOut',
                         }}
-                        style={{
-                          transform: 'translate(-50%, -50%)',
-                          zIndex: isTurn ? 30 : isSelf ? 20 : 10,
-                        }}
-                        title={`${player.name} — مربع ${sq}`}
-                        className="absolute"
+                        className={`relative w-6 h-6 sm:w-8 sm:h-8 md:w-9 md:h-9 rounded-full ${avatar.bgClass} flex items-center justify-center text-xs sm:text-base shadow-lg border-2 ${
+                          isTurn
+                            ? 'border-amber-300 ring-2 ring-amber-400/60'
+                            : isSelf
+                              ? 'border-white'
+                              : 'border-[#0D1321]'
+                        }`}
                       >
-                        <div
-                          className={`relative w-6 h-6 sm:w-8 sm:h-8 md:w-9 md:h-9 rounded-full ${avatar.bgClass} flex items-center justify-center text-xs sm:text-base shadow-lg border-2 ${
-                            isTurn
-                              ? 'border-amber-300 ring-2 ring-amber-400/60'
-                              : isSelf
-                                ? 'border-white'
-                                : 'border-[#0D1321]'
-                          }`}
-                        >
-                          <span aria-hidden="true">{avatar.emoji}</span>
-                          {player.isBot && (
-                            <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#0D1321] border border-amber-400/70 flex items-center justify-center text-amber-300">
-                              <Bot className="w-2.5 h-2.5" />
-                            </span>
-                          )}
-                        </div>
+                        <span aria-hidden="true">{avatar.emoji}</span>
+                        {player.isBot && (
+                          <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#0D1321] border border-amber-400/70 flex items-center justify-center text-amber-300">
+                            <Bot className="w-2.5 h-2.5" />
+                          </span>
+                        )}
                       </motion.div>
-                    );
-                  });
+                    </motion.div>
+                  );
                 })}
               </div>
             </div>

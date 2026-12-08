@@ -28,7 +28,9 @@ import {
   BUZZER_STEAL_FAIRNESS_DELAY_MS,
   BUZZER_STEAL_OPEN_DURATION_SEC,
   BUZZER_WRONG_PENALTY,
+  getEligibleBuzzerPlayerIds,
 } from '../../lib/buzzerEngine';
+import { getServerNow } from '../../lib/serverTime';
 import { sound } from '../../lib/sound';
 import type { BuzzerGameState, Player, RoomState } from '../../types/game';
 import { OptionVoterBadges, type OptionVoterEntry } from '../OptionVoterBadges';
@@ -72,12 +74,12 @@ export function BuzzerGame({
   onRestartGame,
   onReturnToLobby,
 }: BuzzerGameProps) {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => getServerNow());
   const [isPressing, setIsPressing] = useState(false);
   const [typedAnswer, setTypedAnswer] = useState('');
   const [isSubmittingText, setIsSubmittingText] = useState(false);
   const typingInputRef = useRef<HTMLInputElement | null>(null);
-  const timeoutGuardRef = useRef<string | null>(null);
+  const timeoutGuardRef = useRef<{ key: string; at: number } | null>(null);
   const lastAttemptSoundRef = useRef<string | null>(null);
   const roundResultsSoundRef = useRef<string | null>(null);
 
@@ -142,8 +144,8 @@ export function BuzzerGame({
   // High-frequency tick during countdown OR fairness preparation window
   useEffect(() => {
     if (!activeDeadline && !buzzReadyAt) return;
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 80);
+    setNow(getServerNow());
+    const id = window.setInterval(() => setNow(getServerNow()), 80);
     return () => window.clearInterval(id);
   }, [activeDeadline, buzzReadyAt]);
 
@@ -153,17 +155,29 @@ export function BuzzerGame({
     setIsSubmittingText(false);
   }, [game.roundNumber, game.phase, game.activeBuzzerId]);
 
+  const remainingEligibleCount = useMemo(
+    () =>
+      getEligibleBuzzerPlayerIds(
+        room.players ?? {},
+        game.lockedOutPlayerIds ?? {},
+      ).length,
+    [room.players, game.lockedOutPlayerIds],
+  );
+
   const hasTimer = Boolean(activeDeadline);
-  const remainingMs = activeDeadline ? Math.max(0, activeDeadline - now) : 0;
+  const rawRemainingMs = activeDeadline ? Math.max(0, activeDeadline - now) : 0;
+  const maxWindowMs = Math.max(1000, totalWindowSec * 1000);
+  const remainingMs = Math.min(maxWindowMs, rawRemainingMs);
   const remainingSec = Math.ceil(remainingMs / 1000);
   const progressRatio = activeDeadline
-    ? Math.max(0, Math.min(1, remainingMs / Math.max(1000, totalWindowSec * 1000)))
+    ? Math.max(0, Math.min(1, remainingMs / maxWindowMs))
     : 0;
 
   const fairnessTotalMs = game.isStealOpportunity
     ? BUZZER_STEAL_FAIRNESS_DELAY_MS
     : BUZZER_FAIRNESS_DELAY_MS;
-  const fairnessRemainingMs = buzzReadyAt ? Math.max(0, buzzReadyAt - now) : 0;
+  const rawFairnessRemainingMs = buzzReadyAt ? Math.max(0, buzzReadyAt - now) : 0;
+  const fairnessRemainingMs = Math.min(fairnessTotalMs, rawFairnessRemainingMs);
   const isFairnessLocked = game.phase === 'open-buzz' && fairnessRemainingMs > 0;
   const fairnessSecDisplay = (fairnessRemainingMs / 1000).toFixed(1);
   const fairnessProgress = Math.max(
@@ -178,18 +192,27 @@ export function BuzzerGame({
       (game.phase === 'open-buzz' || game.phase === 'answering'),
   );
 
-  // Auto-resolve timeout on deadline expiry (Host or active buzzer holder)
+  // Auto-resolve timeout on deadline expiry OR immediately when no eligible players remain
   useEffect(() => {
-    if (!activeDeadline || remainingMs > 0) return;
+    const noEligibleLeft =
+      game.phase === 'open-buzz' && remainingEligibleCount === 0;
+    const isExpired = Boolean(activeDeadline) && rawRemainingMs <= 0;
+    if (!noEligibleLeft && !isExpired) return;
     const canResolve = isHost || isMyAnswerTurn;
     if (!canResolve) return;
-    const guardKey = `${game.roundNumber}:${game.phase}:${activeDeadline}`;
-    if (timeoutGuardRef.current === guardKey) return;
-    timeoutGuardRef.current = guardKey;
+
+    const guardKey = `${game.roundNumber}:${game.phase}:${activeDeadline ?? 'none'}:${noEligibleLeft ? 'empty' : 'exp'}`;
+    const prev = timeoutGuardRef.current;
+    const clockNow = getServerNow();
+    if (prev && prev.key === guardKey && clockNow - prev.at < 1200) {
+      return;
+    }
+    timeoutGuardRef.current = { key: guardKey, at: clockNow };
     void onResolveTimeout();
   }, [
     activeDeadline,
-    remainingMs,
+    rawRemainingMs,
+    remainingEligibleCount,
     isHost,
     isMyAnswerTurn,
     game.roundNumber,
@@ -730,7 +753,7 @@ export function BuzzerGame({
                           onFocus={(e) => {
                             const target = e.currentTarget;
                             window.setTimeout(() => {
-                              target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                              target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
                             }, 240);
                           }}
                           placeholder="اكتب الإجابة الصحيحة هنا..."

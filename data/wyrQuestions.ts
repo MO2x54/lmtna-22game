@@ -1,3 +1,4 @@
+import { normalizeQuizPromptText } from '../lib/quizDedupe';
 import type {
   WyrCategoryId,
   WyrConcreteCategoryId,
@@ -545,20 +546,28 @@ export function pickWyrQuestionDeck(
   count: number,
   usedIds: string[] = [],
   customQuestions: WyrQuestion[] = [],
+  excludePrompts: string[] = [],
 ): WyrQuestion[] {
   const usedSet = new Set(usedIds);
+  const usedPromptSet = new Set(
+    excludePrompts.map(normalizeQuizPromptText).filter(Boolean),
+  );
+
+  const isUsed = (q: WyrQuestion) =>
+    usedSet.has(q.id) ||
+    usedPromptSet.has(normalizeQuizPromptText(`${q.optionA} | ${q.optionB}`));
 
   // Prioritize unused player-submitted custom questions first!
-  const freshCustom = customQuestions.filter((q) => !usedSet.has(q.id));
-  const usedCustom = customQuestions.filter((q) => usedSet.has(q.id));
+  const freshCustom = customQuestions.filter((q) => !isUsed(q));
+  const usedCustom = customQuestions.filter((q) => isUsed(q));
 
   const categoryPool =
     category === 'mixed'
       ? WYR_QUESTIONS
       : WYR_QUESTIONS.filter((q) => q.category === category);
 
-  const freshBank = shuffle(categoryPool.filter((q) => !usedSet.has(q.id)));
-  const recycledBank = shuffle(categoryPool.filter((q) => usedSet.has(q.id)));
+  const freshBank = shuffle(categoryPool.filter((q) => !isUsed(q)));
+  const recycledBank = shuffle(categoryPool.filter((q) => isUsed(q)));
 
   const combined = [...freshCustom, ...freshBank, ...recycledBank, ...usedCustom];
   if (combined.length < count) {

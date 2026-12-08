@@ -284,7 +284,7 @@ export function MeenElaqrabGame({
                       onFocus={(e) => {
                         const target = e.currentTarget;
                         window.setTimeout(() => {
-                          target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                          target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
                         }, 240);
                       }}
                       placeholder="0"

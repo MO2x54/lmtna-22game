@@ -1117,12 +1117,15 @@ export function pickMazadPromptDeck(
   category: SharedQuizCategoryId,
   count: number,
   usedIds: string[] = [],
+  excludePrompts: string[] = [],
 ): { deck: MazadPrompt[]; nextUsedIds: string[] } {
   return pickCategorizedDeck({
     items: MAZAD_PROMPTS,
     category: normalizeSharedQuizCategoryId(category),
     count,
     usedIds,
+    excludePrompts,
+    getPromptText: (p) => p.title,
   });
 }
 

@@ -534,7 +534,7 @@ export function MazadGame({
                           setCustomBidInput(e.target.value.replace(/[^\d٠-٩]/g, ''))
                         }
                         placeholder={`رقم مخصص (${minNextBid}–${maxAllowedBid})`}
-                        className="flex-1 min-h-[46px] px-4 rounded-2xl bg-[#0E1525] border border-white/10 text-white placeholder:text-slate-500 text-base sm:text-sm font-mono tabular-nums focus:outline-none focus:border-amber-400"
+                        className="flex-1 min-h-[46px] px-4 rounded-2xl bg-[#0E1525] border border-white/10 text-white placeholder:text-slate-500 text-base font-mono tabular-nums focus:outline-none focus:border-amber-400"
                       />
                       <button
                         type="submit"

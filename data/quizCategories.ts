@@ -1,3 +1,4 @@
+import { normalizeQuizPromptText } from '../lib/quizDedupe';
 import type {
   SharedQuizCategoryId,
   SharedQuizConcreteCategoryId,
@@ -123,8 +124,10 @@ export function pickCategorizedDeck<T extends CategorizedQuizItem>(params: {
   category: SharedQuizCategoryId;
   count: number;
   usedIds?: string[];
+  excludePrompts?: string[];
+  getPromptText?: (item: T) => string;
 }): { deck: T[]; nextUsedIds: string[] } {
-  const { items, count, usedIds = [] } = params;
+  const { items, count, usedIds = [], excludePrompts = [], getPromptText } = params;
   const normCat = normalizeSharedQuizCategoryId(params.category);
 
   const filtered =
@@ -134,7 +137,20 @@ export function pickCategorizedDeck<T extends CategorizedQuizItem>(params: {
 
   const primaryPool = filtered.length > 0 ? filtered : items;
   const usedSet = new Set(usedIds);
-  const unused = primaryPool.filter((item) => !usedSet.has(item.id));
+  const usedPromptSet = new Set(
+    excludePrompts.map(normalizeQuizPromptText).filter(Boolean),
+  );
+
+  const isAlreadyUsed = (item: T) => {
+    if (usedSet.has(item.id)) return true;
+    if (getPromptText && usedPromptSet.size > 0) {
+      const norm = normalizeQuizPromptText(getPromptText(item));
+      if (norm && usedPromptSet.has(norm)) return true;
+    }
+    return false;
+  };
+
+  const unused = primaryPool.filter((item) => !isAlreadyUsed(item));
 
   let chosen: T[] = [];
   let baseUsed = [...usedIds];
@@ -143,7 +159,6 @@ export function pickCategorizedDeck<T extends CategorizedQuizItem>(params: {
     chosen = shuffleQuizItems(unused).slice(0, count);
   } else {
     // Take remaining unused items first, then reset history for this pool to avoid deadlocks
-    const remainingNeeded = count - unused.length;
     const poolIds = new Set(primaryPool.map((i) => i.id));
     baseUsed = baseUsed.filter((id) => !poolIds.has(id));
 
@@ -158,9 +173,6 @@ export function pickCategorizedDeck<T extends CategorizedQuizItem>(params: {
       const extras = shuffleQuizItems(items.filter((i) => !chosenIds.has(i.id)));
       chosen = [...chosen, ...extras].slice(0, Math.min(count, items.length));
     }
-
-    // Keep track if remainingNeeded was 0 edge case
-    void remainingNeeded;
   }
 
   const nextUsedIds = Array.from(

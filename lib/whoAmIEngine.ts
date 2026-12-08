@@ -5,6 +5,7 @@ import {
   WHO_AM_I_CHARACTERS,
 } from '../data/whoAmICharacters';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
 import type {
   BotDifficulty,
   RoomState,
@@ -220,16 +221,29 @@ export function isWhoAmISpoilerText(
 export function pickRandomWhoAmICharacter(
   category: WhoAmICategoryId,
   usedIds: string[],
+  excludePrompts?: string[],
 ): { character: WhoAmICharacter; nextUsedIds: string[] } {
   const pool = getWhoAmICharacterPool(category);
   const safePool = pool.length > 0 ? pool : WHO_AM_I_CHARACTERS;
   const usedSet = new Set(usedIds);
-  const fresh = safePool.filter((c) => !usedSet.has(c.id));
-  const candidates = fresh.length > 0 ? fresh : safePool;
+  const unusedById = safePool.filter((c) => !usedSet.has(c.id));
+  const freshByBoth = filterFreshQuizItems(unusedById, excludePrompts, (c) => c.name);
+  const freshByPrompt =
+    freshByBoth.length > 0
+      ? freshByBoth
+      : filterFreshQuizItems(safePool, excludePrompts, (c) => c.name);
+  const candidates =
+    freshByPrompt.length > 0
+      ? freshByPrompt
+      : unusedById.length > 0
+        ? unusedById
+        : safePool;
   const chosen =
     candidates[Math.floor(Math.random() * candidates.length)] ?? safePool[0];
-  const baseUsed = fresh.length > 0 ? usedIds : [];
-  const nextUsedIds = [...baseUsed, chosen.id].slice(-WHO_AM_I_CHARACTERS.length);
+  const baseUsed = unusedById.length > 0 ? usedIds : [];
+  const nextUsedIds = Array.from(new Set([...baseUsed, chosen.id])).slice(
+    -WHO_AM_I_CHARACTERS.length,
+  );
   return { character: chosen, nextUsedIds };
 }
 
@@ -249,6 +263,7 @@ export function createWhoAmIGamePatch(
   whoAmISettings: WhoAmISettings;
   whoAmIGame: WhoAmIGameState;
   usedWhoAmICharacterIds: string[];
+  usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>>;
   scores: Record<string, number>;
 } {
   const playerIds = Object.keys(room.players ?? {});
@@ -287,13 +302,15 @@ export function createWhoAmIGamePatch(
   );
 
   const usedRoomIds = room.usedWhoAmICharacterIds ?? [];
+  const priorPrompts = room.usedQuizPrompts?.['who-am-i'] ?? [];
+  const freshAi = Array.isArray(aiCharactersOverride)
+    ? filterFreshQuizItems(aiCharactersOverride, priorPrompts, (c) => c.name)
+    : [];
   const customCharacters =
-    Array.isArray(aiCharactersOverride) && aiCharactersOverride.length > 0
-      ? aiCharactersOverride.slice(0, totalRounds)
-      : undefined;
+    freshAi.length > 0 ? freshAi.slice(0, totalRounds) : undefined;
   const picked = customCharacters
     ? { character: customCharacters[0], nextUsedIds: usedRoomIds }
-    : pickRandomWhoAmICharacter(settings.category, usedRoomIds);
+    : pickRandomWhoAmICharacter(settings.category, usedRoomIds, priorPrompts);
 
   const matchScores: Record<string, number> = {};
   const solvedCountByPlayer: Record<string, number> = {};
@@ -339,6 +356,9 @@ export function createWhoAmIGamePatch(
     whoAmISettings: settings,
     whoAmIGame: game,
     usedWhoAmICharacterIds: picked.nextUsedIds,
+    usedQuizPrompts: mergeUsedQuizPromptsMap(room.usedQuizPrompts, 'who-am-i', [
+      picked.character.name,
+    ]),
     scores: nextRoomScores,
   };
 }
@@ -598,6 +618,7 @@ export function advanceWhoAmITurn(
 ): {
   whoAmIGame: WhoAmIGameState;
   usedWhoAmICharacterIds: string[];
+  usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>>;
 } {
   const nextIndex = game.turnIndex + 1;
   if (nextIndex >= game.turnOrder.length) {
@@ -609,6 +630,7 @@ export function advanceWhoAmITurn(
         turnEndsAt: null,
       },
       usedWhoAmICharacterIds: room.usedWhoAmICharacterIds ?? game.usedCharacterIds,
+      usedQuizPrompts: room.usedQuizPrompts ?? {},
     };
   }
 
@@ -618,13 +640,17 @@ export function advanceWhoAmITurn(
       ...(game.usedCharacterIds ?? []),
     ]),
   );
-  const customChar = game.customCharacters?.[nextIndex];
-  const picked = customChar
+  const priorPrompts = room.usedQuizPrompts?.['who-am-i'] ?? [];
+  const rawCustomChar = game.customCharacters?.[nextIndex];
+  const validCustomChar = rawCustomChar
+    ? filterFreshQuizItems([rawCustomChar], priorPrompts, (c) => c.name)[0]
+    : undefined;
+  const picked = validCustomChar
     ? {
-        character: customChar,
+        character: validCustomChar,
         nextUsedIds: room.usedWhoAmICharacterIds ?? combinedUsed,
       }
-    : pickRandomWhoAmICharacter(game.category, combinedUsed);
+    : pickRandomWhoAmICharacter(game.category, combinedUsed, priorPrompts);
   const now = Date.now();
   const timerEnabled = room.timerEnabled !== false;
   const intervalSec = computeWhoAmIHintIntervalSec(game.turnDurationSec);
@@ -650,6 +676,9 @@ export function advanceWhoAmITurn(
   return {
     whoAmIGame: nextGame,
     usedWhoAmICharacterIds: picked.nextUsedIds,
+    usedQuizPrompts: mergeUsedQuizPromptsMap(room.usedQuizPrompts, 'who-am-i', [
+      picked.character.name,
+    ]),
   };
 }
 

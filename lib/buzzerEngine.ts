@@ -1,5 +1,7 @@
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
+import { getServerNow } from './serverTime';
 import {
   DEFAULT_BUZZER_SETTINGS,
   pickTriviaQuestionDeck,
@@ -284,6 +286,12 @@ export function isBuzzerTypedAnswerCorrect(
   return false;
 }
 
+export function isBuzzerPlayerReachable(player: Player | undefined): boolean {
+  if (!player) return false;
+  if (player.isBot || player.isTemporaryBot) return true;
+  return typeof player.disconnectedAt !== 'number';
+}
+
 export function getActiveBuzzerPlayerIds(players: Record<string, Player>): string[] {
   return Object.values(players)
     .sort((a, b) => a.joinedAt - b.joinedAt)
@@ -294,7 +302,10 @@ export function getEligibleBuzzerPlayerIds(
   players: Record<string, Player>,
   lockedOutPlayerIds: Record<string, boolean>,
 ): string[] {
-  return getActiveBuzzerPlayerIds(players).filter((id) => !lockedOutPlayerIds[id]);
+  const allIds = getActiveBuzzerPlayerIds(players);
+  const reachableIds = allIds.filter((id) => isBuzzerPlayerReachable(players[id]));
+  const pool = reachableIds.length > 0 ? reachableIds : allIds;
+  return pool.filter((id) => !lockedOutPlayerIds[id]);
 }
 
 export function createBuzzerGamePatch(
@@ -304,6 +315,7 @@ export function createBuzzerGamePatch(
   buzzerSettings: BuzzerSettings;
   buzzerGame: BuzzerGameState;
   usedBuzzerQuestionIds: string[];
+  usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>>;
   scores: Record<string, number>;
 } {
   const players = room.players ?? {};
@@ -335,22 +347,42 @@ export function createBuzzerGamePatch(
     autoAdvanceSec,
   };
 
+  const priorPrompts = room.usedQuizPrompts?.buzzer ?? [];
+  const freshAi = Array.isArray(aiDeckOverride)
+    ? filterFreshQuizItems(aiDeckOverride, priorPrompts, (q) => q.question)
+    : [];
+
   let pickedDeck: TriviaQuestion[];
   let nextUsedIds: string[];
-  if (Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0) {
-    pickedDeck = aiDeckOverride.slice(0, totalRounds);
+  if (freshAi.length >= totalRounds) {
+    pickedDeck = freshAi.slice(0, totalRounds);
     nextUsedIds = room.usedBuzzerQuestionIds ?? [];
+  } else if (freshAi.length > 0) {
+    const picked = pickTriviaQuestionDeck(
+      category,
+      totalRounds - freshAi.length,
+      room.usedBuzzerQuestionIds ?? [],
+      [...priorPrompts, ...freshAi.map((q) => q.question)],
+    );
+    pickedDeck = [...freshAi, ...picked.deck].slice(0, totalRounds);
+    nextUsedIds = picked.nextUsedIds;
   } else {
     const picked = pickTriviaQuestionDeck(
       category,
       totalRounds,
       room.usedBuzzerQuestionIds ?? [],
+      priorPrompts,
     );
     pickedDeck = picked.deck;
     nextUsedIds = picked.nextUsedIds;
   }
 
   const baseDeck = pickedDeck.length > 0 ? pickedDeck : [TRIVIA_QUESTIONS[0]];
+  const usedQuizPrompts = mergeUsedQuizPromptsMap(
+    room.usedQuizPrompts,
+    'buzzer',
+    baseDeck.map((q) => q.question),
+  );
   const roundModes = buildBuzzerRoundModes(baseDeck, answerMode);
   const safeDeck: TriviaQuestion[] = baseDeck.map((q, idx) => ({
     ...q,
@@ -359,7 +391,7 @@ export function createBuzzerGamePatch(
   const firstQuestion = safeDeck[0];
   const firstRoundMode = firstQuestion.roundMode ?? roundModes[0] ?? 'choices';
 
-  const now = Date.now();
+  const now = getServerNow();
   const matchScores: Record<string, number> = {};
   const correctBuzzes: Record<string, number> = {};
   const stealsCount: Record<string, number> = {};
@@ -405,6 +437,7 @@ export function createBuzzerGamePatch(
       startedAt: now,
     },
     usedBuzzerQuestionIds: nextUsedIds,
+    usedQuizPrompts,
     scores,
   };
 }
@@ -473,7 +506,7 @@ export function applyBuzzerPress(
   if (!players[playerId]) return { claimed: false, buzzerGame: game };
   if (game.lockedOutPlayerIds?.[playerId]) return { claimed: false, buzzerGame: game };
 
-  const now = Date.now();
+  const now = getServerNow();
   if (typeof game.buzzReadyAt === 'number' && now < game.buzzReadyAt) {
     return { claimed: false, buzzerGame: game };
   }
@@ -547,7 +580,7 @@ export function applyBuzzerAnswer(
     isCorrect = idx === game.currentQuestion.correctIndex;
   }
 
-  const now = Date.now();
+  const now = getServerNow();
   const isSteal = Boolean(game.isStealOpportunity);
 
   const nextMatchScores: Record<string, number> = { ...(game.matchScores ?? {}) };
@@ -676,10 +709,29 @@ export function applyBuzzerTimeout(
 ): { buzzerGame: BuzzerGameState; scores: Record<string, number> } {
   const players = room.players ?? {};
   const roomScores: Record<string, number> = { ...(room.scores ?? {}) };
-  const now = Date.now();
+  const now = getServerNow();
 
   if (game.phase === 'open-buzz') {
-    if (!forceOpenTimeout && game.buzzEndsAt && now + 350 < game.buzzEndsAt) {
+    const remainingEligible = getEligibleBuzzerPlayerIds(
+      players,
+      game.lockedOutPlayerIds ?? {},
+    );
+    if (remainingEligible.length === 0) {
+      return {
+        buzzerGame: finalizeBuzzerRound(
+          game,
+          game.attempts ?? [],
+          { ...(game.matchScores ?? {}) },
+          { ...(game.correctBuzzes ?? {}) },
+          { ...(game.stealsCount ?? {}) },
+          null,
+          false,
+          'all-missed',
+        ),
+        scores: roomScores,
+      };
+    }
+    if (!forceOpenTimeout && game.buzzEndsAt && now + 500 < game.buzzEndsAt) {
       return { buzzerGame: game, scores: roomScores };
     }
     return {
@@ -698,7 +750,7 @@ export function applyBuzzerTimeout(
   }
 
   if (game.phase === 'answering' && game.activeBuzzerId) {
-    if (!forceOpenTimeout && game.answerEndsAt && now + 350 < game.answerEndsAt) {
+    if (!forceOpenTimeout && game.answerEndsAt && now + 500 < game.answerEndsAt) {
       return { buzzerGame: game, scores: roomScores };
     }
     const playerId = game.activeBuzzerId;
@@ -801,7 +853,7 @@ export function applyNextBuzzerRound(game: BuzzerGameState): BuzzerGameState {
     ...nextQuestion,
     roundMode: nextRoundMode,
   };
-  const now = Date.now();
+  const now = getServerNow();
 
   return {
     ...game,
@@ -964,9 +1016,34 @@ export function applyBuzzerHostJudgeAttempt(
   };
 
   if (game.phase === 'open-buzz') {
+    const nextLockedOut: Record<string, boolean> = {
+      ...(game.lockedOutPlayerIds ?? {}),
+      [pid]: true,
+    };
+    const remainingEligible = getEligibleBuzzerPlayerIds(
+      room.players ?? {},
+      nextLockedOut,
+    );
+    if (remainingEligible.length === 0) {
+      return {
+        buzzerGame: finalizeBuzzerRound(
+          { ...game, lockedOutPlayerIds: nextLockedOut },
+          attempts,
+          nextMatchScores,
+          nextCorrectBuzzes,
+          nextStealsCount,
+          null,
+          false,
+          'all-missed',
+        ),
+        scores: nextRoomScores,
+      };
+    }
+
     return {
       buzzerGame: {
         ...game,
+        lockedOutPlayerIds: nextLockedOut,
         attempts,
         matchScores: nextMatchScores,
         correctBuzzes: nextCorrectBuzzes,
@@ -1015,7 +1092,7 @@ export function recoverBuzzerAfterPlayerRemoval(
   if (activeIds.length === 0) return null;
 
   if (game.phase === 'answering' && game.activeBuzzerId === removedPlayerId) {
-    const now = Date.now();
+    const now = getServerNow();
     const attempt: BuzzerAttemptEntry = {
       id: `bz_${now}_${Math.random().toString(36).slice(2, 6)}`,
       playerId: removedPlayerId,
@@ -1102,7 +1179,7 @@ export function recoverBuzzerAfterPlayerRemoval(
 export function shouldBuzzerBotPressNow(
   game: BuzzerGameState,
   difficulty: BotDifficulty,
-  now = Date.now(),
+  now = getServerNow(),
 ): boolean {
   if (game.phase !== 'open-buzz') return false;
   if (typeof game.buzzReadyAt === 'number' && now < game.buzzReadyAt) {

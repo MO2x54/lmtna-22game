@@ -267,7 +267,7 @@ export function BankTradeModal({
                               Math.min(myCash, Math.max(0, Number(digits) || 0)),
                             );
                           }}
-                          className="w-full min-h-[38px] rounded-xl bg-[#161F33] border border-white/10 px-3 text-base sm:text-sm font-mono text-white focus:outline-none focus:border-amber-400"
+                          className="w-full min-h-[38px] rounded-xl bg-[#161F33] border border-white/10 px-3 text-base font-mono text-white focus:outline-none focus:border-amber-400"
                         />
                         {offerCash > 0 && (
                           <button
@@ -392,7 +392,7 @@ export function BankTradeModal({
                               Math.min(targetCash, Math.max(0, Number(digits) || 0)),
                             );
                           }}
-                          className="w-full min-h-[38px] rounded-xl bg-[#161F33] border border-white/10 px-3 text-base sm:text-sm font-mono text-white focus:outline-none focus:border-amber-400"
+                          className="w-full min-h-[38px] rounded-xl bg-[#161F33] border border-white/10 px-3 text-base font-mono text-white focus:outline-none focus:border-amber-400"
                         />
                         {requestCash > 0 && (
                           <button

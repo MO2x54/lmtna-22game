@@ -2353,7 +2353,7 @@ export function LobbyScreen({
                             }
                           }}
                           placeholder="أضف فئة مخصصة (مثلاً: مهنة، مشروب، لاعب كرة)..."
-                          className="flex-1 min-h-[44px] px-3.5 rounded-2xl bg-[#0E1525] border border-white/10 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400 disabled:opacity-50"
+                          className="flex-1 min-h-[44px] px-3.5 rounded-2xl bg-[#0E1525] border border-white/10 text-base text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400 disabled:opacity-50"
                         />
                         <button
                           type="button"

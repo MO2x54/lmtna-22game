@@ -4,6 +4,7 @@ import {
 } from '../data/ikhdaahomQuestions';
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
 import type {
   BotDifficulty,
   IkhdaahomGameState,
@@ -122,6 +123,7 @@ export function createIkhdaahomGamePatch(
   ikhdaahomGame: IkhdaahomGameState;
   ikhdaahomSettings: IkhdaahomSettings;
   usedIkhdaahomQuestionIds: string[];
+  usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>>;
   scores: Record<string, number>;
 } {
   const players = Object.values(room.players || {});
@@ -130,16 +132,31 @@ export function createIkhdaahomGamePatch(
   }
 
   const settings = getEffectiveIkhdaahomSettings(room);
+  const priorPrompts = room.usedQuizPrompts?.ikhdaahom ?? [];
+  const freshAi = Array.isArray(aiDeckOverride)
+    ? filterFreshQuizItems(aiDeckOverride, priorPrompts, (q) => q.prompt)
+    : [];
+
   let deck: IkhdaahomQuestion[];
   let nextUsedIds: string[];
-  if (Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0) {
-    deck = aiDeckOverride.slice(0, settings.totalRounds);
+  if (freshAi.length >= settings.totalRounds) {
+    deck = freshAi.slice(0, settings.totalRounds);
     nextUsedIds = room.usedIkhdaahomQuestionIds ?? [];
+  } else if (freshAi.length > 0) {
+    const picked = pickIkhdaahomDeck(
+      settings.totalRounds - freshAi.length,
+      room.usedIkhdaahomQuestionIds ?? [],
+      settings.category,
+      [...priorPrompts, ...freshAi.map((q) => q.prompt)],
+    );
+    deck = [...freshAi, ...picked.deck].slice(0, settings.totalRounds);
+    nextUsedIds = picked.nextUsedIds;
   } else {
     const picked = pickIkhdaahomDeck(
       settings.totalRounds,
       room.usedIkhdaahomQuestionIds ?? [],
       settings.category,
+      priorPrompts,
     );
     deck = picked.deck;
     nextUsedIds = picked.nextUsedIds;
@@ -184,6 +201,11 @@ export function createIkhdaahomGamePatch(
     ikhdaahomGame,
     ikhdaahomSettings: settings,
     usedIkhdaahomQuestionIds: nextUsedIds,
+    usedQuizPrompts: mergeUsedQuizPromptsMap(
+      room.usedQuizPrompts,
+      'ikhdaahom',
+      deck.map((q) => q.prompt),
+    ),
     scores: roomScores,
   };
 }

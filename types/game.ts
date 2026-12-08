@@ -442,8 +442,12 @@ export interface LetterGameState {
   reviewCategoryIndex: number;
   /** `${categoryId}:${playerId}` -> true when rejected by Host */
   rejectedAnswers: Record<string, boolean>;
+  /** `${categoryId}:${playerId}` -> true when forced duplicate (+5) by Host, false when forced unique */
+  duplicateAnswers?: Record<string, boolean>;
   /** `${categoryId}:${playerId}` -> { objectorPlayerId -> true } */
   objections: Record<string, Record<string, boolean>>;
+  /** playerId who pressed "أتوبيس كومبليت" to end writing early */
+  busStoppedById?: string | null;
   roundPoints: Record<string, number>;
   matchScores: Record<string, number>;
 }
@@ -1687,6 +1691,7 @@ export interface RoomState {
   usedBuzzerQuestionIds?: string[];
   usedFlagIds?: string[];
   usedProverbIds?: string[];
+  usedQuizPrompts?: Partial<Record<GameId, string[]>>;
 }
 
 export interface GameDefinition {
@@ -1893,12 +1898,23 @@ export interface RoomService {
     lockFinal: boolean,
   ): Promise<void>;
   endLetterWriting(code: string, hostId: string): Promise<void>;
+  stopLetterBus(
+    code: string,
+    playerId: string,
+    answers: Record<string, string>,
+  ): Promise<void>;
   setLetterReviewCategory(
     code: string,
     hostId: string,
     categoryIndex: number,
   ): Promise<void>;
   toggleLetterAnswerRejection(
+    code: string,
+    hostId: string,
+    categoryId: string,
+    targetPlayerId: string,
+  ): Promise<void>;
+  toggleLetterAnswerDuplicate(
     code: string,
     hostId: string,
     categoryId: string,

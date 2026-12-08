@@ -8,10 +8,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Crown,
   Flag,
   Send,
   Sparkles,
+  StopCircle,
   XCircle,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -38,8 +40,10 @@ interface LetterChallengeGameProps {
   isHost: boolean;
   onSubmitAnswers: (answers: Record<string, string>, lockFinal: boolean) => Promise<void> | void;
   onEndWriting: () => Promise<void> | void;
+  onStopBus: (answers: Record<string, string>) => Promise<void> | void;
   onSetReviewCategory: (categoryIndex: number) => Promise<void> | void;
   onToggleRejection: (categoryId: string, targetPlayerId: string) => Promise<void> | void;
+  onToggleDuplicate: (categoryId: string, targetPlayerId: string) => Promise<void> | void;
   onToggleObjection: (categoryId: string, targetPlayerId: string) => Promise<void> | void;
   onFinishReview: () => Promise<void> | void;
   onNextRound: () => Promise<void> | void;
@@ -101,8 +105,10 @@ export function LetterChallengeGame({
   isHost,
   onSubmitAnswers,
   onEndWriting,
+  onStopBus,
   onSetReviewCategory: _onSetReviewCategory,
   onToggleRejection,
+  onToggleDuplicate,
   onToggleObjection,
   onFinishReview,
   onNextRound,
@@ -113,10 +119,13 @@ export function LetterChallengeGame({
   const [now, setNow] = useState(() => Date.now());
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isStoppingBus, setIsStoppingBus] = useState(false);
   const [localReviewIndex, setLocalReviewIndex] = useState(0);
 
   const draftsRef = useRef<Record<string, string>>({});
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const draftSyncTimerRef = useRef<number | null>(null);
+  const lastSyncedDraftJsonRef = useRef<string>('');
   const autoSavedRoundRef = useRef<string | null>(null);
   const hostAutoEndedRoundRef = useRef<string | null>(null);
   const phaseSoundRef = useRef<string | null>(null);
@@ -125,9 +134,17 @@ export function LetterChallengeGame({
 
   const roundKey = game ? `${game.roundNumber}:${game.currentLetter}` : '';
 
+  const clearPendingDraftSync = () => {
+    if (draftSyncTimerRef.current !== null) {
+      window.clearTimeout(draftSyncTimerRef.current);
+      draftSyncTimerRef.current = null;
+    }
+  };
+
   // Reset local drafts whenever a new round starts
   useEffect(() => {
     if (!game) return;
+    clearPendingDraftSync();
     const saved = game.submissions[currentPlayerId] ?? {};
     const initial: Record<string, string> = {};
     for (const cat of game.categories) {
@@ -135,13 +152,18 @@ export function LetterChallengeGame({
     }
     setDrafts(initial);
     draftsRef.current = initial;
+    lastSyncedDraftJsonRef.current = JSON.stringify(initial);
     setIsSubmitting(false);
+    setIsStoppingBus(false);
     autoSavedRoundRef.current = null;
     hostAutoEndedRoundRef.current = null;
     // Focus first category input on round start (desktop friendly)
     window.setTimeout(() => {
       inputRefs.current[0]?.focus();
     }, 120);
+    return () => {
+      clearPendingDraftSync();
+    };
   }, [roundKey, currentPlayerId]);
 
   // Reset local review tab to the first category when entering review phase
@@ -252,13 +274,55 @@ export function LetterChallengeGame({
 
   const submittedCount = players.filter((p) => Boolean(game.submittedPlayerIds[p.id])).length;
 
+  const flushDraftSyncNow = () => {
+    if (!game || game.phase !== 'writing' || hasSubmitted || isStoppingBus) return;
+    clearPendingDraftSync();
+    const snapshot = draftsRef.current;
+    const encoded = JSON.stringify(snapshot);
+    if (encoded === lastSyncedDraftJsonRef.current) return;
+    lastSyncedDraftJsonRef.current = encoded;
+    void onSubmitAnswers(snapshot, false);
+  };
+
+  const scheduleDraftSync = (nextDrafts: Record<string, string>) => {
+    if (!game || game.phase !== 'writing' || hasSubmitted || isStoppingBus) return;
+    clearPendingDraftSync();
+    draftSyncTimerRef.current = window.setTimeout(() => {
+      draftSyncTimerRef.current = null;
+      const encoded = JSON.stringify(nextDrafts);
+      if (encoded === lastSyncedDraftJsonRef.current) return;
+      lastSyncedDraftJsonRef.current = encoded;
+      void onSubmitAnswers(nextDrafts, false);
+    }, 450);
+  };
+
+  useEffect(() => {
+    if (game?.phase !== 'writing' || hasSubmitted) {
+      clearPendingDraftSync();
+    }
+  }, [game?.phase, hasSubmitted]);
+
   const handleLockSubmit = async () => {
-    if (isSubmitting || hasSubmitted) return;
+    if (isSubmitting || isStoppingBus || hasSubmitted) return;
+    clearPendingDraftSync();
     setIsSubmitting(true);
     try {
-      await onSubmitAnswers(drafts, true);
+      lastSyncedDraftJsonRef.current = JSON.stringify(draftsRef.current);
+      await onSubmitAnswers(draftsRef.current, true);
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleStopBus = async () => {
+    if (isStoppingBus || game.phase !== 'writing') return;
+    clearPendingDraftSync();
+    setIsStoppingBus(true);
+    try {
+      lastSyncedDraftJsonRef.current = JSON.stringify(draftsRef.current);
+      await onStopBus(draftsRef.current);
+    } finally {
+      setIsStoppingBus(false);
     }
   };
 
@@ -277,6 +341,7 @@ export function LetterChallengeGame({
         game.rejectedAnswers,
         game.objections ?? {},
         room.players,
+        game.duplicateAnswers ?? {},
       )
     : {};
 
@@ -448,7 +513,13 @@ export function LetterChallengeGame({
                           placeholder={`كلمة لـ ${cat.label} بحرف «${game.currentLetter}»...`}
                           onChange={(e) => {
                             const nextVal = e.target.value;
-                            setDrafts((prev) => ({ ...prev, [cat.id]: nextVal }));
+                            const updated = { ...draftsRef.current, [cat.id]: nextVal };
+                            draftsRef.current = updated;
+                            setDrafts(updated);
+                            scheduleDraftSync(updated);
+                          }}
+                          onBlur={() => {
+                            flushDraftSyncNow();
                           }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
@@ -492,16 +563,29 @@ export function LetterChallengeGame({
                     </span>
                   </div>
 
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.97 }}
-                    disabled={isSubmitting}
-                    onClick={() => void handleLockSubmit()}
-                    className="min-h-[50px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Send className="w-4 h-4" />
-                    <span>{isSubmitting ? 'جاري الإرسال...' : 'إرسال إجاباتي الآن'}</span>
-                  </motion.button>
+                  <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.97 }}
+                      disabled={isStoppingBus || isSubmitting}
+                      onClick={() => void handleStopBus()}
+                      className="min-h-[50px] px-5 rounded-2xl bg-rose-500 hover:bg-rose-400 disabled:bg-slate-700 disabled:text-slate-400 text-white font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-rose-500/20 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <StopCircle className="w-4 h-4" />
+                      <span>{isStoppingBus ? 'جاري الإيقاف...' : 'أتوبيس كومبليت!'}</span>
+                    </motion.button>
+
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.97 }}
+                      disabled={isSubmitting || isStoppingBus}
+                      onClick={() => void handleLockSubmit()}
+                      className="min-h-[50px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Send className="w-4 h-4" />
+                      <span>{isSubmitting ? 'جاري الإرسال...' : 'إرسال إجاباتي الآن'}</span>
+                    </motion.button>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -521,6 +605,16 @@ export function LetterChallengeGame({
                     </div>
                   </div>
 
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.97 }}
+                    disabled={isStoppingBus}
+                    onClick={() => void handleStopBus()}
+                    className="min-h-[44px] px-4 rounded-2xl bg-rose-500 hover:bg-rose-400 disabled:bg-slate-700 disabled:text-slate-400 text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-rose-500/20 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <StopCircle className="w-4 h-4" />
+                    <span>{isStoppingBus ? 'جاري الإيقاف...' : 'أتوبيس كومبليت — إيقاف للجميع'}</span>
+                  </motion.button>
                 </div>
 
                 {/* Compact preview of my locked answers */}
@@ -620,8 +714,16 @@ export function LetterChallengeGame({
                     فرز الإجابات — حرف «{game.currentLetter}»
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-400">
-                    راجع كل فئة — يمكن لصاحب الغرفة قبول أو رفض الكلمات، كما تُرفض الإجابة تلقائياً عند اعتراض الأغلبية.
+                    راجع كل فئة — يمكن لصاحب الغرفة قبول الكلمات أو رفضها أو تمييزها كمكررة (+{LETTER_DUPLICATE_POINTS})، كما تُرفض الإجابة تلقائياً عند اعتراض الأغلبية.
                   </p>
+                  {game.busStoppedById && room.players[game.busStoppedById] && (
+                    <p className="text-xs font-bold text-rose-300 inline-flex items-center gap-1.5 pt-0.5">
+                      <StopCircle className="w-3.5 h-3.5" />
+                      <span>
+                        أوقف الجولة بـ «أتوبيس كومبليت»: {room.players[game.busStoppedById].name}
+                      </span>
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 text-xs font-semibold tabular-nums flex-wrap shrink-0">
@@ -719,11 +821,15 @@ export function LetterChallengeGame({
                     hasText &&
                     doesAnswerMatchLetter(evalItem.answer, game.currentLetter);
                   const hostDecision = game.rejectedAnswers?.[key];
+                  const hostDuplicateDecision = game.duplicateAnswers?.[key];
                   const isRejected = evalItem.status === 'rejected';
+                  const isDuplicate = evalItem.status === 'duplicate';
                   const statusLabel =
                     isRejected && hostDecision === true
                       ? 'مرفوضة من الهوست · 0'
-                      : meta.label;
+                      : isDuplicate && hostDuplicateDecision === true
+                        ? `مكررة بقرار الهوست +${LETTER_DUPLICATE_POINTS}`
+                        : meta.label;
 
                   return (
                     <div
@@ -777,6 +883,36 @@ export function LetterChallengeGame({
                           <span className="px-2.5 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-emerald-300 text-xs font-semibold whitespace-nowrap">
                             مقبولة بقرار الهوست
                           </span>
+                        )}
+
+                        {!isRejected && hostDuplicateDecision === false && evalItem.status === 'unique' && (
+                          <span className="px-2.5 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-emerald-300 text-xs font-semibold whitespace-nowrap">
+                            فريدة بقرار الهوست
+                          </span>
+                        )}
+
+                        {/* Host Duplicate (+5) Toggle Control */}
+                        {isHost && hasText && matchesLetter && !isRejected && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void onToggleDuplicate(activeReviewCategory.id, player.id)
+                            }
+                            aria-pressed={isDuplicate}
+                            aria-label={
+                              isDuplicate
+                                ? `إلغاء تكرار كلمة ${player.name}`
+                                : `تمييز كلمة ${player.name} كمكررة`
+                            }
+                            className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              isDuplicate
+                                ? 'bg-amber-400/20 border-amber-400/60 text-amber-200 hover:bg-amber-400/30'
+                                : 'bg-[#0E1525] border-white/15 text-slate-200 hover:border-amber-400/50 hover:text-amber-200'
+                            }`}
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>{isDuplicate ? 'مكررة ✓' : 'مكررة'}</span>
+                          </button>
                         )}
 
                         {/* Host Accept / Reject Control (all players including bots) */}

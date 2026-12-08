@@ -61,7 +61,7 @@ export function WyrCustomQuestionForm({
             maxLength={110}
             placeholder="الخيار أ (مثال: تسافر القمر مجاناً...)"
             aria-label="الخيار أ للسؤال المخصص"
-            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[#0E1525] border border-white/10 focus:border-amber-400 focus:outline-none text-base sm:text-sm text-white placeholder:text-slate-500 transition-colors"
+            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[#0E1525] border border-white/10 focus:border-amber-400 focus:outline-none text-base text-white placeholder:text-slate-500 transition-colors"
           />
           <input
             type="text"
@@ -70,7 +70,7 @@ export function WyrCustomQuestionForm({
             maxLength={110}
             placeholder="الخيار ب (مثال: تاخد ٥ مليون جنيه...)"
             aria-label="الخيار ب للسؤال المخصص"
-            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[#0E1525] border border-white/10 focus:border-sky-400 focus:outline-none text-base sm:text-sm text-white placeholder:text-slate-500 transition-colors"
+            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[#0E1525] border border-white/10 focus:border-sky-400 focus:outline-none text-base text-white placeholder:text-slate-500 transition-colors"
           />
         </div>
 

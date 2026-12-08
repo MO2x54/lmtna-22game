@@ -248,7 +248,7 @@ export function WhoAmIGame({
   const handleInputFocusScroll = (el: HTMLElement | null) => {
     if (!el) return;
     window.setTimeout(() => {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }, 180);
   };
 

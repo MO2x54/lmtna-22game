@@ -1158,11 +1158,14 @@ export function pickMeenElaqrabDeck(
   totalRounds: number,
   usedIds: string[] = [],
   category: SharedQuizCategoryId = 'mixed',
+  excludePrompts: string[] = [],
 ): { deck: MeenElaqrabQuestion[]; nextUsedIds: string[] } {
   return pickCategorizedDeck({
     items: MEEN_ELAQRAB_QUESTIONS,
     category,
     count: totalRounds,
     usedIds,
+    excludePrompts,
+    getPromptText: (q) => q.prompt,
   });
 }

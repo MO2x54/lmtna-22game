@@ -1,5 +1,6 @@
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
 import {
   DEFAULT_TRIVIA_SETTINGS,
   pickTriviaQuestionDeck,
@@ -51,6 +52,7 @@ export function createTriviaGamePatch(
   triviaSettings: TriviaSettings;
   triviaGame: TriviaGameState;
   usedTriviaQuestionIds: string[];
+  usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>>;
   scores: Record<string, number>;
 } {
   const players = room.players ?? {};
@@ -81,22 +83,42 @@ export function createTriviaGamePatch(
     autoAdvanceSec,
   };
 
+  const priorPrompts = room.usedQuizPrompts?.trivia ?? [];
+  const freshAi = Array.isArray(aiDeckOverride)
+    ? filterFreshQuizItems(aiDeckOverride, priorPrompts, (q) => q.question)
+    : [];
+
   let deck: TriviaQuestion[];
   let nextUsedIds: string[];
-  if (Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0) {
-    deck = aiDeckOverride.slice(0, totalRounds);
+  if (freshAi.length >= totalRounds) {
+    deck = freshAi.slice(0, totalRounds);
     nextUsedIds = room.usedTriviaQuestionIds ?? [];
+  } else if (freshAi.length > 0) {
+    const picked = pickTriviaQuestionDeck(
+      category,
+      totalRounds - freshAi.length,
+      room.usedTriviaQuestionIds ?? [],
+      [...priorPrompts, ...freshAi.map((q) => q.question)],
+    );
+    deck = [...freshAi, ...picked.deck].slice(0, totalRounds);
+    nextUsedIds = picked.nextUsedIds;
   } else {
     const picked = pickTriviaQuestionDeck(
       category,
       totalRounds,
       room.usedTriviaQuestionIds ?? [],
+      priorPrompts,
     );
     deck = picked.deck;
     nextUsedIds = picked.nextUsedIds;
   }
   const safeDeck = deck.length > 0 ? deck : [TRIVIA_QUESTIONS[0]];
   const firstQuestion = safeDeck[0];
+  const usedQuizPrompts = mergeUsedQuizPromptsMap(
+    room.usedQuizPrompts,
+    'trivia',
+    safeDeck.map((q) => q.question),
+  );
 
   const now = Date.now();
   const matchScores: Record<string, number> = {};
@@ -137,6 +159,7 @@ export function createTriviaGamePatch(
       startedAt: now,
     },
     usedTriviaQuestionIds: nextUsedIds,
+    usedQuizPrompts,
     scores,
   };
 }

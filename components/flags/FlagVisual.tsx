@@ -1214,9 +1214,10 @@ export function FlagVisual({
   revealedLabel,
   className = '',
 }: FlagVisualProps) {
+  const hasMaxWidth = /\bmax-w-/.test(className);
   return (
     <div
-      className={`relative aspect-[3/2] w-full max-w-[420px] mx-auto rounded-2xl overflow-hidden border border-white/15 bg-[#0B101B] shadow-2xl select-none ${className}`}
+      className={`relative aspect-[3/2] w-full ${hasMaxWidth ? '' : 'max-w-[420px]'} mx-auto rounded-2xl overflow-hidden border border-white/15 bg-[#0B101B] shadow-2xl select-none ${className}`}
     >
       <svg
         viewBox="0 0 900 600"

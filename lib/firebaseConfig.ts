@@ -8,6 +8,7 @@
 import { getAnalytics, isSupported as isAnalyticsSupported, type Analytics } from 'firebase/analytics';
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { getDatabase, onValue, ref, type Database } from 'firebase/database';
+import { setServerTimeOffsetMs } from './serverTime';
 
 function readEnv(value: string | undefined, fallback: string): string {
   const trimmed = (value ?? '').trim();
@@ -46,6 +47,29 @@ let cachedApp: FirebaseApp | null = null;
 let cachedDb: Database | null = null;
 let cachedAnalytics: Analytics | null = null;
 let analyticsInitStarted = false;
+let serverTimeSyncStarted = false;
+
+function initServerTimeOffsetSync(db: Database) {
+  if (serverTimeSyncStarted || typeof window === 'undefined') return;
+  serverTimeSyncStarted = true;
+  try {
+    const offsetRef = ref(db, '.info/serverTimeOffset');
+    onValue(
+      offsetRef,
+      (snap) => {
+        const val = snap.val();
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          setServerTimeOffsetMs(val);
+        }
+      },
+      () => {
+        // Ignore transient serverTimeOffset errors
+      },
+    );
+  } catch {
+    // Ignore in restricted environments
+  }
+}
 
 function initAnalyticsSafely(app: FirebaseApp) {
   if (analyticsInitStarted || typeof window === 'undefined' || !firebaseConfig.measurementId) {
@@ -76,6 +100,7 @@ export function getFirebaseDatabase(): Database | null {
 
     if (!cachedDb) {
       cachedDb = getDatabase(cachedApp, firebaseConfig.databaseURL);
+      initServerTimeOffsetSync(cachedDb);
     }
 
     return cachedDb;

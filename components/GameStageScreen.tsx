@@ -96,8 +96,10 @@ interface GameStageScreenProps {
   onAddCustomWyrQuestion: (optionA: string, optionB: string) => Promise<boolean>;
   onSubmitLetterAnswers: (answers: Record<string, string>, lockFinal: boolean) => void;
   onEndLetterWriting: () => void;
+  onStopLetterBus: (answers: Record<string, string>) => Promise<void> | void;
   onSetLetterReviewCategory: (categoryIndex: number) => void;
   onToggleLetterRejection: (categoryId: string, targetPlayerId: string) => void;
+  onToggleLetterDuplicate: (categoryId: string, targetPlayerId: string) => void;
   onToggleLetterObjection: (categoryId: string, targetPlayerId: string) => void;
   onFinishLetterReview: () => void;
   onNextLetterRound: () => void;
@@ -267,8 +269,10 @@ export function GameStageScreen({
   onAddCustomWyrQuestion,
   onSubmitLetterAnswers,
   onEndLetterWriting,
+  onStopLetterBus,
   onSetLetterReviewCategory,
   onToggleLetterRejection,
+  onToggleLetterDuplicate,
   onToggleLetterObjection,
   onFinishLetterReview,
   onNextLetterRound,
@@ -695,8 +699,10 @@ export function GameStageScreen({
         isHost={isHost}
         onSubmitAnswers={onSubmitLetterAnswers}
         onEndWriting={onEndLetterWriting}
+        onStopBus={onStopLetterBus}
         onSetReviewCategory={onSetLetterReviewCategory}
         onToggleRejection={onToggleLetterRejection}
+        onToggleDuplicate={onToggleLetterDuplicate}
         onToggleObjection={onToggleLetterObjection}
         onFinishReview={onFinishLetterReview}
         onNextRound={onNextLetterRound}

@@ -124,12 +124,14 @@ import {
 import {
   advanceLetterToNextRound,
   applyLetterSubmission,
+  computeNextDuplicateAnswersForHostToggle,
   computeNextRejectedAnswersForHostToggle,
   createLetterGamePatch,
   doesAnswerMatchLetter,
   finalizeLetterReviewToResults,
   finalizeLetterWritingPhase,
   haveAllActiveLetterPlayersSubmitted,
+  stopLetterBusPhase,
 } from '../lib/letterEngine';
 import {
   applySnakesLaddersRoll,
@@ -257,6 +259,7 @@ import {
   normalizePlayerName,
   stripTempBotSuffix,
 } from '../lib/playerName';
+import { normalizeUsedQuizPromptsMap } from '../lib/quizDedupe';
 import type { AiDeckOverrides } from '../lib/aiQuizGenerator';
 import type {
   BankGameState,
@@ -1733,7 +1736,12 @@ function normalizeLetterGame(
     reviewCategoryIndex:
       typeof game.reviewCategoryIndex === 'number' ? game.reviewCategoryIndex : 0,
     rejectedAnswers: game.rejectedAnswers ?? {},
+    duplicateAnswers: game.duplicateAnswers ?? {},
     objections,
+    busStoppedById:
+      typeof game.busStoppedById === 'string' && game.busStoppedById
+        ? game.busStoppedById
+        : null,
     roundPoints: game.roundPoints ?? {},
     matchScores: game.matchScores ?? {},
   };
@@ -2649,6 +2657,7 @@ function normalizeRoom(data: RoomState): RoomState {
     usedBuzzerQuestionIds: normalizeStringArray(data.usedBuzzerQuestionIds),
     usedFlagIds: normalizeStringArray(data.usedFlagIds),
     usedProverbIds: normalizeStringArray(data.usedProverbIds),
+    usedQuizPrompts: normalizeUsedQuizPromptsMap(data.usedQuizPrompts),
   };
 }
 
@@ -2915,6 +2924,7 @@ class FirebaseRoomService implements RoomService {
         usedBuzzerQuestionIds: [],
         usedFlagIds: [],
         usedProverbIds: [],
+        usedQuizPrompts: {},
       };
 
       await set(this.roomRef(code), stripUndefined(room));
@@ -3557,6 +3567,7 @@ class FirebaseRoomService implements RoomService {
         status: 'playing',
         meenGame: meenPatch.meenGame,
         usedMeenQuestionIds: meenPatch.usedMeenQuestionIds,
+        usedQuizPrompts: meenPatch.usedQuizPrompts,
         scores: meenPatch.scores,
         updatedAt: Date.now(),
       });
@@ -3605,6 +3616,7 @@ class FirebaseRoomService implements RoomService {
         status: 'playing',
         wyrGame: wyrPatch.wyrGame,
         usedWyrQuestionIds: wyrPatch.usedWyrQuestionIds,
+        usedQuizPrompts: wyrPatch.usedQuizPrompts,
         scores: wyrPatch.scores,
         updatedAt: Date.now(),
       });
@@ -3704,6 +3716,7 @@ class FirebaseRoomService implements RoomService {
         ikhdaahomSettings: ikhPatch.ikhdaahomSettings,
         ikhdaahomGame: ikhPatch.ikhdaahomGame,
         usedIkhdaahomQuestionIds: ikhPatch.usedIkhdaahomQuestionIds,
+        usedQuizPrompts: ikhPatch.usedQuizPrompts,
         scores: ikhPatch.scores,
         updatedAt: Date.now(),
       });
@@ -3731,6 +3744,7 @@ class FirebaseRoomService implements RoomService {
         meenElaqrabSettings: meenElaqrabPatch.meenElaqrabSettings,
         meenElaqrabGame: meenElaqrabPatch.meenElaqrabGame,
         usedMeenElaqrabQuestionIds: meenElaqrabPatch.usedMeenElaqrabQuestionIds,
+        usedQuizPrompts: meenElaqrabPatch.usedQuizPrompts,
         scores: meenElaqrabPatch.scores,
         updatedAt: Date.now(),
       });
@@ -3749,6 +3763,7 @@ class FirebaseRoomService implements RoomService {
         whoAmISettings: whoAmIPatch.whoAmISettings,
         whoAmIGame: whoAmIPatch.whoAmIGame,
         usedWhoAmICharacterIds: whoAmIPatch.usedWhoAmICharacterIds,
+        usedQuizPrompts: whoAmIPatch.usedQuizPrompts,
         scores: whoAmIPatch.scores,
         updatedAt: Date.now(),
       });
@@ -3763,6 +3778,7 @@ class FirebaseRoomService implements RoomService {
         mazadSettings: mazadPatch.mazadSettings,
         mazadGame: mazadPatch.mazadGame,
         usedMazadPromptIds: mazadPatch.usedMazadPromptIds,
+        usedQuizPrompts: mazadPatch.usedQuizPrompts,
         scores: mazadPatch.scores,
         updatedAt: Date.now(),
       });
@@ -3777,6 +3793,7 @@ class FirebaseRoomService implements RoomService {
         triviaSettings: triviaPatch.triviaSettings,
         triviaGame: triviaPatch.triviaGame,
         usedTriviaQuestionIds: triviaPatch.usedTriviaQuestionIds,
+        usedQuizPrompts: triviaPatch.usedQuizPrompts,
         scores: triviaPatch.scores,
         updatedAt: Date.now(),
       });
@@ -3791,6 +3808,7 @@ class FirebaseRoomService implements RoomService {
         buzzerSettings: buzzerPatch.buzzerSettings,
         buzzerGame: buzzerPatch.buzzerGame,
         usedBuzzerQuestionIds: buzzerPatch.usedBuzzerQuestionIds,
+        usedQuizPrompts: buzzerPatch.usedQuizPrompts,
         scores: buzzerPatch.scores,
         updatedAt: Date.now(),
       });
@@ -3805,6 +3823,7 @@ class FirebaseRoomService implements RoomService {
         flagsSettings: flagsPatch.flagsSettings,
         flagsGame: flagsPatch.flagsGame,
         usedFlagIds: flagsPatch.usedFlagIds,
+        usedQuizPrompts: flagsPatch.usedQuizPrompts,
         scores: flagsPatch.scores,
         updatedAt: Date.now(),
       });
@@ -3819,6 +3838,7 @@ class FirebaseRoomService implements RoomService {
         proverbsSettings: proverbsPatch.proverbsSettings,
         proverbsGame: proverbsPatch.proverbsGame,
         usedProverbIds: proverbsPatch.usedProverbIds,
+        usedQuizPrompts: proverbsPatch.usedQuizPrompts,
         scores: proverbsPatch.scores,
         updatedAt: Date.now(),
       });
@@ -4061,6 +4081,7 @@ class FirebaseRoomService implements RoomService {
         ...room,
         meenGame: patch.meenGame,
         usedMeenQuestionIds: patch.usedMeenQuestionIds,
+        usedQuizPrompts: patch.usedQuizPrompts,
         updatedAt: Date.now(),
       });
     });
@@ -4081,6 +4102,7 @@ class FirebaseRoomService implements RoomService {
       status: 'playing',
       meenGame: meenPatch.meenGame,
       usedMeenQuestionIds: meenPatch.usedMeenQuestionIds,
+      usedQuizPrompts: meenPatch.usedQuizPrompts,
       scores: meenPatch.scores,
       updatedAt: Date.now(),
     });
@@ -4631,6 +4653,7 @@ class FirebaseRoomService implements RoomService {
       status: 'playing',
       wyrGame: patch.wyrGame,
       usedWyrQuestionIds: patch.usedWyrQuestionIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     });
@@ -4687,6 +4710,29 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  async stopLetterBus(
+    code: string,
+    playerId: string,
+    answers: Record<string, string>,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.letterGame;
+      if (!game || game.phase !== 'writing' || !room.players[playerId]) {
+        return currentRaw;
+      }
+
+      const nextGame = stopLetterBusPhase(room, game, playerId, answers);
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        letterGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
   async setLetterReviewCategory(
     _code: string,
     _hostId: string,
@@ -4734,6 +4780,49 @@ class FirebaseRoomService implements RoomService {
         letterGame: {
           ...game,
           rejectedAnswers: nextRejected,
+        },
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async toggleLetterAnswerDuplicate(
+    code: string,
+    hostId: string,
+    categoryId: string,
+    targetPlayerId: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.letterGame;
+      if (
+        room.hostId !== hostId ||
+        !game ||
+        game.phase !== 'review' ||
+        !room.players[targetPlayerId] ||
+        !game.categories.some((c) => c.id === categoryId)
+      ) {
+        return currentRaw;
+      }
+
+      const nextDuplicates = computeNextDuplicateAnswersForHostToggle(
+        Object.keys(room.players),
+        targetPlayerId,
+        categoryId,
+        game.submissions,
+        game.currentLetter,
+        game.rejectedAnswers ?? {},
+        game.objections ?? {},
+        game.duplicateAnswers ?? {},
+        room.players,
+      );
+
+      return stripUndefined({
+        ...room,
+        letterGame: {
+          ...game,
+          duplicateAnswers: nextDuplicates,
         },
         updatedAt: Date.now(),
       });
@@ -5566,6 +5655,7 @@ class FirebaseRoomService implements RoomService {
       ikhdaahomSettings: patch.ikhdaahomSettings,
       ikhdaahomGame: patch.ikhdaahomGame,
       usedIkhdaahomQuestionIds: patch.usedIkhdaahomQuestionIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     });
@@ -5775,6 +5865,7 @@ class FirebaseRoomService implements RoomService {
       meenElaqrabSettings: patch.meenElaqrabSettings,
       meenElaqrabGame: patch.meenElaqrabGame,
       usedMeenElaqrabQuestionIds: patch.usedMeenElaqrabQuestionIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     });
@@ -5936,6 +6027,7 @@ class FirebaseRoomService implements RoomService {
     await this.safeUpdate(code, {
       whoAmIGame: next.whoAmIGame,
       usedWhoAmICharacterIds: next.usedWhoAmICharacterIds,
+      usedQuizPrompts: next.usedQuizPrompts,
       updatedAt: Date.now(),
     });
   }
@@ -5960,6 +6052,7 @@ class FirebaseRoomService implements RoomService {
       whoAmISettings: patch.whoAmISettings,
       whoAmIGame: patch.whoAmIGame,
       usedWhoAmICharacterIds: patch.usedWhoAmICharacterIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     });
@@ -6136,6 +6229,7 @@ class FirebaseRoomService implements RoomService {
       mazadSettings: patch.mazadSettings,
       mazadGame: patch.mazadGame,
       usedMazadPromptIds: patch.usedMazadPromptIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     });
@@ -6212,6 +6306,7 @@ class FirebaseRoomService implements RoomService {
       triviaSettings: patch.triviaSettings,
       triviaGame: patch.triviaGame,
       usedTriviaQuestionIds: patch.usedTriviaQuestionIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     });
@@ -6347,6 +6442,7 @@ class FirebaseRoomService implements RoomService {
       buzzerSettings: patch.buzzerSettings,
       buzzerGame: patch.buzzerGame,
       usedBuzzerQuestionIds: patch.usedBuzzerQuestionIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     });
@@ -6453,6 +6549,7 @@ class FirebaseRoomService implements RoomService {
       flagsSettings: patch.flagsSettings,
       flagsGame: patch.flagsGame,
       usedFlagIds: patch.usedFlagIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     });
@@ -6559,6 +6656,7 @@ class FirebaseRoomService implements RoomService {
       proverbsSettings: patch.proverbsSettings,
       proverbsGame: patch.proverbsGame,
       usedProverbIds: patch.usedProverbIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     });
@@ -6945,6 +7043,7 @@ class LocalRoomService implements RoomService {
       usedBuzzerQuestionIds: [],
       usedFlagIds: [],
       usedProverbIds: [],
+      usedQuizPrompts: {},
     };
 
     rooms[code] = room;
@@ -7608,6 +7707,7 @@ class LocalRoomService implements RoomService {
         status: 'playing',
         meenGame: meenPatch.meenGame,
         usedMeenQuestionIds: meenPatch.usedMeenQuestionIds,
+        usedQuizPrompts: meenPatch.usedQuizPrompts,
         scores: meenPatch.scores,
         updatedAt: Date.now(),
       };
@@ -7664,6 +7764,7 @@ class LocalRoomService implements RoomService {
         status: 'playing',
         wyrGame: wyrPatch.wyrGame,
         usedWyrQuestionIds: wyrPatch.usedWyrQuestionIds,
+        usedQuizPrompts: wyrPatch.usedQuizPrompts,
         scores: wyrPatch.scores,
         updatedAt: Date.now(),
       };
@@ -7779,6 +7880,7 @@ class LocalRoomService implements RoomService {
         ikhdaahomSettings: ikhPatch.ikhdaahomSettings,
         ikhdaahomGame: ikhPatch.ikhdaahomGame,
         usedIkhdaahomQuestionIds: ikhPatch.usedIkhdaahomQuestionIds,
+        usedQuizPrompts: ikhPatch.usedQuizPrompts,
         scores: ikhPatch.scores,
         updatedAt: Date.now(),
       };
@@ -7813,6 +7915,7 @@ class LocalRoomService implements RoomService {
         meenElaqrabSettings: meenElaqrabPatch.meenElaqrabSettings,
         meenElaqrabGame: meenElaqrabPatch.meenElaqrabGame,
         usedMeenElaqrabQuestionIds: meenElaqrabPatch.usedMeenElaqrabQuestionIds,
+        usedQuizPrompts: meenElaqrabPatch.usedQuizPrompts,
         scores: meenElaqrabPatch.scores,
         updatedAt: Date.now(),
       };
@@ -7833,6 +7936,7 @@ class LocalRoomService implements RoomService {
         whoAmISettings: whoAmIPatch.whoAmISettings,
         whoAmIGame: whoAmIPatch.whoAmIGame,
         usedWhoAmICharacterIds: whoAmIPatch.usedWhoAmICharacterIds,
+        usedQuizPrompts: whoAmIPatch.usedQuizPrompts,
         scores: whoAmIPatch.scores,
         updatedAt: Date.now(),
       };
@@ -7849,6 +7953,7 @@ class LocalRoomService implements RoomService {
         mazadSettings: mazadPatch.mazadSettings,
         mazadGame: mazadPatch.mazadGame,
         usedMazadPromptIds: mazadPatch.usedMazadPromptIds,
+        usedQuizPrompts: mazadPatch.usedQuizPrompts,
         scores: mazadPatch.scores,
         updatedAt: Date.now(),
       };
@@ -7865,6 +7970,7 @@ class LocalRoomService implements RoomService {
         triviaSettings: triviaPatch.triviaSettings,
         triviaGame: triviaPatch.triviaGame,
         usedTriviaQuestionIds: triviaPatch.usedTriviaQuestionIds,
+        usedQuizPrompts: triviaPatch.usedQuizPrompts,
         scores: triviaPatch.scores,
         updatedAt: Date.now(),
       };
@@ -7881,6 +7987,7 @@ class LocalRoomService implements RoomService {
         buzzerSettings: buzzerPatch.buzzerSettings,
         buzzerGame: buzzerPatch.buzzerGame,
         usedBuzzerQuestionIds: buzzerPatch.usedBuzzerQuestionIds,
+        usedQuizPrompts: buzzerPatch.usedQuizPrompts,
         scores: buzzerPatch.scores,
         updatedAt: Date.now(),
       };
@@ -7897,6 +8004,7 @@ class LocalRoomService implements RoomService {
         flagsSettings: flagsPatch.flagsSettings,
         flagsGame: flagsPatch.flagsGame,
         usedFlagIds: flagsPatch.usedFlagIds,
+        usedQuizPrompts: flagsPatch.usedQuizPrompts,
         scores: flagsPatch.scores,
         updatedAt: Date.now(),
       };
@@ -7913,6 +8021,7 @@ class LocalRoomService implements RoomService {
         proverbsSettings: proverbsPatch.proverbsSettings,
         proverbsGame: proverbsPatch.proverbsGame,
         usedProverbIds: proverbsPatch.usedProverbIds,
+        usedQuizPrompts: proverbsPatch.usedQuizPrompts,
         scores: proverbsPatch.scores,
         updatedAt: Date.now(),
       };
@@ -8251,6 +8360,7 @@ class LocalRoomService implements RoomService {
       ...existing,
       meenGame: patch.meenGame,
       usedMeenQuestionIds: patch.usedMeenQuestionIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);
@@ -8273,6 +8383,7 @@ class LocalRoomService implements RoomService {
       status: 'playing',
       meenGame: meenPatch.meenGame,
       usedMeenQuestionIds: meenPatch.usedMeenQuestionIds,
+      usedQuizPrompts: meenPatch.usedQuizPrompts,
       scores: meenPatch.scores,
       updatedAt: Date.now(),
     };
@@ -9069,6 +9180,7 @@ class LocalRoomService implements RoomService {
       status: 'playing',
       wyrGame: patch.wyrGame,
       usedWyrQuestionIds: patch.usedWyrQuestionIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     };
@@ -9122,6 +9234,28 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  async stopLetterBus(
+    code: string,
+    playerId: string,
+    answers: Record<string, string>,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.letterGame;
+    if (!game || game.phase !== 'writing' || !existing.players[playerId]) return;
+
+    const nextGame = stopLetterBusPhase(existing, game, playerId, answers);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      letterGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   async setLetterReviewCategory(
     _code: string,
     _hostId: string,
@@ -9170,6 +9304,50 @@ class LocalRoomService implements RoomService {
       letterGame: {
         ...game,
         rejectedAnswers: nextRejected,
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async toggleLetterAnswerDuplicate(
+    code: string,
+    hostId: string,
+    categoryId: string,
+    targetPlayerId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.letterGame;
+    if (
+      existing.hostId !== hostId ||
+      !game ||
+      game.phase !== 'review' ||
+      !existing.players[targetPlayerId] ||
+      !game.categories.some((c) => c.id === categoryId)
+    ) {
+      return;
+    }
+
+    const nextDuplicates = computeNextDuplicateAnswersForHostToggle(
+      Object.keys(existing.players),
+      targetPlayerId,
+      categoryId,
+      game.submissions,
+      game.currentLetter,
+      game.rejectedAnswers ?? {},
+      game.objections ?? {},
+      game.duplicateAnswers ?? {},
+      existing.players,
+    );
+
+    rooms[code] = {
+      ...existing,
+      letterGame: {
+        ...game,
+        duplicateAnswers: nextDuplicates,
       },
       updatedAt: Date.now(),
     };
@@ -10028,6 +10206,7 @@ class LocalRoomService implements RoomService {
       ikhdaahomSettings: patch.ikhdaahomSettings,
       ikhdaahomGame: patch.ikhdaahomGame,
       usedIkhdaahomQuestionIds: patch.usedIkhdaahomQuestionIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     };
@@ -10245,6 +10424,7 @@ class LocalRoomService implements RoomService {
       meenElaqrabSettings: patch.meenElaqrabSettings,
       meenElaqrabGame: patch.meenElaqrabGame,
       usedMeenElaqrabQuestionIds: patch.usedMeenElaqrabQuestionIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     };
@@ -10416,6 +10596,7 @@ class LocalRoomService implements RoomService {
       ...existing,
       whoAmIGame: next.whoAmIGame,
       usedWhoAmICharacterIds: next.usedWhoAmICharacterIds,
+      usedQuizPrompts: next.usedQuizPrompts,
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);
@@ -10443,6 +10624,7 @@ class LocalRoomService implements RoomService {
       whoAmISettings: patch.whoAmISettings,
       whoAmIGame: patch.whoAmIGame,
       usedWhoAmICharacterIds: patch.usedWhoAmICharacterIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     };
@@ -10640,6 +10822,7 @@ class LocalRoomService implements RoomService {
       mazadSettings: patch.mazadSettings,
       mazadGame: patch.mazadGame,
       usedMazadPromptIds: patch.usedMazadPromptIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     };
@@ -10724,6 +10907,7 @@ class LocalRoomService implements RoomService {
       triviaSettings: patch.triviaSettings,
       triviaGame: patch.triviaGame,
       usedTriviaQuestionIds: patch.usedTriviaQuestionIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     };
@@ -10868,6 +11052,7 @@ class LocalRoomService implements RoomService {
       buzzerSettings: patch.buzzerSettings,
       buzzerGame: patch.buzzerGame,
       usedBuzzerQuestionIds: patch.usedBuzzerQuestionIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     };
@@ -10982,6 +11167,7 @@ class LocalRoomService implements RoomService {
       flagsSettings: patch.flagsSettings,
       flagsGame: patch.flagsGame,
       usedFlagIds: patch.usedFlagIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     };
@@ -11096,6 +11282,7 @@ class LocalRoomService implements RoomService {
       proverbsSettings: patch.proverbsSettings,
       proverbsGame: patch.proverbsGame,
       usedProverbIds: patch.usedProverbIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
       scores: patch.scores,
       updatedAt: Date.now(),
     };

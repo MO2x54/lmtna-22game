@@ -6,6 +6,7 @@ import {
   pickFlagsQuestionDeck,
 } from '../data/flagsData';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
 import type {
   BotDifficulty,
   FlagsGameState,
@@ -154,6 +155,7 @@ export function createFlagsGamePatch(
   flagsSettings: FlagsSettings;
   flagsGame: FlagsGameState;
   usedFlagIds: string[];
+  usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>>;
   scores: Record<string, number>;
 } {
   const players = room.players ?? {};
@@ -186,17 +188,33 @@ export function createFlagsGamePatch(
     autoAdvanceSec,
   };
 
+  const priorPrompts = room.usedQuizPrompts?.flags ?? [];
+  const freshAi = Array.isArray(aiDeckOverride)
+    ? filterFreshQuizItems(aiDeckOverride, priorPrompts, (f) => f.nameAr, (f) => [f.code])
+    : [];
+
   let deck: FlagsQuestion[];
   let nextUsedIds: string[];
-  if (Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0) {
-    deck = aiDeckOverride.slice(0, totalRounds);
+  if (freshAi.length >= totalRounds) {
+    deck = freshAi.slice(0, totalRounds);
     nextUsedIds = room.usedFlagIds ?? [];
+  } else if (freshAi.length > 0) {
+    const picked = pickFlagsQuestionDeck(
+      category,
+      totalRounds - freshAi.length,
+      answerMode,
+      room.usedFlagIds ?? [],
+      [...priorPrompts, ...freshAi.flatMap((f) => [f.nameAr, f.code])],
+    );
+    deck = [...freshAi, ...picked.deck].slice(0, totalRounds);
+    nextUsedIds = picked.nextUsedIds;
   } else {
     const picked = pickFlagsQuestionDeck(
       category,
       totalRounds,
       answerMode,
       room.usedFlagIds ?? [],
+      priorPrompts,
     );
     deck = picked.deck;
     nextUsedIds = picked.nextUsedIds;
@@ -266,6 +284,11 @@ export function createFlagsGamePatch(
       startedAt: now,
     },
     usedFlagIds: nextUsedIds,
+    usedQuizPrompts: mergeUsedQuizPromptsMap(
+      room.usedQuizPrompts,
+      'flags',
+      safeDeck.flatMap((f) => [f.nameAr, f.code]),
+    ),
     scores,
   };
 }

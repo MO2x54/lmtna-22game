@@ -5,6 +5,7 @@ import {
 } from '../data/mazadPrompts';
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
 import type {
   BotDifficulty,
   MazadBidEntry,
@@ -121,6 +122,7 @@ export function createMazadGamePatch(
   mazadSettings: MazadSettings;
   mazadGame: MazadGameState;
   usedMazadPromptIds: string[];
+  usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>>;
   scores: Record<string, number>;
 } {
   const players = room.players ?? {};
@@ -153,16 +155,31 @@ export function createMazadGamePatch(
     autoAdvanceSec,
   };
 
+  const priorPrompts = room.usedQuizPrompts?.mazad ?? [];
+  const freshAi = Array.isArray(aiDeckOverride)
+    ? filterFreshQuizItems(aiDeckOverride, priorPrompts, (p) => p.title)
+    : [];
+
   let deck: MazadPrompt[];
   let nextUsedIds: string[];
-  if (Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0) {
-    deck = aiDeckOverride.slice(0, totalRounds);
+  if (freshAi.length >= totalRounds) {
+    deck = freshAi.slice(0, totalRounds);
     nextUsedIds = room.usedMazadPromptIds ?? [];
+  } else if (freshAi.length > 0) {
+    const picked = pickMazadPromptDeck(
+      category,
+      totalRounds - freshAi.length,
+      room.usedMazadPromptIds ?? [],
+      [...priorPrompts, ...freshAi.map((p) => p.title)],
+    );
+    deck = [...freshAi, ...picked.deck].slice(0, totalRounds);
+    nextUsedIds = picked.nextUsedIds;
   } else {
     const picked = pickMazadPromptDeck(
       category,
       totalRounds,
       room.usedMazadPromptIds ?? [],
+      priorPrompts,
     );
     deck = picked.deck;
     nextUsedIds = picked.nextUsedIds;
@@ -215,6 +232,11 @@ export function createMazadGamePatch(
       startedAt: now,
     },
     usedMazadPromptIds: nextUsedIds,
+    usedQuizPrompts: mergeUsedQuizPromptsMap(
+      room.usedQuizPrompts,
+      'mazad',
+      safeDeck.map((p) => p.title),
+    ),
     scores,
   };
 }

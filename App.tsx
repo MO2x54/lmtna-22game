@@ -94,8 +94,10 @@ export default function App() {
     restartWyrGame,
     submitLetterAnswers,
     endLetterWriting,
+    stopLetterBus,
     setLetterReviewCategory,
     toggleLetterAnswerRejection,
+    toggleLetterAnswerDuplicate,
     toggleLetterAnswerObjection,
     finishLetterReview,
     nextLetterRound,
@@ -350,8 +352,10 @@ export default function App() {
               onAddCustomWyrQuestion={addCustomWyrQuestion}
               onSubmitLetterAnswers={submitLetterAnswers}
               onEndLetterWriting={endLetterWriting}
+              onStopLetterBus={stopLetterBus}
               onSetLetterReviewCategory={setLetterReviewCategory}
               onToggleLetterRejection={toggleLetterAnswerRejection}
+              onToggleLetterDuplicate={toggleLetterAnswerDuplicate}
               onToggleLetterObjection={toggleLetterAnswerObjection}
               onFinishLetterReview={finishLetterReview}
               onNextLetterRound={nextLetterRound}

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
+import { normalizeQuizPromptText } from './lib/quizDedupe';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -290,7 +291,7 @@ function buildPromptForGame(
       : 'Mix across diverse categories and difficulty levels (easy, medium, hard).';
   const excludeNote =
     excludePrompts.length > 0
-      ? `Avoid repeating or paraphrasing these recent items:\n- ${excludePrompts.slice(0, 35).join('\n- ')}`
+      ? `Avoid repeating or paraphrasing ANY of these already-used items:\n- ${excludePrompts.slice(-45).join('\n- ')}`
       : 'Create fresh, surprising, party-friendly Arabic items.';
   const seedHint = `Session variation seed: ${Math.floor(Math.random() * 100000)}.`;
 
@@ -383,10 +384,13 @@ function validateAndFormatItems(
   gameId: string,
   rawItems: unknown[],
   fallbackCategory: string,
+  excludePrompts: string[] = [],
 ): Record<string, unknown>[] {
   const ts = Date.now();
   const out: Record<string, unknown>[] = [];
-  const seenKeys = new Set<string>();
+  const seenKeys = new Set<string>(
+    excludePrompts.map(normalizeQuizPromptText).filter(Boolean),
+  );
 
   for (let i = 0; i < rawItems.length; i++) {
     const raw = rawItems[i] as Record<string, unknown> | null;
@@ -400,8 +404,9 @@ function validateAndFormatItems(
         : [];
       const correctIndex = typeof raw.correctIndex === 'number' ? Math.round(raw.correctIndex) : -1;
       if (!question || rawOptions.length !== 4 || correctIndex < 0 || correctIndex > 3) continue;
-      if (seenKeys.has(question)) continue;
-      seenKeys.add(question);
+      const normKey = normalizeQuizPromptText(question);
+      if (!normKey || seenKeys.has(normKey)) continue;
+      seenKeys.add(normKey);
 
       const catId = SHARED_CONCRETE_CATS.has(String(raw.categoryId))
         ? String(raw.categoryId)
@@ -433,8 +438,11 @@ function validateAndFormatItems(
         ? raw.distractors.map((d) => sanitizeShortText(d, 90)).filter(Boolean)
         : [];
       if (!promptPart || !missingPart || distractors.length !== 3) continue;
-      if (seenKeys.has(promptPart)) continue;
-      seenKeys.add(promptPart);
+      const normFull = normalizeQuizPromptText(fullText);
+      const normPrompt = normalizeQuizPromptText(promptPart);
+      if ((!normFull && !normPrompt) || (normFull && seenKeys.has(normFull)) || (normPrompt && seenKeys.has(normPrompt))) continue;
+      if (normFull) seenKeys.add(normFull);
+      if (normPrompt) seenKeys.add(normPrompt);
 
       const catId =
         String(raw.categoryId) in PROVERBS_CAT_LABELS
@@ -467,8 +475,9 @@ function validateAndFormatItems(
         ? raw.sampleLies.map((l) => sanitizeShortText(l, 90)).filter(Boolean)
         : [];
       if (!prompt || !correctAnswer || sampleLies.length < 2) continue;
-      if (seenKeys.has(prompt)) continue;
-      seenKeys.add(prompt);
+      const normKey = normalizeQuizPromptText(prompt);
+      if (!normKey || seenKeys.has(normKey)) continue;
+      seenKeys.add(normKey);
 
       const catId = SHARED_CONCRETE_CATS.has(String(raw.categoryId))
         ? String(raw.categoryId)
@@ -488,8 +497,9 @@ function validateAndFormatItems(
       const answer = typeof raw.answer === 'number' && Number.isFinite(raw.answer) ? raw.answer : NaN;
       const unit = sanitizeShortText(raw.unit, 40);
       if (!prompt || Number.isNaN(answer) || !unit) continue;
-      if (seenKeys.has(prompt)) continue;
-      seenKeys.add(prompt);
+      const normKey = normalizeQuizPromptText(prompt);
+      if (!normKey || seenKeys.has(normKey)) continue;
+      seenKeys.add(normKey);
 
       const catId = SHARED_CONCRETE_CATS.has(String(raw.categoryId))
         ? String(raw.categoryId)
@@ -513,8 +523,9 @@ function validateAndFormatItems(
         ? raw.hints.map((h) => sanitizeShortText(h, 160)).filter(Boolean)
         : [];
       if (!name || hints.length < 5) continue;
-      if (seenKeys.has(name)) continue;
-      seenKeys.add(name);
+      const normKey = normalizeQuizPromptText(name);
+      if (!normKey || seenKeys.has(normKey)) continue;
+      seenKeys.add(normKey);
 
       const catId = SHARED_CONCRETE_CATS.has(String(raw.category))
         ? String(raw.category)
@@ -535,9 +546,9 @@ function validateAndFormatItems(
       const optionA = sanitizeShortText(raw.optionA, 160);
       const optionB = sanitizeShortText(raw.optionB, 160);
       if (!optionA || !optionB) continue;
-      const key = `${optionA}|${optionB}`;
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
+      const normKey = normalizeQuizPromptText(`${optionA} | ${optionB}`);
+      if (!normKey || seenKeys.has(normKey)) continue;
+      seenKeys.add(normKey);
 
       const cat =
         raw.category === 'funny' || raw.category === 'dilemma' || raw.category === 'hangout'
@@ -547,8 +558,9 @@ function validateAndFormatItems(
     } else if (gameId === 'meen-feena') {
       const text = sanitizeShortText(raw.text, 180);
       if (!text) continue;
-      if (seenKeys.has(text)) continue;
-      seenKeys.add(text);
+      const normKey = normalizeQuizPromptText(text);
+      if (!normKey || seenKeys.has(normKey)) continue;
+      seenKeys.add(normKey);
 
       const cat =
         raw.category === 'funny' || raw.category === 'bold' || raw.category === 'friends'
@@ -562,8 +574,9 @@ function validateAndFormatItems(
         ? raw.validSamples.map((s) => sanitizeShortText(s, 60)).filter(Boolean)
         : [];
       if (!title || validSamples.length < 5) continue;
-      if (seenKeys.has(title)) continue;
-      seenKeys.add(title);
+      const normKey = normalizeQuizPromptText(title);
+      if (!normKey || seenKeys.has(normKey)) continue;
+      seenKeys.add(normKey);
 
       const catId = SHARED_CONCRETE_CATS.has(String(raw.categoryId))
         ? String(raw.categoryId)
@@ -593,8 +606,10 @@ function validateAndFormatItems(
       if (!SUPPORTED_FLAG_CODES.has(code) || !nameAr || !capital || distractors.length !== 3) {
         continue;
       }
-      if (seenKeys.has(code)) continue;
+      const normName = normalizeQuizPromptText(nameAr);
+      if (seenKeys.has(code) || (normName && seenKeys.has(normName))) continue;
       seenKeys.add(code);
+      if (normName) seenKeys.add(normName);
 
       const acceptedAliases = Array.isArray(raw.acceptedAliases)
         ? raw.acceptedAliases.map((a) => sanitizeShortText(a, 60)).filter(Boolean).slice(0, 5)
@@ -654,10 +669,15 @@ async function startServer() {
       const answerMode = sanitizeShortText(body.answerMode, 20) || 'mixed';
       const excludePrompts = Array.isArray(body.excludePrompts)
         ? body.excludePrompts
-            .map((item) => sanitizeShortText(item, 120))
+            .map((item) => sanitizeShortText(item, 140))
             .filter(Boolean)
-            .slice(0, 60)
+            .slice(-120)
         : [];
+
+      const requestCount =
+        excludePrompts.length > 0
+          ? Math.min(25, count + Math.min(6, Math.max(2, Math.ceil(count * 0.4))))
+          : count;
 
       const ai = new GoogleGenAI({
         apiKey,
@@ -668,7 +688,7 @@ async function startServer() {
         },
       });
 
-      const prompt = buildPromptForGame(gameId, count, category, answerMode, excludePrompts);
+      const prompt = buildPromptForGame(gameId, requestCount, category, answerMode, excludePrompts);
       const schema = getSchemaForGame(gameId);
       const systemInstruction =
         'You are a careful Arabic trivia & party-game editor. Produce factually accurate, culturally appropriate, engaging Modern Standard Arabic content (plus natural Egyptian/Gulf idioms ONLY for proverbs). Never output duplicates or markdown, only strictly valid JSON matching the schema.';
@@ -727,7 +747,7 @@ async function startServer() {
 
       const parsed = JSON.parse(text) as { items?: unknown[] };
       const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
-      const items = validateAndFormatItems(gameId, rawItems, category);
+      const items = validateAndFormatItems(gameId, rawItems, category, excludePrompts).slice(0, count);
 
       if (items.length === 0) {
         console.warn('[api/quiz/generate] No valid AI items produced; falling back to local bank.', {

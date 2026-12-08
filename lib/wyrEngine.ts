@@ -3,6 +3,7 @@ import {
   pickWyrQuestionDeck,
 } from '../data/wyrQuestions';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
 import type {
   Player,
   RoomState,
@@ -59,6 +60,7 @@ export function createWyrGamePatch(
 ): {
   wyrGame: WyrGameState;
   usedWyrQuestionIds: string[];
+  usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>>;
   scores: Record<string, number>;
 } {
   const players = Object.values(room.players || {});
@@ -68,15 +70,36 @@ export function createWyrGamePatch(
 
   const settings = getEffectiveWyrSettings(room);
   const customList = room.customWyrQuestions ?? [];
-  const deck =
-    Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0
-      ? aiDeckOverride.slice(0, settings.totalRounds)
-      : pickWyrQuestionDeck(
-          settings.category,
-          settings.totalRounds,
-          room.usedWyrQuestionIds ?? [],
-          customList,
-        );
+  const priorPrompts = room.usedQuizPrompts?.['would-you-rather'] ?? [];
+  const freshAi = Array.isArray(aiDeckOverride)
+    ? filterFreshQuizItems(
+        aiDeckOverride,
+        priorPrompts,
+        (q) => `${q.optionA} | ${q.optionB}`,
+      )
+    : [];
+
+  let deck: WyrQuestion[];
+  if (freshAi.length >= settings.totalRounds) {
+    deck = freshAi.slice(0, settings.totalRounds);
+  } else if (freshAi.length > 0) {
+    const backfill = pickWyrQuestionDeck(
+      settings.category,
+      settings.totalRounds - freshAi.length,
+      room.usedWyrQuestionIds ?? [],
+      customList,
+      [...priorPrompts, ...freshAi.map((q) => `${q.optionA} | ${q.optionB}`)],
+    );
+    deck = [...freshAi, ...backfill].slice(0, settings.totalRounds);
+  } else {
+    deck = pickWyrQuestionDeck(
+      settings.category,
+      settings.totalRounds,
+      room.usedWyrQuestionIds ?? [],
+      customList,
+      priorPrompts,
+    );
+  }
 
   const matchScores: Record<string, number> = {};
   const majorityMatches: Record<string, number> = {};
@@ -112,17 +135,18 @@ export function createWyrGamePatch(
     majorityMatches,
   };
 
-  const nextUsedIds =
-    Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0
-      ? room.usedWyrQuestionIds ?? []
-      : [
-          ...(room.usedWyrQuestionIds ?? []),
-          ...deck.map((q) => q.id),
-        ].slice(-180);
+  const nextUsedIds = Array.from(
+    new Set([...(room.usedWyrQuestionIds ?? []), ...deck.map((q) => q.id)]),
+  ).slice(-250);
 
   return {
     wyrGame,
     usedWyrQuestionIds: nextUsedIds,
+    usedQuizPrompts: mergeUsedQuizPromptsMap(
+      room.usedQuizPrompts,
+      'would-you-rather',
+      deck.map((q) => `${q.optionA} | ${q.optionB}`),
+    ),
     scores: roomScores,
   };
 }

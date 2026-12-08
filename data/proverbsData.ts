@@ -1,3 +1,4 @@
+import { normalizeQuizPromptText } from '../lib/quizDedupe';
 import type {
   ProverbsAnswerMode,
   ProverbsCategoryId,
@@ -1595,6 +1596,7 @@ export function pickProverbsQuestionDeck(
   count: number,
   answerMode: ProverbsAnswerMode,
   usedIds: string[] = [],
+  excludePrompts: string[] = [],
 ): { deck: ProverbsQuestion[]; nextUsedIds: string[] } {
   const filteredPool =
     category === 'mixed'
@@ -1603,17 +1605,39 @@ export function pickProverbsQuestionDeck(
 
   const basePool = filteredPool.length > 0 ? filteredPool : PROVERBS_BANK;
   const usedSet = new Set(usedIds);
-  const unused = shuffleArray(basePool.filter((q) => !usedSet.has(q.id)));
-  const recycled = shuffleArray(basePool.filter((q) => usedSet.has(q.id)));
+  const usedPromptSet = new Set(
+    excludePrompts.map(normalizeQuizPromptText).filter(Boolean),
+  );
+
+  const isUsed = (q: ProverbBankEntry) =>
+    usedSet.has(q.id) ||
+    usedPromptSet.has(normalizeQuizPromptText(q.fullText)) ||
+    usedPromptSet.has(normalizeQuizPromptText(q.promptPart));
+
+  const unused = shuffleArray(basePool.filter((q) => !isUsed(q)));
+  const unusedIdSet = new Set(unused.map((q) => q.id));
+  const recycled = shuffleArray(basePool.filter((q) => !unusedIdSet.has(q.id)));
   const ordered = [...unused, ...recycled];
 
   const desiredCount = Math.max(1, Math.min(count, 50));
+  if (ordered.length < desiredCount) {
+    const orderedIds = new Set(ordered.map((q) => q.id));
+    const extras = shuffleArray(PROVERBS_BANK.filter((q) => !orderedIds.has(q.id)));
+    ordered.push(...extras);
+  }
+
   const selected: ProverbBankEntry[] = [];
   for (let i = 0; i < desiredCount; i++) {
     selected.push(ordered[i % ordered.length]);
   }
 
-  const nextUsedSet = new Set(unused.length >= desiredCount ? usedIds : []);
+  const basePoolIdSet = new Set(basePool.map((q) => q.id));
+  const baseUsed =
+    unused.length >= desiredCount
+      ? usedIds
+      : usedIds.filter((id) => !basePoolIdSet.has(id));
+  const nextUsedSet = new Set(baseUsed);
+
   const deck: ProverbsQuestion[] = selected.map((entry, idx) => {
     nextUsedSet.add(entry.id);
     const combined = shuffleArray([entry.missingPart, ...entry.distractors]);
@@ -1650,6 +1674,6 @@ export function pickProverbsQuestionDeck(
 
   return {
     deck,
-    nextUsedIds: Array.from(nextUsedSet),
+    nextUsedIds: Array.from(nextUsedSet).slice(-450),
   };
 }

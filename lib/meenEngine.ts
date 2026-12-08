@@ -4,6 +4,7 @@ import {
   MEEN_VOTING_SECONDS,
 } from '../data/meenQuestions';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
 import type {
   MeenGameState,
   MeenQuestion,
@@ -31,6 +32,7 @@ export function createMeenGamePatch(
 ): {
   meenGame: MeenGameState;
   usedMeenQuestionIds: string[];
+  usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>>;
   scores: Record<string, number>;
 } {
   const players = Object.values(room.players || {});
@@ -40,19 +42,32 @@ export function createMeenGamePatch(
 
   const settings = getEffectiveMeenSettings(room);
   const usedIds = room.usedMeenQuestionIds ?? [];
-  const usingAi = Array.isArray(aiDeckOverride) && aiDeckOverride.length > 0;
-  const deck = usingAi
-    ? aiDeckOverride.length >= settings.totalRounds
-      ? aiDeckOverride.slice(0, settings.totalRounds)
-      : [
-          ...aiDeckOverride,
-          ...buildMeenQuestionDeck(
-            settings.category,
-            settings.totalRounds - aiDeckOverride.length,
-            usedIds,
-          ),
-        ]
-    : buildMeenQuestionDeck(settings.category, settings.totalRounds, usedIds);
+  const priorPrompts = room.usedQuizPrompts?.['meen-feena'] ?? [];
+  const freshAi = Array.isArray(aiDeckOverride)
+    ? filterFreshQuizItems(aiDeckOverride, priorPrompts, (q) => q.text)
+    : [];
+
+  let deck: MeenQuestion[];
+  if (freshAi.length >= settings.totalRounds) {
+    deck = freshAi.slice(0, settings.totalRounds);
+  } else if (freshAi.length > 0) {
+    deck = [
+      ...freshAi,
+      ...buildMeenQuestionDeck(
+        settings.category,
+        settings.totalRounds - freshAi.length,
+        usedIds,
+        [...priorPrompts, ...freshAi.map((q) => q.text)],
+      ),
+    ].slice(0, settings.totalRounds);
+  } else {
+    deck = buildMeenQuestionDeck(
+      settings.category,
+      settings.totalRounds,
+      usedIds,
+      priorPrompts,
+    );
+  }
 
   const matchScores: Record<string, number> = {};
   const totalVotesReceived: Record<string, number> = {};
@@ -85,13 +100,18 @@ export function createMeenGamePatch(
     totalVotesReceived,
   };
 
-  const nextUsedIds = usingAi
-    ? usedIds
-    : [...usedIds.slice(-180), ...deck.map((q) => q.id)];
+  const nextUsedIds = Array.from(
+    new Set([...usedIds, ...deck.map((q) => q.id)]),
+  ).slice(-250);
 
   return {
     meenGame,
     usedMeenQuestionIds: nextUsedIds,
+    usedQuizPrompts: mergeUsedQuizPromptsMap(
+      room.usedQuizPrompts,
+      'meen-feena',
+      deck.map((q) => q.text),
+    ),
     scores: roomScores,
   };
 }
@@ -212,18 +232,26 @@ export function advanceMeenRoundState(game: MeenGameState): MeenGameState {
 export function skipMeenRoundState(
   room: RoomState,
   game: MeenGameState,
-): { meenGame: MeenGameState; usedMeenQuestionIds: string[] } {
+): {
+  meenGame: MeenGameState;
+  usedMeenQuestionIds: string[];
+  usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>>;
+} {
   if (game.phase !== 'voting') {
     return {
       meenGame: game,
       usedMeenQuestionIds: room.usedMeenQuestionIds ?? [],
+      usedQuizPrompts: room.usedQuizPrompts ?? {},
     };
   }
 
   const prevUsed = room.usedMeenQuestionIds ?? [];
+  const priorPrompts = room.usedQuizPrompts?.['meen-feena'] ?? [];
   const deckIds = game.questionDeck.map((q) => q.id);
+  const deckTexts = game.questionDeck.map((q) => q.text);
   const excludeIds = Array.from(new Set([...prevUsed, ...deckIds, game.currentQuestion.id]));
-  const candidates = buildMeenQuestionDeck(game.category, 5, excludeIds);
+  const excludePrompts = Array.from(new Set([...priorPrompts, ...deckTexts, game.currentQuestion.text]));
+  const candidates = buildMeenQuestionDeck(game.category, 5, excludeIds, excludePrompts);
   const replacement =
     candidates.find((q) => q.id !== game.currentQuestion.id) ??
     candidates[0] ??
@@ -248,6 +276,11 @@ export function skipMeenRoundState(
       votes: {},
       roundResult: null,
     },
-    usedMeenQuestionIds: [...prevUsed.slice(-60), replacement.id],
+    usedMeenQuestionIds: Array.from(new Set([...prevUsed, replacement.id])).slice(-250),
+    usedQuizPrompts: mergeUsedQuizPromptsMap(
+      room.usedQuizPrompts,
+      'meen-feena',
+      [replacement.text],
+    ),
   };
 }

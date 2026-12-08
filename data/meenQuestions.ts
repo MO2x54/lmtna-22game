@@ -1,3 +1,4 @@
+import { normalizeQuizPromptText } from '../lib/quizDedupe';
 import type {
   MeenCategoryId,
   MeenConcreteCategoryId,
@@ -512,6 +513,7 @@ export function buildMeenQuestionDeck(
   category: MeenCategoryId,
   totalRounds: number,
   usedQuestionIds: string[] = [],
+  excludePrompts: string[] = [],
 ): MeenQuestion[] {
   const categoryPool =
     category === 'mixed'
@@ -519,7 +521,13 @@ export function buildMeenQuestionDeck(
       : MEEN_QUESTIONS.filter((q) => q.category === category);
 
   const usedSet = new Set(usedQuestionIds);
-  const freshPool = shuffleArray(categoryPool.filter((q) => !usedSet.has(q.id)));
+  const usedPromptSet = new Set(
+    excludePrompts.map(normalizeQuizPromptText).filter(Boolean),
+  );
+  const isUsed = (q: MeenQuestion) =>
+    usedSet.has(q.id) || usedPromptSet.has(normalizeQuizPromptText(q.text));
+
+  const freshPool = shuffleArray(categoryPool.filter((q) => !isUsed(q)));
 
   if (freshPool.length >= totalRounds) {
     return freshPool.slice(0, totalRounds);
@@ -527,8 +535,9 @@ export function buildMeenQuestionDeck(
 
   // Top up from shuffled previously used questions if needed
   const remainingNeeded = totalRounds - freshPool.length;
+  const freshIds = new Set(freshPool.map((q) => q.id));
   const recycledPool = shuffleArray(
-    categoryPool.filter((q) => usedSet.has(q.id)),
+    categoryPool.filter((q) => !freshIds.has(q.id)),
   ).slice(0, remainingNeeded);
 
   return [...freshPool, ...recycledPool];

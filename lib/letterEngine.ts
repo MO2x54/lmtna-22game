@@ -209,6 +209,56 @@ export function computeNextRejectedAnswersForHostToggle(
   return nextRejected;
 }
 
+export function computeNextDuplicateAnswersForHostToggle(
+  playerIds: string[],
+  targetPlayerId: string,
+  categoryId: string,
+  submissions: Record<string, Record<string, string>>,
+  targetLetter: string,
+  rejectedAnswers: Record<string, boolean> = {},
+  objections: Record<string, Record<string, boolean>> = {},
+  duplicateAnswers: Record<string, boolean> = {},
+  players: Record<string, Player> = {},
+): Record<string, boolean> {
+  const autoEvals = evaluateCategoryAnswers(
+    playerIds,
+    targetLetter,
+    categoryId,
+    submissions,
+    rejectedAnswers,
+    objections,
+    players,
+    {},
+  );
+  const autoStatus = autoEvals[targetPlayerId]?.status;
+  if (!autoStatus || (autoStatus !== 'unique' && autoStatus !== 'duplicate')) {
+    return duplicateAnswers;
+  }
+
+  const key = `${categoryId}:${targetPlayerId}`;
+  const nextDuplicates = { ...duplicateAnswers };
+  const autoIsDuplicate = autoStatus === 'duplicate';
+  const hostDecision = nextDuplicates[key];
+  const currentlyDuplicate =
+    hostDecision === true || (hostDecision !== false && autoIsDuplicate);
+
+  if (currentlyDuplicate) {
+    if (autoIsDuplicate) {
+      nextDuplicates[key] = false;
+    } else {
+      delete nextDuplicates[key];
+    }
+  } else {
+    if (!autoIsDuplicate) {
+      nextDuplicates[key] = true;
+    } else {
+      delete nextDuplicates[key];
+    }
+  }
+
+  return nextDuplicates;
+}
+
 export function evaluateCategoryAnswers(
   playerIds: string[],
   targetLetter: string,
@@ -217,6 +267,7 @@ export function evaluateCategoryAnswers(
   rejectedAnswers: Record<string, boolean> = {},
   objections: Record<string, Record<string, boolean>> = {},
   players: Record<string, Player> = {},
+  duplicateAnswers: Record<string, boolean> = {},
 ): Record<string, EvaluatedLetterAnswer> {
   const prelim: Record<
     string,
@@ -255,6 +306,9 @@ export function evaluateCategoryAnswers(
   const out: Record<string, EvaluatedLetterAnswer> = {};
   for (const pid of playerIds) {
     const item = prelim[pid];
+    const key = `${categoryId}:${pid}`;
+    const hostDuplicateDecision = duplicateAnswers[key];
+
     if (item.status) {
       out[pid] = {
         playerId: pid,
@@ -262,7 +316,11 @@ export function evaluateCategoryAnswers(
         status: item.status,
         points: 0,
       };
-    } else if (item.normKey && (keyCounts[item.normKey] ?? 0) > 1) {
+    } else if (
+      hostDuplicateDecision === true ||
+      (hostDuplicateDecision !== false &&
+        Boolean(item.normKey && (keyCounts[item.normKey] ?? 0) > 1))
+    ) {
       out[pid] = {
         playerId: pid,
         answer: item.answer,
@@ -301,6 +359,7 @@ export function computeAllRoundPoints(
       game.rejectedAnswers,
       game.objections ?? {},
       players,
+      game.duplicateAnswers ?? {},
     );
     for (const pid of playerIds) {
       totals[pid] = (totals[pid] ?? 0) + (evals[pid]?.points ?? 0);
@@ -379,7 +438,9 @@ export function createLetterGamePatch(
     submittedAt: {},
     reviewCategoryIndex: 0,
     rejectedAnswers: {},
+    duplicateAnswers: {},
     objections: {},
+    busStoppedById: null,
     roundPoints: {},
     matchScores,
   };
@@ -435,6 +496,44 @@ export function finalizeLetterWritingPhase(game: LetterGameState): LetterGameSta
   if (game.phase !== 'writing') return game;
   return {
     ...game,
+    phase: 'review',
+    writingEndsAt: null,
+    reviewCategoryIndex: 0,
+  };
+}
+
+export function stopLetterBusPhase(
+  room: RoomState,
+  game: LetterGameState,
+  stopperPlayerId: string,
+  answers?: Record<string, string>,
+): LetterGameState {
+  if (game.phase !== 'writing' || !room.players[stopperPlayerId]) return game;
+
+  let nextSubmissions = game.submissions;
+  if (answers && typeof answers === 'object') {
+    const cleanedAnswers: Record<string, string> = {};
+    for (const cat of game.categories) {
+      cleanedAnswers[cat.id] = (answers[cat.id] ?? '').trim().slice(0, 42);
+    }
+    nextSubmissions = {
+      ...game.submissions,
+      [stopperPlayerId]: cleanedAnswers,
+    };
+  }
+
+  return {
+    ...game,
+    submissions: nextSubmissions,
+    submittedPlayerIds: {
+      ...(game.submittedPlayerIds ?? {}),
+      [stopperPlayerId]: true,
+    },
+    submittedAt: {
+      ...(game.submittedAt ?? {}),
+      [stopperPlayerId]: game.submittedAt?.[stopperPlayerId] ?? Date.now(),
+    },
+    busStoppedById: stopperPlayerId,
     phase: 'review',
     writingEndsAt: null,
     reviewCategoryIndex: 0,

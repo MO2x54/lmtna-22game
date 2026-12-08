@@ -1,3 +1,4 @@
+import { normalizeQuizPromptText } from '../lib/quizDedupe';
 import type {
   FlagsAnswerMode,
   FlagsCategoryId,
@@ -1411,6 +1412,7 @@ export function pickFlagsQuestionDeck(
   count: number,
   answerMode: FlagsAnswerMode,
   usedIds: string[] = [],
+  excludePrompts: string[] = [],
 ): { deck: FlagsQuestion[]; nextUsedIds: string[] } {
   const filteredPool = FLAGS_BANK.filter((item) => {
     if (category === 'arab') return item.region === 'arab';
@@ -1421,17 +1423,39 @@ export function pickFlagsQuestionDeck(
 
   const basePool = filteredPool.length >= 4 ? filteredPool : FLAGS_BANK;
   const usedSet = new Set(usedIds);
-  const unused = shuffleArray(basePool.filter((q) => !usedSet.has(q.id)));
-  const recycled = shuffleArray(basePool.filter((q) => usedSet.has(q.id)));
+  const usedPromptSet = new Set(
+    excludePrompts.map(normalizeQuizPromptText).filter(Boolean),
+  );
+
+  const isUsed = (q: FlagBankEntry) =>
+    usedSet.has(q.id) ||
+    usedPromptSet.has(normalizeQuizPromptText(q.nameAr)) ||
+    usedPromptSet.has(normalizeQuizPromptText(q.code));
+
+  const unused = shuffleArray(basePool.filter((q) => !isUsed(q)));
+  const unusedIdSet = new Set(unused.map((q) => q.id));
+  const recycled = shuffleArray(basePool.filter((q) => !unusedIdSet.has(q.id)));
   const ordered = [...unused, ...recycled];
 
   const desiredCount = Math.max(1, Math.min(count, 50));
+  if (ordered.length < desiredCount) {
+    const orderedIds = new Set(ordered.map((q) => q.id));
+    const extras = shuffleArray(FLAGS_BANK.filter((q) => !orderedIds.has(q.id)));
+    ordered.push(...extras);
+  }
+
   const selected: FlagBankEntry[] = [];
   for (let i = 0; i < desiredCount; i++) {
     selected.push(ordered[i % ordered.length]);
   }
 
-  const nextUsedSet = new Set(unused.length >= desiredCount ? usedIds : []);
+  const basePoolIdSet = new Set(basePool.map((q) => q.id));
+  const baseUsed =
+    unused.length >= desiredCount
+      ? usedIds
+      : usedIds.filter((id) => !basePoolIdSet.has(id));
+  const nextUsedSet = new Set(baseUsed);
+
   const deck: FlagsQuestion[] = selected.map((entry, idx) => {
     nextUsedSet.add(entry.id);
     const { options, correctIndex } = buildOptionsForFlag(entry, basePool);
@@ -1462,6 +1486,6 @@ export function pickFlagsQuestionDeck(
 
   return {
     deck,
-    nextUsedIds: Array.from(nextUsedSet),
+    nextUsedIds: Array.from(nextUsedSet).slice(-450),
   };
 }
