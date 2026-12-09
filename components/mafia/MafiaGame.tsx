@@ -348,7 +348,7 @@ export function MafiaGame({
       className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6"
     >
       {/* Top Bar */}
-      <header className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <header className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div
             className={`w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 ${
@@ -389,14 +389,14 @@ export function MafiaGame({
                 className={`min-h-[42px] px-3.5 rounded-2xl border flex items-center gap-2 font-mono text-sm font-bold tabular-nums ${
                   remainingSec <= 10
                     ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
-                    : 'bg-[#0E1525] border-white/10 text-amber-300'
+                    : 'bg-[#0F1117] border-white/10 text-amber-300'
                 }`}
               >
                 <Clock className="w-4 h-4" />
                 <span>{formatSec(remainingSec)}</span>
               </div>
             ) : (
-              <div className="min-h-[42px] px-3.5 rounded-2xl border bg-[#0E1525] border-white/10 text-slate-300 flex items-center gap-2 text-xs font-bold">
+              <div className="min-h-[42px] px-3.5 rounded-2xl border bg-[#0F1117] border-white/10 text-slate-300 flex items-center gap-2 text-xs font-bold">
                 <Clock className="w-4 h-4 text-slate-400" />
                 <span>بدون مؤقت</span>
               </div>
@@ -410,7 +410,7 @@ export function MafiaGame({
           aria-label="بطاقة دورك السرية"
           className={`rounded-3xl border p-4 sm:p-5 transition-colors ${
             isRoleHidden
-              ? 'bg-[#161F33] border-white/[0.08]'
+              ? 'bg-[#15171E] border-white/[0.08]'
               : roleTheme.cardClass
           }`}
         >
@@ -419,7 +419,7 @@ export function MafiaGame({
               <div
                 className={`w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 ${
                   isRoleHidden
-                    ? 'bg-[#0E1525] border-white/10 text-slate-400'
+                    ? 'bg-[#0F1117] border-white/10 text-slate-400'
                     : roleTheme.badgeClass
                 }`}
               >
@@ -478,7 +478,7 @@ export function MafiaGame({
                 sound.click();
                 setIsRoleHidden((prev) => !prev);
               }}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#0E1525]/90 border border-white/10 hover:border-amber-400/40 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-center cursor-pointer"
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#0F1117]/90 border border-white/10 hover:border-amber-400/40 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-center cursor-pointer"
             >
               {isRoleHidden ? (
                 <>
@@ -563,7 +563,7 @@ export function MafiaGame({
             exit={{ opacity: 0, y: -8 }}
             className="space-y-6"
           >
-            <div className="rounded-3xl bg-[#161F33] border border-indigo-400/20 p-5 sm:p-6 space-y-5">
+            <div className="rounded-3xl bg-[#15171E] border border-indigo-400/20 p-5 sm:p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 text-indigo-300 text-xs font-bold">
@@ -583,7 +583,7 @@ export function MafiaGame({
                   </h2>
                 </div>
 
-                <div className="text-xs text-slate-300 bg-[#0E1525] border border-white/[0.08] rounded-2xl px-3.5 py-2 tabular-nums whitespace-nowrap self-start">
+                <div className="text-xs text-slate-300 bg-[#0F1117] border border-white/[0.08] rounded-2xl px-3.5 py-2 tabular-nums whitespace-nowrap self-start">
                   اكتمال تحركات الليل: {nightReadiness.doneTasks} / {nightReadiness.totalTasks}
                 </div>
               </div>
@@ -614,7 +614,7 @@ export function MafiaGame({
                             className={`p-3.5 rounded-2xl border text-right transition-all flex items-center justify-between gap-3 cursor-pointer ${
                               isMyPick
                                 ? 'bg-rose-500/20 border-rose-400 text-white shadow-md shadow-rose-500/10'
-                                : 'bg-[#0E1525] border-white/[0.08] hover:border-rose-400/50 text-slate-200'
+                                : 'bg-[#0F1117] border-white/[0.08] hover:border-rose-400/50 text-slate-200'
                             }`}
                           >
                             <div className="flex items-center gap-3 min-w-0">
@@ -664,7 +664,7 @@ export function MafiaGame({
                             className={`p-3.5 rounded-2xl border text-right transition-all flex items-center justify-between gap-3 cursor-pointer ${
                               isPicked
                                 ? 'bg-emerald-500/20 border-emerald-400 text-white shadow-md shadow-emerald-500/10'
-                                : 'bg-[#0E1525] border-white/[0.08] hover:border-emerald-400/50 text-slate-200'
+                                : 'bg-[#0F1117] border-white/[0.08] hover:border-emerald-400/50 text-slate-200'
                             }`}
                           >
                             <div className="flex items-center gap-3 min-w-0">
@@ -732,7 +732,7 @@ export function MafiaGame({
                                 type="button"
                                 disabled={isSubmitting}
                                 onClick={() => handleNightPick(targetId)}
-                                className="p-3.5 rounded-2xl border bg-[#0E1525] border-white/[0.08] hover:border-sky-400/50 text-slate-200 text-right transition-all flex items-center justify-between gap-3 cursor-pointer"
+                                className="p-3.5 rounded-2xl border bg-[#0F1117] border-white/[0.08] hover:border-sky-400/50 text-slate-200 text-right transition-all flex items-center justify-between gap-3 cursor-pointer"
                               >
                                 <div className="flex items-center gap-3 min-w-0">
                                   <div
@@ -760,7 +760,7 @@ export function MafiaGame({
               )}
 
               {(!isAlive || myRole === 'villager') && (
-                <div className="rounded-2xl bg-[#0E1525] border border-white/[0.07] p-5 text-center space-y-2">
+                <div className="rounded-2xl bg-[#0F1117] border border-white/[0.07] p-5 text-center space-y-2">
                   <Moon className="w-8 h-8 text-indigo-300 mx-auto" />
                   <p className="font-display font-bold text-base text-white">
                     المدينة غارقة في النوم...
@@ -782,7 +782,7 @@ export function MafiaGame({
                   <button
                     type="button"
                     onClick={() => void onResolveNight()}
-                    className="min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[40px] px-4 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Sun className="w-4 h-4" />
                     <span>إنهاء الليل وكشف الفجر</span>
@@ -811,7 +811,7 @@ export function MafiaGame({
                     ? 'bg-rose-950/35 border-rose-500/40 text-rose-100'
                     : game.lastNightSummary.savedByDoctor
                       ? 'bg-emerald-950/35 border-emerald-400/40 text-emerald-100'
-                      : 'bg-[#161F33] border-white/[0.08] text-slate-100'
+                      : 'bg-[#15171E] border-white/[0.08] text-slate-100'
                 }`}
               >
                 <div
@@ -843,7 +843,7 @@ export function MafiaGame({
             )}
 
             {/* Day Suspect Voting Grid */}
-            <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5">
+            <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <h2 className="font-display font-bold text-xl text-white flex items-center gap-2">
@@ -855,7 +855,7 @@ export function MafiaGame({
                   </p>
                 </div>
 
-                <div className="text-xs text-slate-300 bg-[#0E1525] border border-white/[0.08] rounded-2xl px-3.5 py-2 tabular-nums whitespace-nowrap self-start">
+                <div className="text-xs text-slate-300 bg-[#0F1117] border border-white/[0.08] rounded-2xl px-3.5 py-2 tabular-nums whitespace-nowrap self-start">
                   صوّت {dayVoteCounts.totalVoted} / {aliveConnectedIds.length} أحياء
                 </div>
               </div>
@@ -877,10 +877,10 @@ export function MafiaGame({
                       onClick={() => handleDayVotePick(candidateId)}
                       className={`p-3.5 rounded-2xl border text-right transition-all flex items-center justify-between gap-3 ${
                         !isAlive || isSelf
-                          ? 'bg-[#0E1525]/70 border-white/[0.05] text-slate-400 cursor-not-allowed'
+                          ? 'bg-[#0F1117]/70 border-white/[0.05] text-slate-400 cursor-not-allowed'
                           : isMyPick
                             ? 'bg-amber-400/20 border-amber-400 text-white shadow-md shadow-amber-500/10 cursor-pointer'
-                            : 'bg-[#0E1525] border-white/[0.08] hover:border-amber-400/50 text-slate-200 cursor-pointer'
+                            : 'bg-[#0F1117] border-white/[0.08] hover:border-amber-400/50 text-slate-200 cursor-pointer'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
@@ -889,7 +889,7 @@ export function MafiaGame({
                         >
                           {avatar.emoji}
                           {p.isBot && (
-                            <span className="absolute -bottom-1 -left-1 w-4 h-4 rounded-md bg-[#0D1321] border border-amber-400/50 flex items-center justify-center text-amber-300">
+                            <span className="absolute -bottom-1 -left-1 w-4 h-4 rounded-md bg-[#0B0C10] border border-amber-400/50 flex items-center justify-center text-amber-300">
                               <Bot className="w-2.5 h-2.5" />
                             </span>
                           )}
@@ -923,7 +923,7 @@ export function MafiaGame({
                       className={`min-h-[46px] px-5 rounded-2xl border text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
                         myDayVote === 'skip'
                           ? 'bg-sky-500/20 border-sky-400 text-sky-100'
-                          : 'bg-[#0E1525] border-white/10 hover:border-sky-400/40 text-slate-200'
+                          : 'bg-[#0F1117] border-white/10 hover:border-sky-400/40 text-slate-200'
                       }`}
                     >
                       <ShieldCheck className="w-4 h-4 text-sky-300" />
@@ -944,7 +944,7 @@ export function MafiaGame({
                     <button
                       type="button"
                       onClick={() => void onResolveDay()}
-                      className="min-h-[42px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[42px] px-4 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <span>إنهاء التصويت الآن</span>
                     </button>
@@ -968,7 +968,7 @@ export function MafiaGame({
             initial={{ opacity: 0, scale: 0.985 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
-            className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 text-center space-y-6"
+            className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 sm:p-8 text-center space-y-6"
           >
             <div className="space-y-3 max-w-xl mx-auto">
               <div
@@ -996,7 +996,7 @@ export function MafiaGame({
               </p>
 
               {game.lastDaySummary.eliminatedPlayerId && game.lastDaySummary.revealedRole && (
-                <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#0E1525] border border-white/10 text-sm">
+                <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#0F1117] border border-white/10 text-sm">
                   <span className="text-slate-400">الدور المكشوف:</span>
                   <span
                     className={`font-display font-extrabold ${
@@ -1065,7 +1065,7 @@ export function MafiaGame({
             />
 
             {/* Full Roles Reveal Grid */}
-            <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+            <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
               <h3 className="font-display font-bold text-lg text-white flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-amber-400" />
                 <span>كشف جميع الأدوار السرية</span>
@@ -1128,7 +1128,7 @@ export function MafiaGame({
       {!isFinished && (
         <section
           aria-label="سكان المدينة وحالتهم"
-          className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-4"
+          className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 space-y-4"
         >
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
@@ -1157,8 +1157,8 @@ export function MafiaGame({
                   key={pid}
                   className={`rounded-2xl border p-2.5 flex items-center gap-2.5 transition-opacity ${
                     playerAlive
-                      ? 'bg-[#0E1525] border-white/[0.07]'
-                      : 'bg-[#0E1525]/45 border-white/[0.04] opacity-60'
+                      ? 'bg-[#0F1117] border-white/[0.07]'
+                      : 'bg-[#0F1117]/45 border-white/[0.04] opacity-60'
                   }`}
                 >
                   <div

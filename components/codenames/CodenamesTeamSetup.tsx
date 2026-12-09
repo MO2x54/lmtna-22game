@@ -225,7 +225,7 @@ export function CodenamesTeamSetup({
       {/* Top Spectators Strip */}
       <section
         aria-label="المشاهدون"
-        className="rounded-2xl bg-[#161F33]/85 border border-white/[0.08] px-4 py-3 flex flex-col items-center gap-2.5"
+        className="rounded-2xl bg-[#15171E]/85 border border-white/[0.08] px-4 py-3 flex flex-col items-center gap-2.5"
       >
         <div className="w-full flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -233,7 +233,7 @@ export function CodenamesTeamSetup({
             <h2 className="font-display font-bold text-sm text-white">
               المشاهدون
             </h2>
-            <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#0E1525] border border-white/10 text-slate-300 tabular-nums">
+            <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#0F1117] border border-white/10 text-slate-300 tabular-nums">
               {spectators.length}
             </span>
           </div>
@@ -246,7 +246,7 @@ export function CodenamesTeamSetup({
                   sound.click();
                   onAssignPlayer(currentPlayerId, null, 'spectator');
                 }}
-                className="min-h-[32px] px-3 rounded-xl bg-[#0E1525] border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-white text-[11px] font-display font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[32px] px-3 rounded-xl bg-[#0F1117] border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-white text-[11px] font-display font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Eye className="w-3.5 h-3.5 text-slate-300" />
                 <span>انتقل للمشاهدة</span>
@@ -266,7 +266,7 @@ export function CodenamesTeamSetup({
                   className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-2xl border ${
                     isMe
                       ? 'bg-amber-400/12 border-amber-400/45'
-                      : 'bg-[#0E1525] border-white/[0.08]'
+                      : 'bg-[#0F1117] border-white/[0.08]'
                   }`}
                 >
                   <div className="relative">
@@ -317,7 +317,7 @@ export function CodenamesTeamSetup({
         {/* Center Flexible Game Settings Panel */}
         <section
           aria-label="إعدادات اللعبة"
-          className="lg:col-span-6 order-1 lg:order-2 min-w-0 rounded-3xl bg-[#161F33] border border-white/[0.09] p-4 sm:p-5 space-y-4 shadow-xl shadow-black/25"
+          className="lg:col-span-6 order-1 lg:order-2 min-w-0 rounded-3xl bg-[#15171E] border border-white/[0.09] p-4 sm:p-5 space-y-4 shadow-xl shadow-black/25"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
             <div>
@@ -337,7 +337,7 @@ export function CodenamesTeamSetup({
                     sound.click();
                     onShuffleTeams();
                   }}
-                  className="min-h-[34px] px-2.5 rounded-xl bg-[#0E1525] border border-white/12 hover:border-amber-400/50 text-slate-200 hover:text-white text-[11px] font-display font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="min-h-[34px] px-2.5 rounded-xl bg-[#0F1117] border border-white/12 hover:border-amber-400/50 text-slate-200 hover:text-white text-[11px] font-display font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Shuffle className="w-3.5 h-3.5 text-amber-400" />
                   <span>توزيع عشوائي</span>
@@ -348,7 +348,7 @@ export function CodenamesTeamSetup({
                     sound.click();
                     onResetTeams();
                   }}
-                  className="min-h-[34px] px-2.5 rounded-xl bg-[#0E1525] border border-white/12 hover:border-rose-400/45 text-slate-300 hover:text-white text-[11px] font-display font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="min-h-[34px] px-2.5 rounded-xl bg-[#0F1117] border border-white/12 hover:border-rose-400/45 text-slate-300 hover:text-white text-[11px] font-display font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <span>تصفير الفرق</span>
                 </button>
@@ -373,7 +373,7 @@ export function CodenamesTeamSetup({
                 className={`p-3 rounded-2xl border text-right transition-all ${
                   settings.mode === 'classic'
                     ? 'bg-sky-500/18 border-sky-400/70 shadow-sm'
-                    : 'bg-[#0E1525] border-white/[0.08] hover:border-white/20'
+                    : 'bg-[#0F1117] border-white/[0.08] hover:border-white/20'
                 } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-85'}`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -405,7 +405,7 @@ export function CodenamesTeamSetup({
                 className={`p-3 rounded-2xl border text-right transition-all ${
                   settings.mode === 'blitz'
                     ? 'bg-amber-500/18 border-amber-400/70 shadow-sm'
-                    : 'bg-[#0E1525] border-white/[0.08] hover:border-white/20'
+                    : 'bg-[#0F1117] border-white/[0.08] hover:border-white/20'
                 } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-85'}`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -450,7 +450,7 @@ export function CodenamesTeamSetup({
                     className={`p-2.5 rounded-2xl border text-right flex items-center gap-2.5 transition-all ${
                       selected
                         ? 'bg-amber-400/14 border-amber-400/65'
-                        : 'bg-[#0E1525] border-white/[0.08] hover:border-white/20'
+                        : 'bg-[#0F1117] border-white/[0.08] hover:border-white/20'
                     } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-85'}`}
                   >
                     {/* Tactile mini Codenames card icon */}
@@ -485,7 +485,7 @@ export function CodenamesTeamSetup({
           </div>
 
           {/* 3. Optional Timer */}
-          <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 space-y-3">
+          <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center shrink-0">
@@ -541,8 +541,8 @@ export function CodenamesTeamSetup({
                       }}
                       className={`min-h-[34px] rounded-xl text-xs font-mono font-bold tabular-nums transition-all ${
                         active
-                          ? 'bg-amber-400 text-[#0D1321]'
-                          : 'bg-[#161F33] text-slate-300 border border-white/[0.08] hover:border-white/25'
+                          ? 'bg-[#C81E2B] text-white'
+                          : 'bg-[#15171E] text-slate-300 border border-white/[0.08] hover:border-white/25'
                       } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-80'}`}
                     >
                       {sec} ث
@@ -566,7 +566,7 @@ export function CodenamesTeamSetup({
               className={`p-3 rounded-2xl border flex items-center justify-between gap-2 text-right transition-all ${
                 settings.allowBonusGuess
                   ? 'bg-emerald-500/12 border-emerald-400/40'
-                  : 'bg-[#0E1525] border-white/[0.08]'
+                  : 'bg-[#0F1117] border-white/[0.08]'
               } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-80'}`}
             >
               <div className="min-w-0">
@@ -599,7 +599,7 @@ export function CodenamesTeamSetup({
               className={`p-3 rounded-2xl border flex items-center justify-between gap-2 text-right transition-all ${
                 settings.teamsLocked
                   ? 'bg-amber-500/12 border-amber-400/45'
-                  : 'bg-[#0E1525] border-white/[0.08]'
+                  : 'bg-[#0F1117] border-white/[0.08]'
               } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-80'}`}
             >
               <div className="min-w-0">
@@ -705,7 +705,7 @@ export function CodenamesTeamSetup({
                 sound.click();
                 onShuffleTeams();
               }}
-              className="min-h-[32px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-xs cursor-pointer transition-colors"
+              className="min-h-[32px] px-3 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-xs cursor-pointer transition-colors"
             >
               توزيع تلقائي الآن
             </button>
@@ -730,7 +730,7 @@ export function CodenamesTeamSetup({
             <span>ابدأ اللعبة</span>
           </motion.button>
         ) : (
-          <div className="w-full max-w-lg min-h-[50px] px-6 rounded-2xl bg-[#161F33] border border-white/10 text-amber-300 text-sm font-display font-bold flex items-center justify-center text-center">
+          <div className="w-full max-w-lg min-h-[50px] px-6 rounded-2xl bg-[#15171E] border border-white/10 text-amber-300 text-sm font-display font-bold flex items-center justify-center text-center">
             بانتظار صاحب الغرفة لضبط الإعدادات والضغط على «ابدأ اللعبة»...
           </div>
         )}

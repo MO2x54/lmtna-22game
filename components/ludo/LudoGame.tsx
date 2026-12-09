@@ -86,7 +86,7 @@ function DiceFace({ value, isRolling }: { value: number; isRolling: boolean }) {
               active
                 ? value === 6
                   ? 'bg-red-600 scale-105'
-                  : 'bg-[#0D1321] scale-100'
+                  : 'bg-[#0B0C10] scale-100'
                 : 'bg-transparent scale-0'
             }`}
           />
@@ -539,7 +539,7 @@ export function LudoGame({
       className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-7 space-y-5"
     >
       {/* Top Bar */}
-      <header className="rounded-3xl bg-[#161F33] border border-white/[0.08] px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <header className="rounded-3xl bg-[#15171E] border border-white/[0.08] px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300">
             <Dices className="w-5 h-5" />
@@ -595,7 +595,7 @@ export function LudoGame({
         <section className="lg:col-span-7 xl:col-span-8 flex flex-col items-center">
           <div
             dir="ltr"
-            className="relative aspect-square w-full max-w-[660px] rounded-3xl overflow-hidden border-2 border-white/15 bg-[#0A101D] shadow-2xl select-none"
+            className="relative aspect-square w-full max-w-[660px] rounded-3xl overflow-hidden border-2 border-white/15 bg-[#090A0E] shadow-2xl select-none"
           >
             {/* 4 Corner 6x6 Bases */}
             {LUDO_COLOR_ORDER.map((color) => {
@@ -637,7 +637,7 @@ export function LudoGame({
                     {/* Top strip inside 6x6 base reserved for Player Avatar & Name */}
                     <div
                       dir="rtl"
-                      className="h-[22%] px-2 flex items-center justify-between gap-1.5 bg-[#0D1321]/75 border-b border-white/[0.08]"
+                      className="h-[22%] px-2 flex items-center justify-between gap-1.5 bg-[#0B0C10]/75 border-b border-white/[0.08]"
                     >
                       {owner ? (
                         <div className="flex items-center gap-1.5 min-w-0">
@@ -769,7 +769,7 @@ export function LudoGame({
             {/* Center 3x3 Home Finish Triangles */}
             <div
               style={{ left: '40%', top: '40%', width: '20%', height: '20%' }}
-              className="absolute border border-white/20 overflow-hidden bg-[#0D1321]"
+              className="absolute border border-white/20 overflow-hidden bg-[#0B0C10]"
             >
               <svg viewBox="0 0 100 100" className="w-full h-full block">
                 <polygon
@@ -802,7 +802,7 @@ export function LudoGame({
                 />
               </svg>
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-full bg-[#0D1321]/90 border border-amber-300/60 flex items-center justify-center shadow-lg">
+                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-full bg-[#0B0C10]/90 border border-amber-300/60 flex items-center justify-center shadow-lg">
                   <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300" />
                 </div>
               </div>
@@ -874,7 +874,7 @@ export function LudoGame({
                       : 'border-white/90 cursor-default'
                   }`}
                 >
-                  <span className="w-[56%] h-[56%] rounded-full bg-white/35 border border-white/65 flex items-center justify-center text-[8px] sm:text-[9px] font-mono font-extrabold text-[#0D1321] leading-none">
+                  <span className="w-[56%] h-[56%] rounded-full bg-white/35 border border-white/65 flex items-center justify-center text-[8px] sm:text-[9px] font-mono font-extrabold text-[#0B0C10] leading-none">
                     {piece.pieceIndex + 1}
                   </span>
                 </motion.button>
@@ -887,7 +887,7 @@ export function LudoGame({
         <aside className="lg:col-span-5 xl:col-span-4 space-y-4">
           {game.phase !== 'finished' && (
             /* Active Turn & Dice Control Card */
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-4">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 space-y-4">
               {/* Current Turn Header */}
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -924,7 +924,7 @@ export function LudoGame({
               </div>
 
               {/* Dice Display + Roll Action */}
-              <div className="rounded-2xl bg-[#0D1321]/85 border border-white/[0.07] p-4 flex items-center justify-between gap-4">
+              <div className="rounded-2xl bg-[#0B0C10]/85 border border-white/[0.07] p-4 flex items-center justify-between gap-4">
                 <DiceFace value={displayDiceValue} isRolling={rollingVisual} />
 
                 <div className="flex-1 space-y-2">
@@ -934,7 +934,7 @@ export function LudoGame({
                       whileTap={{ scale: 0.96 }}
                       disabled={isRollBusy || animStep !== null}
                       onClick={handleRollClick}
-                      className="w-full min-h-[52px] px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition-colors cursor-pointer"
+                      className="w-full min-h-[52px] px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-[#0B0C10] font-display font-extrabold text-base inline-flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition-colors cursor-pointer"
                     >
                       <Dices className="w-5 h-5" />
                       <span>ارمِ النرد</span>
@@ -1017,7 +1017,7 @@ export function LudoGame({
           )}
 
           {/* Players Progress List */}
-          <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+          <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
             <h2 className="font-display font-bold text-sm text-white flex items-center justify-between">
               <span>تقدم اللاعبين</span>
               <span className="text-[11px] font-normal text-slate-400">
@@ -1041,8 +1041,8 @@ export function LudoGame({
                     key={pid}
                     className={`rounded-2xl p-3 border transition-all flex items-center justify-between gap-3 ${
                       isTurn
-                        ? 'bg-[#0E1525] border-amber-400/50 shadow-md'
-                        : 'bg-[#0E1525]/60 border-white/[0.06]'
+                        ? 'bg-[#0F1117] border-amber-400/50 shadow-md'
+                        : 'bg-[#0F1117]/60 border-white/[0.06]'
                     } ${isDisconnected ? 'opacity-55' : ''}`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">

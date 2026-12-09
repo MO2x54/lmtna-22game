@@ -35,7 +35,7 @@ export function BaraOutsiderGuess({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="max-w-3xl mx-auto rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 space-y-6"
+      className="max-w-3xl mx-auto rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 sm:p-8 space-y-6"
     >
       {/* Caught Announcement */}
       <div className="text-center space-y-3">
@@ -85,10 +85,10 @@ export function BaraOutsiderGuess({
               }}
               className={`min-h-[54px] px-3 py-3 rounded-2xl font-display font-bold text-sm sm:text-base text-center transition-all ${
                 isSelected
-                  ? 'bg-amber-400 text-[#0D1321] border-2 border-amber-300 shadow-md'
+                  ? 'bg-[#C81E2B] text-white border-2 border-[#E12D39] shadow-md'
                   : canPickGuess
-                    ? 'bg-[#0E1525] border border-white/10 text-slate-100 hover:border-amber-400/50 cursor-pointer'
-                    : 'bg-[#0E1525]/70 border border-white/[0.06] text-slate-300 cursor-default'
+                    ? 'bg-[#0F1117] border border-white/10 text-slate-100 hover:border-amber-400/50 cursor-pointer'
+                    : 'bg-[#0F1117]/70 border border-white/[0.06] text-slate-300 cursor-default'
               }`}
             >
               {word}
@@ -105,7 +105,7 @@ export function BaraOutsiderGuess({
             whileTap={{ scale: 0.97 }}
             disabled={!selectedWord}
             onClick={() => selectedWord && onSubmitGuess(selectedWord)}
-            className="flex-1 min-h-[54px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
+            className="flex-1 min-h-[54px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
             <Sparkles className="w-5 h-5" />
             <span>تأكيد التخمين النهائي</span>

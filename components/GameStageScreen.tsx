@@ -1,10 +1,26 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Bell, Bot, Check, Clock, Crown, Sparkles, UserX, Users, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Ban,
+  Bell,
+  Bot,
+  Check,
+  Clock,
+  Crown,
+  Sparkles,
+  UserX,
+  Users,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../data/avatars';
 import { getGameById } from '../data/games';
 import { sound } from '../lib/sound';
+import { isPlayerOffline } from '../services/roomService';
+import type { AiEvaluateRoundRequest } from '../lib/aiQuizGenerator';
 import type {
+  AiRoundEvaluation,
   CodenamesRole,
   CodenamesSettings,
   CodenamesTeam,
@@ -50,6 +66,14 @@ interface GameStageScreenProps {
   isHost: boolean;
   mode: ConnectionMode;
   isGeneratingQuestions?: boolean;
+  isEvaluatingAi?: boolean;
+  aiEvalError?: string | null;
+  onClearAiEvalError?: () => void;
+  onEvaluateRoundWithAi?: (
+    request: AiEvaluateRoundRequest,
+    applyRulings?: boolean,
+    options?: { silentOnUnavailable?: boolean; allowRetry?: boolean },
+  ) => Promise<AiRoundEvaluation | null>;
   error: string | null;
   onMarkBaraReady: () => void;
   onBeginBaraDiscussion: () => void;
@@ -250,6 +274,7 @@ interface GameStageScreenProps {
   onReturnToLobby: () => Promise<void> | void;
   onLeaveRoom?: () => void;
   onKickPlayer: (targetPlayerId: string) => Promise<void> | void;
+  onBanPlayer: (targetPlayerId: string) => Promise<void> | void;
   onUpdatePlayerAvatar?: (avatarId: string) => void;
   onUpdatePlayerName?: (name: string) => void;
   onOpenGameGuide?: (gameId: GameId) => void;
@@ -262,6 +287,10 @@ export function GameStageScreen({
   isHost,
   mode,
   isGeneratingQuestions = false,
+  isEvaluatingAi = false,
+  aiEvalError = null,
+  onClearAiEvalError,
+  onEvaluateRoundWithAi,
   error,
   onMarkBaraReady,
   onBeginBaraDiscussion,
@@ -414,12 +443,16 @@ export function GameStageScreen({
   onReturnToLobby,
   onLeaveRoom,
   onKickPlayer,
+  onBanPlayer,
   onUpdatePlayerAvatar,
   onUpdatePlayerName,
   onOpenGameGuide,
 }: GameStageScreenProps) {
   const [kickModalOpen, setKickModalOpen] = useState(false);
-  const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
+  const [confirmModAction, setConfirmModAction] = useState<{
+    playerId: string;
+    mode: 'kick' | 'ban';
+  } | null>(null);
   const [confirmReturnLobby, setConfirmReturnLobby] = useState(false);
   const [isReturningToLobby, setIsReturningToLobby] = useState(false);
   const [stageCue, setStageCue] = useState<{
@@ -673,6 +706,7 @@ export function GameStageScreen({
         currentPlayerId={currentPlayerId}
         isHost={isHost}
         mode={mode}
+        isGeneratingQuestions={isGeneratingQuestions}
         onCastVote={onCastMeenVote}
         onRevealRound={onRevealMeenRound}
         onNextRound={onNextMeenRound}
@@ -708,7 +742,7 @@ export function GameStageScreen({
         onOpenPlayerManager={
           isHost && players.length > 1
             ? () => {
-                setConfirmKickId(null);
+                setConfirmModAction(null);
                 setKickModalOpen(true);
               }
             : undefined
@@ -761,6 +795,7 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
+        isGeneratingQuestions={isGeneratingQuestions}
         onCastVote={onCastWyrVote}
         onRevealRound={onRevealWyrRound}
         onNextRound={onNextWyrRound}
@@ -776,6 +811,10 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
+        isEvaluatingAi={isEvaluatingAi}
+        aiEvalError={aiEvalError}
+        onClearAiEvalError={onClearAiEvalError}
+        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onSubmitAnswers={onSubmitLetterAnswers}
         onEndWriting={onEndLetterWriting}
         onStopBus={onStopLetterBus}
@@ -891,6 +930,7 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
+        isGeneratingQuestions={isGeneratingQuestions}
         onSubmitBluff={onSubmitIkhdaahomBluff}
         onAdvanceToVoting={onAdvanceIkhdaahomToVoting}
         onCastVote={onCastIkhdaahomVote}
@@ -925,6 +965,7 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
+        isGeneratingQuestions={isGeneratingQuestions}
         onSubmitGuess={onSubmitMeenElaqrabGuess}
         onRevealRound={onRevealMeenElaqrabRound}
         onNextRound={onNextMeenElaqrabRound}
@@ -940,6 +981,7 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
+        isGeneratingQuestions={isGeneratingQuestions}
         onRevealHint={onRevealWhoAmIHint}
         onSubmitGuess={onSubmitWhoAmIGuess}
         onSendChatMessage={onSendWhoAmIChatMessage}
@@ -957,6 +999,11 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
+        isGeneratingQuestions={isGeneratingQuestions}
+        isEvaluatingAi={isEvaluatingAi}
+        aiEvalError={aiEvalError}
+        onClearAiEvalError={onClearAiEvalError}
+        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onPlaceBid={onPlaceMazadBid}
         onPassBid={onPassMazadBid}
         onLockBidding={onLockMazadBidding}
@@ -977,6 +1024,7 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
+        isGeneratingQuestions={isGeneratingQuestions}
         onSubmitAnswer={onSubmitTriviaAnswer}
         onRevealRound={onRevealTriviaRound}
         onNextRound={onNextTriviaRound}
@@ -993,6 +1041,10 @@ export function GameStageScreen({
         currentPlayerId={currentPlayerId}
         isHost={isHost}
         isGeneratingQuestions={isGeneratingQuestions}
+        isEvaluatingAi={isEvaluatingAi}
+        aiEvalError={aiEvalError}
+        onClearAiEvalError={onClearAiEvalError}
+        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onPressBuzzer={onPressBuzzer}
         onSubmitAnswer={onSubmitBuzzerAnswer}
         onResolveTimeout={onResolveBuzzerTimeout}
@@ -1011,6 +1063,10 @@ export function GameStageScreen({
         currentPlayerId={currentPlayerId}
         isHost={isHost}
         isGeneratingQuestions={isGeneratingQuestions}
+        isEvaluatingAi={isEvaluatingAi}
+        aiEvalError={aiEvalError}
+        onClearAiEvalError={onClearAiEvalError}
+        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onSubmitAnswer={onSubmitFlagsAnswer}
         onRevealRound={onRevealFlagsRound}
         onAdjustScore={onAdjustFlagsScore}
@@ -1028,6 +1084,10 @@ export function GameStageScreen({
         currentPlayerId={currentPlayerId}
         isHost={isHost}
         isGeneratingQuestions={isGeneratingQuestions}
+        isEvaluatingAi={isEvaluatingAi}
+        aiEvalError={aiEvalError}
+        onClearAiEvalError={onClearAiEvalError}
+        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onSubmitAnswer={onSubmitProverbsAnswer}
         onRevealRound={onRevealProverbsRound}
         onAdjustScore={onAdjustProverbsScore}
@@ -1044,6 +1104,11 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
+        isGeneratingQuestions={isGeneratingQuestions}
+        isEvaluatingAi={isEvaluatingAi}
+        aiEvalError={aiEvalError}
+        onClearAiEvalError={onClearAiEvalError}
+        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onSubmitAnswer={onSubmitRoyalRumbleAnswer}
         onRevealRound={onRevealRoyalRumbleRound}
         onJudgeRound={onJudgeRoyalRumbleRound}
@@ -1060,6 +1125,10 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
+        isEvaluatingAi={isEvaluatingAi}
+        aiEvalError={aiEvalError}
+        onClearAiEvalError={onClearAiEvalError}
+        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onStartLetterRound={onStartWordRushLetterRound}
         onAddWord={onAddWordRushWord}
         onRemoveWord={onRemoveWordRushWord}
@@ -1084,9 +1153,9 @@ export function GameStageScreen({
       className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8"
     >
       {/* Selected Game Stage Card */}
-      <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] overflow-hidden">
+      <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] overflow-hidden">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-5 relative min-h-[220px] lg:min-h-full bg-[#0E1525]">
+          <div className="lg:col-span-5 relative min-h-[220px] lg:min-h-full bg-[#0F1117]">
             <GameArtwork
               src={game.imageUrl}
               alt={`لعبة ${game.title}`}
@@ -1120,7 +1189,7 @@ export function GameStageScreen({
               <ol className="space-y-2.5 text-sm text-slate-300 leading-relaxed">
                 {game.howToPlay.map((step, index) => (
                   <li key={step} className="flex items-baseline gap-2.5">
-                    <span className="font-mono text-xs font-bold text-amber-400 tabular-nums shrink-0">
+                    <span className="font-mono text-xs font-bold text-red-400 tabular-nums shrink-0">
                       0{index + 1}.
                     </span>
                     <span>{step}</span>
@@ -1141,7 +1210,7 @@ export function GameStageScreen({
                   whileTap={{ scale: 0.97 }}
                   disabled={isReturningToLobby}
                   onClick={() => void handleReturnToLobby()}
-                  className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-[#0D1321] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                  className="min-h-[48px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-60 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
                 >
                   <ArrowRight className="w-4 h-4" />
                   <span>{isReturningToLobby ? 'جاري الرجوع للوبي...' : 'رجوع للوبي'}</span>
@@ -1159,11 +1228,11 @@ export function GameStageScreen({
       {/* Active Players Strip */}
       <section
         aria-label="اللاعبون المشاركون في الجولة"
-        className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4"
+        className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4"
       >
         <div className="flex items-center justify-between">
           <h2 className="font-display font-bold text-base text-white flex items-center gap-2">
-            <Users className="w-4 h-4 text-amber-400" />
+            <Users className="w-4 h-4 text-red-400" />
             <span>اللاعبون المشاركون</span>
           </h2>
           <span className="text-xs text-slate-400 tabular-nums">{players.length} لاعبين</span>
@@ -1176,7 +1245,7 @@ export function GameStageScreen({
             return (
               <div
                 key={player.id}
-                className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-[#0E1525] border border-white/[0.06]"
+                className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-[#0F1117] border border-white/[0.06]"
               >
                 <div
                   className={`w-10 h-10 rounded-xl ${avatar.bgClass} flex items-center justify-center text-lg shrink-0`}
@@ -1224,7 +1293,7 @@ export function GameStageScreen({
                   ? 'bg-rose-950/90 border-rose-400/55 text-rose-100 shadow-rose-950/40'
                   : stageCue.tone === 'buzz'
                     ? 'bg-sky-950/90 border-sky-400/50 text-sky-100 shadow-black/40'
-                    : 'bg-[#161F33]/95 border-amber-400/60 text-amber-200 shadow-black/50'
+                    : 'bg-[#15171E]/95 border-amber-400/60 text-amber-200 shadow-black/50'
               }`}
             >
               {stageCue.tone === 'urgent' ? (
@@ -1243,7 +1312,7 @@ export function GameStageScreen({
       {isHost && !(room.selectedGameId === 'codenames' && room.codenamesGame) && (
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-3 flex flex-wrap items-center justify-between gap-2.5">
           {confirmReturnLobby ? (
-            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-[#161F33] border border-amber-400/45 p-1 shadow-md">
+            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-[#15171E] border border-amber-400/45 p-1 shadow-md">
               <span className="text-[11px] font-bold text-amber-200 px-2">
                 تأكيد إنهاء الجولة والرجوع للوبي؟
               </span>
@@ -1251,7 +1320,7 @@ export function GameStageScreen({
                 type="button"
                 disabled={isReturningToLobby}
                 onClick={() => void handleReturnToLobby()}
-                className="min-h-[30px] px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#0D1321] text-xs font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                className="min-h-[30px] px-3 rounded-lg bg-[#C81E2B] hover:bg-[#DC2626] text-white text-xs font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5" />
                 <span>{isReturningToLobby ? 'جاري...' : 'نعم، للوبي'}</span>
@@ -1259,7 +1328,7 @@ export function GameStageScreen({
               <button
                 type="button"
                 onClick={() => setConfirmReturnLobby(false)}
-                className="min-h-[30px] px-2.5 rounded-lg bg-[#0E1525] text-slate-300 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+                className="min-h-[30px] px-2.5 rounded-lg bg-[#0F1117] text-slate-300 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
               >
                 إلغاء
               </button>
@@ -1272,9 +1341,9 @@ export function GameStageScreen({
                 sound.click();
                 setConfirmReturnLobby(true);
               }}
-              className="min-h-[38px] px-3.5 rounded-xl bg-[#161F33] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/45 text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#15171E] hover:bg-white/[0.08] border border-white/12 hover:border-red-500/45 text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
             >
-              <ArrowRight className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <ArrowRight className="w-3.5 h-3.5 text-red-400 shrink-0" />
               <span>{isReturningToLobby ? 'جاري الرجوع للوبي...' : 'رجوع للوبي'}</span>
             </button>
           )}
@@ -1283,12 +1352,12 @@ export function GameStageScreen({
             <button
               type="button"
               onClick={() => {
-                setConfirmKickId(null);
+                setConfirmModAction(null);
                 setKickModalOpen(true);
               }}
-              className="min-h-[38px] px-3.5 rounded-xl bg-[#161F33] border border-white/10 hover:border-amber-400/45 text-xs font-semibold text-slate-200 hover:text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#15171E] border border-white/10 hover:border-red-500/45 text-xs font-semibold text-slate-200 hover:text-red-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
-              <Users className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <Users className="w-3.5 h-3.5 text-red-400 shrink-0" />
               <span>إدارة اللاعبين ({players.length})</span>
             </button>
           )}
@@ -1306,7 +1375,7 @@ export function GameStageScreen({
             className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => {
               setKickModalOpen(false);
-              setConfirmKickId(null);
+              setConfirmModAction(null);
             }}
           >
             <motion.div
@@ -1315,29 +1384,34 @@ export function GameStageScreen({
               exit={{ opacity: 0, scale: 0.96, y: 10 }}
               transition={{ duration: 0.18 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md rounded-3xl bg-[#161F33] border border-white/10 p-5 space-y-4 shadow-2xl"
+              className="w-full max-w-md rounded-3xl bg-[#15171E] border border-white/10 p-5 space-y-4 shadow-2xl"
               role="dialog"
               aria-modal="true"
-              aria-label="إدارة اللاعبين وطرد لاعب"
+              aria-label="إدارة اللاعبين وطرد أو حظر لاعب"
             >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Users className="w-5 h-5 text-amber-400" />
-                  <h2 className="font-display font-bold text-base sm:text-lg text-white">
-                    إدارة اللاعبين أثناء اللعب
-                  </h2>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Users className="w-5 h-5 text-red-400" />
+                    <h2 className="font-display font-bold text-base sm:text-lg text-white">
+                      إدارة اللاعبين أثناء اللعب
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setKickModalOpen(false);
+                      setConfirmModAction(null);
+                    }}
+                    aria-label="إغلاق"
+                    className="min-h-[34px] min-w-[34px] rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setKickModalOpen(false);
-                    setConfirmKickId(null);
-                  }}
-                  aria-label="إغلاق"
-                  className="min-h-[34px] min-w-[34px] rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  الطرد يخرج اللاعب مع منع مؤقت 60 ثانية، بينما الحظر يمنع دخوله الغرفة نهائياً.
+                </p>
               </div>
 
               <ul className="space-y-2 max-h-[60svh] overflow-y-auto pl-0.5">
@@ -1345,73 +1419,158 @@ export function GameStageScreen({
                   const avatar = getAvatarById(player.avatarId);
                   const isSelf = player.id === currentPlayerId;
                   const playerIsHost = player.id === room.hostId;
-                  const isConfirming = confirmKickId === player.id;
+                  const isPermanentBot = Boolean(player.isBot) && !player.isTemporaryBot;
+                  const isOfflineHuman = !isPermanentBot && isPlayerOffline(player);
+                  const isConfirming = confirmModAction?.playerId === player.id;
+                  const confirmMode = isConfirming ? confirmModAction?.mode : null;
 
                   return (
                     <li
                       key={player.id}
-                      className="rounded-2xl bg-[#0E1525] border border-white/[0.07] px-3 py-2.5 flex items-center justify-between gap-2.5"
+                      className={`rounded-2xl border px-3 py-2.5 flex flex-col gap-2 ${
+                        isOfflineHuman
+                          ? 'bg-[#0F1117]/80 border-rose-400/25'
+                          : 'bg-[#0F1117] border-white/[0.07]'
+                      }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          className={`w-9 h-9 rounded-xl ${avatar.bgClass} flex items-center justify-center text-lg shrink-0`}
-                          aria-hidden="true"
-                        >
-                          {avatar.emoji}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-sm font-bold text-white truncate">
-                              {player.name}
-                            </span>
-                            {playerIsHost && (
-                              <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                            )}
-                            {player.isBot && (
-                              <Bot className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                      <div className="flex items-center justify-between gap-2.5 min-w-0">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`relative w-9 h-9 rounded-xl ${avatar.bgClass} flex items-center justify-center text-lg shrink-0 ${
+                              isOfflineHuman ? 'opacity-65 grayscale-[35%]' : ''
+                            }`}
+                            aria-hidden="true"
+                          >
+                            {avatar.emoji}
+                            {!isPermanentBot && (
+                              <span
+                                className={`absolute -bottom-0.5 -left-0.5 w-3 h-3 rounded-full ring-2 ring-[#0F1117] ${
+                                  isOfflineHuman
+                                    ? 'bg-rose-400 animate-pulse'
+                                    : 'bg-emerald-400'
+                                }`}
+                              />
                             )}
                           </div>
-                          <span className="text-[11px] text-slate-400 block">
-                            {isSelf
-                              ? 'أنت (الهوست)'
-                              : player.isBot
-                                ? 'بوت'
-                                : 'لاعب مشارك'}
-                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm font-bold text-white truncate">
+                                {player.name}
+                              </span>
+                              {playerIsHost && (
+                                <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                              )}
+                              {isPermanentBot && (
+                                <Bot className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                              )}
+                            </div>
+                            <span
+                              className={`text-[11px] flex items-center gap-1 ${
+                                isOfflineHuman ? 'text-rose-300 font-semibold' : 'text-slate-400'
+                              }`}
+                            >
+                              {isOfflineHuman ? (
+                                <>
+                                  <WifiOff className="w-3 h-3 shrink-0" />
+                                  <span>غير متصل</span>
+                                </>
+                              ) : isSelf ? (
+                                'أنت (الهوست)'
+                              ) : isPermanentBot ? (
+                                'بوت'
+                              ) : (
+                                'متصل · لاعب مشارك'
+                              )}
+                            </span>
+                          </div>
                         </div>
+
+                        {!isSelf && !isConfirming && (
+                          isPermanentBot ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmModAction({ playerId: player.id, mode: 'kick' })
+                              }
+                              className="min-h-[32px] px-2.5 rounded-xl bg-rose-500/15 border border-rose-400/35 hover:bg-rose-500/25 text-rose-200 text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                            >
+                              <UserX className="w-3.5 h-3.5" />
+                              <span>إزالة</span>
+                            </button>
+                          ) : (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmModAction({ playerId: player.id, mode: 'kick' })
+                                }
+                                title="طرد مؤقت (60 ثانية)"
+                                className="min-h-[32px] px-2.5 rounded-xl bg-amber-400/12 border border-amber-400/35 hover:bg-amber-400/22 text-amber-200 text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                              >
+                                <UserX className="w-3.5 h-3.5" />
+                                <span>طرد</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmModAction({ playerId: player.id, mode: 'ban' })
+                                }
+                                title="حظر نهائي من الغرفة"
+                                className="min-h-[32px] px-2.5 rounded-xl bg-rose-500/15 border border-rose-400/35 hover:bg-rose-500/25 text-rose-200 text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                                <span>حظر</span>
+                              </button>
+                            </div>
+                          )
+                        )}
                       </div>
 
-                      {!isSelf && (
-                        isConfirming ? (
+                      {!isSelf && isConfirming && confirmMode && (
+                        <div className="pt-2 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className={`text-[11px] font-bold ${
+                              confirmMode === 'ban' ? 'text-rose-200' : 'text-amber-200'
+                            }`}
+                          >
+                            {isPermanentBot
+                              ? 'إزالة البوت من الغرفة؟'
+                              : confirmMode === 'ban'
+                                ? 'حظر نهائي طوال عمر الغرفة؟'
+                                : 'طرد مؤقت (يمكنه العودة بعد 60ث)؟'}
+                          </span>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
                               onClick={async () => {
-                                await onKickPlayer(player.id);
-                                setConfirmKickId(null);
+                                if (confirmMode === 'ban') {
+                                  await onBanPlayer(player.id);
+                                } else {
+                                  await onKickPlayer(player.id);
+                                }
+                                setConfirmModAction(null);
                               }}
-                              className="min-h-[32px] px-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold cursor-pointer transition-colors"
+                              className={`min-h-[30px] px-3 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                                confirmMode === 'ban'
+                                  ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                                  : 'bg-[#C81E2B] hover:bg-[#DC2626] text-white'
+                              }`}
                             >
-                              تأكيد الطرد
+                              {isPermanentBot
+                                ? 'تأكيد الإزالة'
+                                : confirmMode === 'ban'
+                                  ? 'تأكيد الحظر'
+                                  : 'تأكيد الطرد'}
                             </button>
                             <button
                               type="button"
-                              onClick={() => setConfirmKickId(null)}
-                              className="min-h-[32px] px-2.5 rounded-xl bg-[#161F33] text-slate-300 hover:text-white text-xs font-semibold cursor-pointer transition-colors"
+                              onClick={() => setConfirmModAction(null)}
+                              className="min-h-[30px] px-2.5 rounded-xl bg-[#15171E] text-slate-300 hover:text-white text-xs font-semibold cursor-pointer transition-colors"
                             >
                               إلغاء
                             </button>
                           </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmKickId(player.id)}
-                            className="min-h-[34px] px-3 rounded-xl bg-rose-500/15 border border-rose-400/35 hover:bg-rose-500/25 text-rose-200 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-                          >
-                            <UserX className="w-3.5 h-3.5" />
-                            <span>طرد</span>
-                          </button>
-                        )
+                        </div>
                       )}
                     </li>
                   );

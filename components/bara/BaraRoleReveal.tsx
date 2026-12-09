@@ -61,7 +61,7 @@ export function BaraRoleReveal({
       className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start"
     >
       {/* Secret Role Card */}
-      <section className="lg:col-span-7 rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 space-y-6">
+      <section className="lg:col-span-7 rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 sm:p-8 space-y-6">
         <div className="space-y-1.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
             <span>بطاقتك السرية</span>
@@ -77,7 +77,7 @@ export function BaraRoleReveal({
         </div>
 
         {/* Private Card Area */}
-        <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-6 sm:p-8 min-h-[220px] flex flex-col items-center justify-center text-center">
+        <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-6 sm:p-8 min-h-[220px] flex flex-col items-center justify-center text-center">
           <AnimatePresence mode="wait">
             {!isRevealed ? (
               <motion.div
@@ -152,7 +152,7 @@ export function BaraRoleReveal({
             type="button"
             whileTap={{ scale: 0.97 }}
             onClick={handleToggleReveal}
-            className="flex-1 min-h-[52px] px-5 rounded-2xl bg-[#0E1525] border border-white/15 hover:border-amber-400/50 text-white font-display font-bold text-base inline-flex items-center justify-center gap-2.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="flex-1 min-h-[52px] px-5 rounded-2xl bg-[#0F1117] border border-white/15 hover:border-amber-400/50 text-white font-display font-bold text-base inline-flex items-center justify-center gap-2.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
           >
             {isRevealed ? (
               <>
@@ -175,7 +175,7 @@ export function BaraRoleReveal({
             className={`flex-1 min-h-[52px] px-5 rounded-2xl font-display font-bold text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-default ${
               isReady
                 ? 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-300'
-                : 'bg-slate-100 hover:bg-white text-[#0D1321]'
+                : 'bg-slate-100 hover:bg-white text-[#0B0C10]'
             }`}
           >
             <Check className="w-5 h-5" />
@@ -185,7 +185,7 @@ export function BaraRoleReveal({
       </section>
 
       {/* Players Ready Panel + Host Start Discussion */}
-      <section className="lg:col-span-5 rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5">
+      <section className="lg:col-span-5 rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-5">
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-display font-bold text-lg text-white">جاهزية اللاعبين</h3>
           <span className="text-sm text-amber-300 font-semibold tabular-nums">
@@ -235,7 +235,7 @@ export function BaraRoleReveal({
                 whileTap={{ scale: 0.97 }}
                 disabled={!allReady}
                 onClick={onBeginDiscussion}
-                className="w-full min-h-[54px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-amber-500/15 cursor-pointer disabled:cursor-not-allowed"
+                className="w-full min-h-[54px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-[#C81E2B]/25 cursor-pointer disabled:cursor-not-allowed"
               >
                 <Play className="w-5 h-5 fill-current" />
                 <span>

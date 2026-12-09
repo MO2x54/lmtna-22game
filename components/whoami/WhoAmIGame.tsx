@@ -35,6 +35,7 @@ interface WhoAmIGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
+  isGeneratingQuestions?: boolean;
   onRevealHint: (forceManual?: boolean) => Promise<void> | void;
   onSubmitGuess: (
     guessText: string,
@@ -54,6 +55,7 @@ export function WhoAmIGame({
   players,
   currentPlayerId,
   isHost,
+  isGeneratingQuestions = false,
   onRevealHint,
   onSubmitGuess,
   onSendChatMessage,
@@ -282,7 +284,8 @@ export function WhoAmIGame({
           entries={podiumEntries}
           currentPlayerId={currentPlayerId}
           isHost={isHost}
-          playAgainLabel="لعب مرة أخرى"
+          isBusy={isGeneratingQuestions}
+          playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الشخصيات...' : 'لعب مرة أخرى'}
           lobbyLabel="العودة للوبي"
           waitingMessage="في انتظار صاحب الغرفة لبدء مباراة جديدة أو العودة للوبي..."
           onPlayAgain={() => void onRestartGame()}
@@ -304,7 +307,7 @@ export function WhoAmIGame({
         animate={{ opacity: 1, y: 0 }}
         className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6"
       >
-        <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 text-center space-y-5">
+        <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 sm:p-8 text-center space-y-5">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.05] border border-white/10 text-xs font-semibold text-slate-300">
             <span>
               نتيجة الجولة {summary.turnNumber} من {totalRounds}
@@ -371,7 +374,7 @@ export function WhoAmIGame({
               {game.currentCharacter.hints.map((hint, idx) => (
                 <div
                   key={idx}
-                  className="rounded-xl bg-[#0E1525] border border-white/[0.07] px-3.5 py-2.5 text-xs text-slate-200 flex items-start gap-2"
+                  className="rounded-xl bg-[#0F1117] border border-white/[0.07] px-3.5 py-2.5 text-xs text-slate-200 flex items-start gap-2"
                 >
                   <span className="w-5 h-5 rounded-md bg-amber-400/15 text-amber-300 font-bold flex items-center justify-center shrink-0">
                     {idx + 1}
@@ -384,7 +387,7 @@ export function WhoAmIGame({
         </div>
 
         {/* Mini Standings */}
-        <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-3">
+        <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 space-y-3">
           <h3 className="font-display font-bold text-sm text-slate-300 flex items-center gap-2">
             <Crown className="w-4 h-4 text-amber-400" />
             <span>الترتيب الحالي</span>
@@ -399,7 +402,7 @@ export function WhoAmIGame({
                   className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl border ${
                     p.id === currentPlayerId
                       ? 'bg-amber-400/10 border-amber-400/35'
-                      : 'bg-[#0E1525] border-white/[0.06]'
+                      : 'bg-[#0F1117] border-white/[0.06]'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -459,7 +462,7 @@ export function WhoAmIGame({
               <SkipForward className="w-4 h-4" />
             </button>
           ) : autoAdvanceSec <= 0 ? (
-            <div className="px-5 py-3 rounded-2xl bg-[#161F33] border border-white/10 text-sm text-slate-300">
+            <div className="px-5 py-3 rounded-2xl bg-[#15171E] border border-white/10 text-sm text-slate-300">
               بانتظار صاحب الغرفة للانتقال للجولة التالية...
             </div>
           ) : null}
@@ -476,12 +479,12 @@ export function WhoAmIGame({
       className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5"
     >
       {/* Top Bar: Round Info + Descending Points Ladder + Timer */}
-      <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="px-3 py-1.5 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-300 font-display font-bold text-xs sm:text-sm">
             الجولة {roundNumber} / {totalRounds}
           </span>
-          <span className="px-3 py-1.5 rounded-xl bg-[#0E1525] border border-white/[0.08] text-slate-200 text-xs sm:text-sm font-semibold">
+          <span className="px-3 py-1.5 rounded-xl bg-[#0F1117] border border-white/[0.08] text-slate-200 text-xs sm:text-sm font-semibold">
             {getWhoAmICategoryLabel(game.currentCharacter.category)}
           </span>
           <span className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5">
@@ -493,7 +496,7 @@ export function WhoAmIGame({
         <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3">
           {/* Descending Points Tiers (500 -> 400 -> 300 -> 200 -> 100) */}
           <div
-            className="flex items-center gap-1.5 bg-[#0E1525] border border-white/[0.06] rounded-xl px-2.5 py-1.5"
+            className="flex items-center gap-1.5 bg-[#0F1117] border border-white/[0.06] rounded-xl px-2.5 py-1.5"
             aria-label="سلم النقاط التنازلي حسب التلميح"
           >
             {WHO_AM_I_HINT_POINTS.map((pts, idx) => {
@@ -520,10 +523,10 @@ export function WhoAmIGame({
           <div
             className={`px-3.5 py-1.5 rounded-xl border font-display font-bold text-sm inline-flex items-center gap-1.5 ${
               isUntimed
-                ? 'bg-[#0E1525] border-white/10 text-slate-300'
+                ? 'bg-[#0F1117] border-white/10 text-slate-300'
                 : remainingRoundSec <= 10
                   ? 'bg-rose-500/20 border-rose-400/40 text-rose-300 animate-pulse'
-                  : 'bg-[#0E1525] border-white/10 text-white'
+                  : 'bg-[#0F1117] border-white/10 text-white'
             }`}
           >
             <Clock className="w-4 h-4 text-amber-400" />
@@ -533,7 +536,7 @@ export function WhoAmIGame({
       </div>
 
       {/* Mystery Card + Progressive Hints */}
-      <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5">
+      <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400/25 to-orange-500/20 border border-amber-400/35 flex items-center justify-center shrink-0">
@@ -551,7 +554,7 @@ export function WhoAmIGame({
 
           <div className="flex flex-wrap items-center gap-2">
             {revealedCount < WHO_AM_I_MAX_HINTS && nextHintRemainingSec !== null && (
-              <span className="px-3 py-1.5 rounded-xl bg-[#0E1525] border border-amber-400/25 text-xs font-semibold text-amber-200 inline-flex items-center gap-1.5">
+              <span className="px-3 py-1.5 rounded-xl bg-[#0F1117] border border-amber-400/25 text-xs font-semibold text-amber-200 inline-flex items-center gap-1.5">
                 <Lightbulb className="w-3.5 h-3.5 text-amber-400" />
                 <span>التلميح القادم خلال {nextHintRemainingSec} ث</span>
               </span>
@@ -593,9 +596,9 @@ export function WhoAmIGame({
                 className={`rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
                   isRevealed
                     ? hintNum === revealedCount
-                      ? 'bg-[#0E1525] border-amber-400/45 shadow-sm shadow-amber-500/10'
-                      : 'bg-[#0E1525] border-white/[0.08]'
-                    : 'bg-[#0E1525]/50 border-white/[0.04]'
+                      ? 'bg-[#0F1117] border-amber-400/45 shadow-sm shadow-amber-500/10'
+                      : 'bg-[#0F1117] border-white/[0.08]'
+                    : 'bg-[#0F1117]/50 border-white/[0.04]'
                 }`}
               >
                 <div className="flex items-start gap-3 min-w-0">
@@ -684,7 +687,7 @@ export function WhoAmIGame({
                   ? 'اكتب اسم الشخصية السرية...'
                   : 'استنفدت تخميناتك الثلاثة لهذه الجولة'
               }
-              className="flex-1 min-h-[48px] px-4 py-3 rounded-2xl bg-[#0E1525] border border-white/15 focus:border-amber-400 focus:outline-none text-white placeholder:text-slate-500 text-base disabled:opacity-50"
+              className="flex-1 min-h-[48px] px-4 py-3 rounded-2xl bg-[#0F1117] border border-white/15 focus:border-red-500 focus:outline-none text-white placeholder:text-slate-500 text-base disabled:opacity-50"
             />
             <button
               type="submit"
@@ -728,7 +731,7 @@ export function WhoAmIGame({
       {/* Bottom Split: Live Guesses Log + Anti-Spoiler Chat */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Live Guesses Feed */}
-        <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-3">
+        <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
               <Target className="w-4 h-4 text-amber-400" />
@@ -755,7 +758,7 @@ export function WhoAmIGame({
                     className={`rounded-2xl px-3.5 py-2.5 border flex items-center justify-between gap-2 ${
                       g.isClose
                         ? 'bg-amber-400/10 border-amber-400/35'
-                        : 'bg-[#0E1525] border-white/[0.06]'
+                        : 'bg-[#0F1117] border-white/[0.06]'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -798,7 +801,7 @@ export function WhoAmIGame({
         </div>
 
         {/* Anti-Spoiler Round Chat */}
-        <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 flex flex-col justify-between gap-3">
+        <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 flex flex-col justify-between gap-3">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
@@ -822,7 +825,7 @@ export function WhoAmIGame({
                   return (
                     <div
                       key={m.id}
-                      className="rounded-2xl bg-[#0E1525] border border-white/[0.06] px-3 py-2 flex items-start gap-2.5"
+                      className="rounded-2xl bg-[#0F1117] border border-white/[0.06] px-3 py-2 flex items-start gap-2.5"
                     >
                       <span
                         className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs shrink-0 mt-0.5 ${
@@ -869,7 +872,7 @@ export function WhoAmIGame({
                 }}
                 onFocus={(e) => handleInputFocusScroll(e.currentTarget)}
                 placeholder="اكتب رسالة (ممنوع كتابة الإجابة)..."
-                className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0E1525] border border-white/10 focus:border-amber-400 focus:outline-none text-white placeholder:text-slate-500 text-sm"
+                className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0F1117] border border-white/10 focus:border-red-500 focus:outline-none text-white placeholder:text-slate-500 text-sm"
               />
               <button
                 type="submit"

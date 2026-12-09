@@ -1,6 +1,7 @@
-import { Crown, Info, Loader2, ShieldAlert, X } from 'lucide-react';
+import { Ban, Crown, Info, Loader2, ShieldAlert, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { BrandLogo } from './components/BrandLogo';
 import { GameGuideModal } from './components/GameGuideModal';
 import { GameStageScreen } from './components/GameStageScreen';
 import { Header } from './components/Header';
@@ -24,6 +25,9 @@ export default function App() {
     inviteCode,
     isBusy,
     isGeneratingQuestions,
+    isEvaluatingAi,
+    aiEvalError,
+    clearAiEvalError,
     error,
     roomNotice,
     dismissRoomNotice,
@@ -205,10 +209,13 @@ export default function App() {
     restartWordRushGame,
     returnToLobby,
     kickPlayer,
+    banPlayer,
     updatePlayerAvatar,
     updatePlayerName,
     updateTimerEnabled,
     updateUseAiQuestions,
+    updateAiDifficulty,
+    evaluateRoundWithAi,
     resetScores,
     addBotPlayer,
   } = useRoom();
@@ -283,24 +290,30 @@ export default function App() {
             <div
               role="alert"
               className={`rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 shadow-lg ${
-                roomNotice.tone === 'kicked'
-                  ? 'bg-rose-500/15 border-rose-400/40 text-rose-100'
-                  : roomNotice.tone === 'host'
-                    ? 'bg-amber-400/15 border-amber-400/45 text-amber-50'
-                    : 'bg-sky-500/12 border-sky-400/35 text-sky-100'
+                roomNotice.tone === 'banned'
+                  ? 'bg-rose-600/20 border-rose-400/55 text-rose-50'
+                  : roomNotice.tone === 'kicked'
+                    ? 'bg-amber-500/15 border-amber-400/45 text-amber-50'
+                    : roomNotice.tone === 'host'
+                      ? 'bg-amber-400/15 border-amber-400/45 text-amber-50'
+                      : 'bg-sky-500/12 border-sky-400/35 text-sky-100'
               }`}
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div
                   className={`w-9 h-9 rounded-xl shrink-0 flex items-center justify-center border ${
-                    roomNotice.tone === 'kicked'
-                      ? 'bg-rose-500/20 border-rose-400/40 text-rose-300'
-                      : roomNotice.tone === 'host'
-                        ? 'bg-amber-400/20 border-amber-400/45 text-amber-300'
-                        : 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+                    roomNotice.tone === 'banned'
+                      ? 'bg-rose-600/25 border-rose-400/50 text-rose-200'
+                      : roomNotice.tone === 'kicked'
+                        ? 'bg-amber-500/20 border-amber-400/45 text-amber-300'
+                        : roomNotice.tone === 'host'
+                          ? 'bg-amber-400/20 border-amber-400/45 text-amber-300'
+                          : 'bg-sky-500/15 border-sky-400/35 text-sky-300'
                   }`}
                 >
-                  {roomNotice.tone === 'kicked' ? (
+                  {roomNotice.tone === 'banned' ? (
+                    <Ban className="w-4.5 h-4.5" />
+                  ) : roomNotice.tone === 'kicked' ? (
                     <ShieldAlert className="w-4.5 h-4.5" />
                   ) : roomNotice.tone === 'host' ? (
                     <Crown className="w-4.5 h-4.5" />
@@ -310,11 +323,13 @@ export default function App() {
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-bold opacity-85">
-                    {roomNotice.tone === 'kicked'
-                      ? 'تم إخراجك من الغرفة'
-                      : roomNotice.tone === 'host'
-                        ? 'تحديث صلاحية الهوست'
-                        : 'تنبيه الجلسة'}
+                    {roomNotice.tone === 'banned'
+                      ? 'تم حظرك من الغرفة'
+                      : roomNotice.tone === 'kicked'
+                        ? 'تم طردك مؤقتاً من الغرفة'
+                        : roomNotice.tone === 'host'
+                          ? 'تحديث صلاحية الهوست'
+                          : 'تنبيه الجلسة'}
                   </p>
                   <p className="text-sm font-semibold leading-snug">{roomNotice.message}</p>
                 </div>
@@ -340,15 +355,16 @@ export default function App() {
           {activeScreen === 'restoring' && (
             <div
               key="restoring-session"
-              className="max-w-md mx-auto px-4 py-20 flex flex-col items-center justify-center gap-3 text-center"
+              className="max-w-md mx-auto px-4 py-20 flex flex-col items-center justify-center gap-4 text-center"
             >
-              <div className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center">
-                <Loader2 className="w-6 h-6 animate-spin" />
+              <BrandLogo size="lg" showWordmark={false} />
+              <div className="inline-flex items-center gap-2 text-red-300">
+                <Loader2 className="w-5 h-5 animate-spin" />
+                <p className="font-display font-bold text-base text-white">
+                  جاري استعادة جلستك في الغرفة...
+                </p>
               </div>
-              <p className="font-display font-bold text-base text-white">
-                جاري استعادة جلستك في الغرفة...
-              </p>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-zinc-400">
                 يتم إرجاع مكانك وحالتك تلقائياً دون فقدان أي تقدم
               </p>
             </div>
@@ -403,9 +419,11 @@ export default function App() {
               onStartGame={startGame}
               isGeneratingQuestions={isGeneratingQuestions}
               onKickPlayer={kickPlayer}
+              onBanPlayer={banPlayer}
               onUpdatePlayerAvatar={updatePlayerAvatar}
               onUpdateTimerEnabled={updateTimerEnabled}
               onToggleUseAiQuestions={updateUseAiQuestions}
+              onUpdateAiDifficulty={updateAiDifficulty}
               onResetScores={resetScores}
               onAddBot={addBotPlayer}
             />
@@ -420,6 +438,10 @@ export default function App() {
               isHost={isHost}
               mode={mode}
               isGeneratingQuestions={isGeneratingQuestions}
+              isEvaluatingAi={isEvaluatingAi}
+              aiEvalError={aiEvalError}
+              onClearAiEvalError={clearAiEvalError}
+              onEvaluateRoundWithAi={evaluateRoundWithAi}
               error={error}
               onMarkBaraReady={markBaraReady}
               onBeginBaraDiscussion={beginBaraDiscussion}
@@ -572,6 +594,7 @@ export default function App() {
               onReturnToLobby={returnToLobby}
               onLeaveRoom={leaveRoom}
               onKickPlayer={kickPlayer}
+              onBanPlayer={banPlayer}
               onUpdatePlayerAvatar={updatePlayerAvatar}
               onUpdatePlayerName={updatePlayerName}
               onOpenGameGuide={(id) => setGuideGameId(id)}
@@ -580,8 +603,9 @@ export default function App() {
         </AnimatePresence>
       </main>
 
-      <footer className="border-t border-white/[0.06] mt-8">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex items-center justify-center text-xs text-slate-400">
+      <footer className="border-t border-white/[0.07] mt-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex items-center justify-center gap-2.5 text-xs text-zinc-400">
+          <BrandLogo size="xs" showWordmark={false} />
           <span>لمّتنا — ألعاب جماعية عربية أونلاين</span>
         </div>
       </footer>

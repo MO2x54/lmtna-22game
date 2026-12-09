@@ -50,7 +50,7 @@ export function DrawTurnSummary({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="max-w-4xl mx-auto rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 space-y-6"
+      className="max-w-4xl mx-auto rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 sm:p-8 space-y-6"
     >
       {/* Revealed Word Banner */}
       <div className="text-center space-y-2">
@@ -158,7 +158,7 @@ export function DrawTurnSummary({
             type="button"
             whileTap={{ scale: 0.97 }}
             onClick={onNextTurn}
-            className="w-full sm:w-auto min-h-[50px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap cursor-pointer"
+            className="w-full sm:w-auto min-h-[50px] px-7 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#C81E2B]/25 whitespace-nowrap cursor-pointer"
           >
             {hasMoreTurns ? (
               <>

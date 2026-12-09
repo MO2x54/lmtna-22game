@@ -25,13 +25,16 @@ import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { sound } from '../../lib/sound';
+import type { AiEvaluateRoundRequest } from '../../lib/aiQuizGenerator';
 import type {
+  AiRoundEvaluation,
   Player,
   RoomState,
   RoyalRumbleGameState,
   RoyalRumbleJudgeAction,
   RoyalRumbleRoundEntry,
 } from '../../types/game';
+import { AiReviewBanner } from '../AiReviewBanner';
 import { WinnerPodium } from '../WinnerPodium';
 
 interface RoyalRumbleGameProps {
@@ -40,6 +43,15 @@ interface RoyalRumbleGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
+  isGeneratingQuestions?: boolean;
+  isEvaluatingAi?: boolean;
+  aiEvalError?: string | null;
+  onClearAiEvalError?: () => void;
+  onEvaluateRoundWithAi?: (
+    request: AiEvaluateRoundRequest,
+    applyRulings?: boolean,
+    options?: { silentOnUnavailable?: boolean; allowRetry?: boolean },
+  ) => Promise<AiRoundEvaluation | null>;
   onSubmitAnswer: (text: string) => Promise<void> | void;
   onRevealRound: () => Promise<void> | void;
   onJudgeRound: (action: RoyalRumbleJudgeAction) => Promise<void> | void;
@@ -60,6 +72,11 @@ export function RoyalRumbleGame({
   players,
   currentPlayerId,
   isHost,
+  isGeneratingQuestions = false,
+  isEvaluatingAi = false,
+  aiEvalError = null,
+  onClearAiEvalError,
+  onEvaluateRoundWithAi,
   onSubmitAnswer,
   onRevealRound,
   onJudgeRound,
@@ -76,6 +93,7 @@ export function RoyalRumbleGame({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const autoRevealRoundRef = useRef<number | null>(null);
   const revealSoundRoundRef = useRef<number | null>(null);
+  const autoAiEvalKeyRef = useRef<string | null>(null);
 
   const playerMap = useMemo(() => {
     const map: Record<string, Player> = {};
@@ -153,6 +171,52 @@ export function RoyalRumbleGame({
     autoRevealRoundRef.current = game.roundNumber;
     void onRevealRound();
   }, [isHost, game.phase, game.writingEndsAt, game.roundNumber, remainingMs, onRevealRound]);
+
+  // Auto-evaluate open answers via AI as soon as writing ends & review starts (host driven)
+  useEffect(() => {
+    if (!isHost || game.phase !== 'review' || !onEvaluateRoundWithAi) return;
+    const summaryData = game.roundSummary;
+    if (!summaryData) return;
+    const roundEvalKey = `${game.roundNumber}:${game.currentPrompt.id}`;
+    if (game.aiReview?.roundKey === roundEvalKey) return;
+    if (autoAiEvalKeyRef.current === roundEvalKey) return;
+
+    const entries = summaryData.entries
+      .filter((e) => e.rawText.trim().length > 0)
+      .map((e) => ({
+        entryId: e.playerId,
+        playerId: e.playerId,
+        playerName: playerMap[e.playerId]?.name,
+        text: e.rawText,
+      }));
+    if (entries.length === 0) return;
+
+    autoAiEvalKeyRef.current = roundEvalKey;
+    void onEvaluateRoundWithAi(
+      {
+        gameId: 'royal-rumble',
+        roundKey: roundEvalKey,
+        roundContext: {
+          prompt: game.currentPrompt.prompt,
+          category: game.currentPrompt.categoryLabel,
+        },
+        entries,
+      },
+      true,
+      { silentOnUnavailable: true },
+    );
+  }, [
+    isHost,
+    game.phase,
+    game.roundNumber,
+    game.currentPrompt.id,
+    game.currentPrompt.prompt,
+    game.currentPrompt.categoryLabel,
+    game.aiReview,
+    game.roundSummary,
+    playerMap,
+    onEvaluateRoundWithAi,
+  ]);
 
   const leaderboard = useMemo(() => {
     return [...players].sort((a, b) => {
@@ -242,6 +306,8 @@ export function RoyalRumbleGame({
         scoreUnit="نقطة"
         currentPlayerId={currentPlayerId}
         isHost={isHost}
+        isBusy={isGeneratingQuestions}
+        playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'جولة جديدة'}
         onPlayAgain={() => void onRestartGame()}
         onReturnToLobby={onReturnToLobby}
       />
@@ -260,6 +326,19 @@ export function RoyalRumbleGame({
       (e) => Boolean(e.hostOverride) || Boolean(e.mergedWithGroupKey),
     ),
   );
+  const evalRoundKey = `${game.roundNumber}:${prompt.id}`;
+  const isCurrentAiReview = Boolean(
+    game.aiReview && game.aiReview.roundKey === evalRoundKey,
+  );
+  const aiEvalEntries =
+    summary?.entries
+      .filter((e) => e.rawText.trim().length > 0)
+      .map((e) => ({
+        entryId: e.playerId,
+        playerId: e.playerId,
+        playerName: playerMap[e.playerId]?.name,
+        text: e.rawText,
+      })) ?? [];
 
   return (
     <div className="w-full max-w-4xl mx-auto space-y-5" dir="rtl">
@@ -386,13 +465,13 @@ export function RoyalRumbleGame({
                   onChange={(e) => setAnswerInput(e.target.value.slice(0, 60))}
                   placeholder="اكتب اختيارك المختلف عن الكل هنا..."
                   autoComplete="off"
-                  className="flex-1 min-w-0 h-12 px-4 rounded-2xl bg-[#0D1321] border border-white/15 text-white placeholder:text-slate-500 text-base font-semibold focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 transition-all"
+                  className="flex-1 min-w-0 h-12 px-4 rounded-2xl bg-[#0B0C10] border border-white/15 text-white placeholder:text-slate-500 text-base font-semibold focus:outline-none focus:border-red-500 focus:ring-2 focus:ring-red-500/20 transition-all"
                 />
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="submit"
                     disabled={!answerInput.trim() || isSubmitting}
-                    className="flex-1 sm:flex-initial h-12 px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-45 disabled:cursor-not-allowed text-[#0D1321] font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                    className="flex-1 sm:flex-initial h-12 px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Send className="w-4 h-4 shrink-0" />
                     <span>{isEditingAnswer ? 'حفظ التعديل' : 'تسليم سراً'}</span>
@@ -401,7 +480,7 @@ export function RoyalRumbleGame({
                     <button
                       type="button"
                       onClick={() => setIsEditingAnswer(false)}
-                      className="h-12 px-4 rounded-2xl bg-[#0D1321] border border-white/10 hover:border-white/25 text-slate-300 text-sm font-bold cursor-pointer whitespace-nowrap"
+                      className="h-12 px-4 rounded-2xl bg-[#0B0C10] border border-white/10 hover:border-white/25 text-slate-300 text-sm font-bold cursor-pointer whitespace-nowrap"
                     >
                       إلغاء
                     </button>
@@ -431,7 +510,7 @@ export function RoyalRumbleGame({
               <button
                 type="button"
                 onClick={handleStartEdit}
-                className="min-h-[40px] px-4 rounded-xl bg-[#0D1321]/80 border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                className="min-h-[40px] px-4 rounded-xl bg-[#0B0C10]/80 border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 <span>تعديل إجابتي</span>
@@ -460,7 +539,7 @@ export function RoyalRumbleGame({
                     className={`rounded-xl px-3 py-2 border flex items-center justify-between gap-2 transition-colors ${
                       done
                         ? 'bg-emerald-500/10 border-emerald-400/30'
-                        : 'bg-[#0E1525] border-white/[0.06]'
+                        : 'bg-[#0F1117] border-white/[0.06]'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -528,7 +607,7 @@ export function RoyalRumbleGame({
                   <button
                     type="button"
                     onClick={() => void onJudgeRound({ type: 'reset-auto' })}
-                    className="min-h-[36px] px-3 rounded-xl bg-[#0E1525] border border-white/10 hover:border-amber-400/40 text-slate-300 hover:text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    className="min-h-[36px] px-3 rounded-xl bg-[#0F1117] border border-white/10 hover:border-amber-400/40 text-slate-300 hover:text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>إعادة التقييم التلقائي</span>
@@ -575,7 +654,7 @@ export function RoyalRumbleGame({
                 <button
                   type="button"
                   onClick={() => setMergeSourcePlayerId(null)}
-                  className="min-h-[34px] px-3 rounded-xl bg-[#0D1321] border border-white/15 text-slate-200 hover:text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  className="min-h-[34px] px-3 rounded-xl bg-[#0B0C10] border border-white/15 text-slate-200 hover:text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span>إلغاء الدمج</span>
@@ -583,6 +662,33 @@ export function RoyalRumbleGame({
               </motion.div>
             )}
           </AnimatePresence>
+
+          {/* AI Evaluation Banner */}
+          <AiReviewBanner
+            isHost={isHost}
+            isEvaluating={isEvaluatingAi}
+            hasEntries={aiEvalEntries.length > 0 && Boolean(onEvaluateRoundWithAi)}
+            review={game.aiReview}
+            isReviewForCurrentRound={isCurrentAiReview}
+            error={aiEvalError}
+            onDismissError={onClearAiEvalError}
+            onTriggerEvaluate={() => {
+              if (!onEvaluateRoundWithAi || aiEvalEntries.length === 0) return;
+              void onEvaluateRoundWithAi(
+                {
+                  gameId: 'royal-rumble',
+                  roundKey: evalRoundKey,
+                  roundContext: {
+                    prompt: prompt.prompt,
+                    category: prompt.categoryLabel,
+                  },
+                  entries: aiEvalEntries,
+                },
+                true,
+                { allowRetry: true },
+              );
+            }}
+          />
 
           {/* Revealed Player Answer Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -686,7 +792,7 @@ export function RoyalRumbleGame({
                   </div>
 
                   {/* Revealed Answer Text */}
-                  <div className="rounded-xl bg-[#0D1321]/80 border border-white/[0.06] px-3.5 py-2.5 space-y-1">
+                  <div className="rounded-xl bg-[#0B0C10]/80 border border-white/[0.06] px-3.5 py-2.5 space-y-1">
                     <p
                       className={`text-base sm:text-lg font-extrabold leading-snug break-words ${
                         isEmpty
@@ -713,6 +819,23 @@ export function RoyalRumbleGame({
                         تم استبعادها بقرار الهوست
                       </p>
                     )}
+                    {isCurrentAiReview && game.aiReview?.verdicts?.[p.id] && (
+                      <div className="pt-1.5 mt-1.5 border-t border-white/[0.06] flex items-start justify-between gap-2 text-[11px]">
+                        <span
+                          className={`leading-snug ${
+                            game.aiReview.verdicts[p.id].isValid
+                              ? 'text-violet-200'
+                              : 'text-rose-300'
+                          }`}
+                        >
+                          {game.aiReview.verdicts[p.id].comment}
+                        </span>
+                        <span className="font-mono font-bold px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-400/30 text-violet-200 shrink-0 tabular-nums">
+                          {game.aiReview.verdicts[p.id].score}/
+                          {game.aiReview.verdicts[p.id].maxScore}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Quick Host Judging Controls */}
@@ -725,7 +848,7 @@ export function RoyalRumbleGame({
                         <button
                           type="button"
                           onClick={() => void handleMergeClick(p.id)}
-                          className="w-full min-h-[36px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          className="w-full min-h-[36px] px-3 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <Link2 className="w-3.5 h-3.5" />
                           <span>دمج مع «{mergeSourceName}» كمكررة (0 نقطة)</span>
@@ -744,7 +867,7 @@ export function RoyalRumbleGame({
                             className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
                               isUnique
                                 ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 cursor-default'
-                                : 'bg-[#0E1525] border border-white/10 hover:border-emerald-400/50 text-slate-200 hover:text-emerald-200 cursor-pointer'
+                                : 'bg-[#0F1117] border border-white/10 hover:border-emerald-400/50 text-slate-200 hover:text-emerald-200 cursor-pointer'
                             }`}
                           >
                             <Check className="w-3.5 h-3.5 shrink-0" />
@@ -763,7 +886,7 @@ export function RoyalRumbleGame({
                             className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
                               isInvalid
                                 ? 'bg-rose-500/20 border border-rose-400/40 text-rose-200 cursor-default'
-                                : 'bg-[#0E1525] border border-white/10 hover:border-rose-400/50 text-slate-200 hover:text-rose-200 cursor-pointer'
+                                : 'bg-[#0F1117] border border-white/10 hover:border-rose-400/50 text-slate-200 hover:text-rose-200 cursor-pointer'
                             }`}
                           >
                             <XCircle className="w-3.5 h-3.5 shrink-0" />
@@ -792,7 +915,7 @@ export function RoyalRumbleGame({
                                 className={`min-h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                                   isMergeSource
                                     ? 'bg-indigo-500 text-white border border-indigo-300'
-                                    : 'bg-[#0E1525] border border-white/10 hover:border-indigo-400/50 text-slate-200 hover:text-indigo-200'
+                                    : 'bg-[#0F1117] border border-white/10 hover:border-indigo-400/50 text-slate-200 hover:text-indigo-200'
                                 }`}
                               >
                                 <Link2 className="w-3.5 h-3.5 shrink-0" />
@@ -832,7 +955,7 @@ export function RoyalRumbleGame({
                     className={`rounded-xl px-3 py-2 border flex items-center justify-between gap-2 ${
                       isFirst
                         ? 'bg-amber-400/10 border-amber-400/40'
-                        : 'bg-[#0E1525] border-white/[0.06]'
+                        : 'bg-[#0F1117] border-white/[0.06]'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -877,7 +1000,7 @@ export function RoyalRumbleGame({
                 <button
                   type="button"
                   onClick={() => void onNextRound()}
-                  className="w-full sm:w-auto min-h-[48px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-black text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shadow-lg shadow-amber-500/15"
+                  className="w-full sm:w-auto min-h-[48px] px-7 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-black text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shadow-lg shadow-[#C81E2B]/25"
                 >
                   <span>
                     {game.roundNumber >= game.totalRounds

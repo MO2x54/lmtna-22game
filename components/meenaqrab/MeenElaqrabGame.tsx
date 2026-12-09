@@ -30,6 +30,7 @@ interface MeenElaqrabGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
+  isGeneratingQuestions?: boolean;
   onSubmitGuess: (guess: number) => Promise<void>;
   onRevealRound: () => Promise<void> | void;
   onNextRound: () => Promise<void> | void;
@@ -50,6 +51,7 @@ export function MeenElaqrabGame({
   players,
   currentPlayerId,
   isHost,
+  isGeneratingQuestions = false,
   onSubmitGuess,
   onRevealRound,
   onNextRound,
@@ -190,7 +192,7 @@ export function MeenElaqrabGame({
       className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6"
     >
       {/* Top Bar */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-3xl bg-[#161F33] border border-white/[0.08] px-5 py-4">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-3xl bg-[#15171E] border border-white/[0.08] px-5 py-4">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
             <Target className="w-5 h-5" />
@@ -200,7 +202,7 @@ export function MeenElaqrabGame({
               <h1 className="font-display font-extrabold text-xl text-white">
                 مين الأقرب؟
               </h1>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#0E1525] border border-white/10 text-xs font-mono font-bold text-amber-300 tabular-nums">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#0F1117] border border-white/10 text-xs font-mono font-bold text-amber-300 tabular-nums">
                 سؤال {game.roundNumber} / {game.totalRounds}
               </span>
             </div>
@@ -221,14 +223,14 @@ export function MeenElaqrabGame({
                 className={`min-h-[40px] px-3.5 rounded-xl border flex items-center gap-1.5 font-mono font-bold text-sm tabular-nums ${
                   remainingSec <= 5
                     ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
-                    : 'bg-[#0E1525] border-white/10 text-amber-300'
+                    : 'bg-[#0F1117] border-white/10 text-amber-300'
                 }`}
               >
                 <Clock className="w-4 h-4" />
                 <span dir="ltr">{formatSec(remainingSec)}</span>
               </div>
             ) : (
-              <div className="min-h-[40px] px-3.5 rounded-xl border bg-[#0E1525] border-white/10 text-slate-300 flex items-center gap-1.5 text-xs font-bold">
+              <div className="min-h-[40px] px-3.5 rounded-xl border bg-[#0F1117] border-white/10 text-slate-300 flex items-center gap-1.5 text-xs font-bold">
                 <Clock className="w-4 h-4 text-slate-400" />
                 <span>بدون مؤقت</span>
               </div>
@@ -245,7 +247,7 @@ export function MeenElaqrabGame({
             exit={{ opacity: 0, y: -8 }}
             className="grid grid-cols-1 lg:grid-cols-12 gap-5"
           >
-            <div className="lg:col-span-7 rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 space-y-6">
+            <div className="lg:col-span-7 rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 space-y-6">
               <div className="space-y-2">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/12 border border-amber-400/25 text-amber-300 text-xs font-bold">
                   <Hash className="w-3.5 h-3.5" />
@@ -288,12 +290,12 @@ export function MeenElaqrabGame({
                         }, 240);
                       }}
                       placeholder="0"
-                      className="flex-1 h-14 px-4 rounded-2xl bg-[#0E1525] border border-white/10 text-white text-xl font-mono font-bold text-center focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20"
+                      className="flex-1 h-14 px-4 rounded-2xl bg-[#0F1117] border border-white/10 text-white text-xl font-mono font-bold text-center focus:outline-none focus:border-red-500 focus:ring-2 focus:ring-red-500/20"
                     />
                     <button
                       type="submit"
                       disabled={isSubmitting}
-                      className="min-h-[56px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0"
+                      className="min-h-[56px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-50 text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0"
                     >
                       <Send className="w-4 h-4" />
                       <span>{hasSubmitted ? 'تحديث التخمين' : 'تأكيد التخمين'}</span>
@@ -327,7 +329,7 @@ export function MeenElaqrabGame({
                   <button
                     type="button"
                     onClick={() => void onRevealRound()}
-                    className="min-h-[38px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[38px] px-4 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <span>كشف الإجابة الآن</span>
                     <ArrowLeft className="w-3.5 h-3.5" />
@@ -343,7 +345,7 @@ export function MeenElaqrabGame({
             </div>
 
             {/* Players Submission Status */}
-            <aside className="lg:col-span-5 rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-4">
+            <aside className="lg:col-span-5 rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-display font-bold text-base text-white">
                   حالة التخمينات
@@ -363,7 +365,7 @@ export function MeenElaqrabGame({
                       className={`flex items-center justify-between gap-3 p-3 rounded-2xl border ${
                         done
                           ? 'bg-emerald-500/10 border-emerald-400/25'
-                          : 'bg-[#0E1525] border-white/[0.06]'
+                          : 'bg-[#0F1117] border-white/[0.06]'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -432,7 +434,7 @@ export function MeenElaqrabGame({
             </div>
 
             {/* Ranked Guesses */}
-            <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+            <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <h3 className="font-display font-bold text-lg text-white">
                   ترتيب القُرب في الجولة
@@ -459,14 +461,14 @@ export function MeenElaqrabGame({
                         className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl border ${
                           isWinner
                             ? 'bg-amber-400/12 border-amber-400/40'
-                            : 'bg-[#0E1525] border-white/[0.06]'
+                            : 'bg-[#0F1117] border-white/[0.06]'
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <span
                             className={`w-8 h-8 rounded-xl font-mono font-extrabold text-sm flex items-center justify-center shrink-0 ${
                               isWinner
-                                ? 'bg-amber-400 text-[#0D1321]'
+                                ? 'bg-[#C81E2B] text-white'
                                 : 'bg-white/[0.06] text-slate-300'
                             }`}
                           >
@@ -535,7 +537,7 @@ export function MeenElaqrabGame({
                       cancelAutoAdvance();
                       void onNextRound();
                     }}
-                    className="min-h-[46px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                    className="min-h-[46px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
                   >
                     <span>
                       {game.roundNumber >= game.totalRounds
@@ -574,7 +576,8 @@ export function MeenElaqrabGame({
             }))}
             currentPlayerId={currentPlayerId}
             isHost={isHost}
-            playAgainLabel="لعب مرة أخرى"
+            isBusy={isGeneratingQuestions}
+            playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'لعب مرة أخرى'}
             lobbyLabel="العودة للغرفة"
             waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للغرفة."
             onPlayAgain={() => void onRestartGame()}

@@ -2,6 +2,10 @@ import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
 import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
 import {
+  sanitizeTriviaQuestion,
+  stripParentheticalExtras,
+} from './quizOptionSanitizer';
+import {
   DEFAULT_TRIVIA_SETTINGS,
   pickTriviaQuestionDeck,
   TRIVIA_QUESTIONS,
@@ -112,7 +116,9 @@ export function createTriviaGamePatch(
     deck = picked.deck;
     nextUsedIds = picked.nextUsedIds;
   }
-  const safeDeck = deck.length > 0 ? deck : [TRIVIA_QUESTIONS[0]];
+  const safeDeck = (deck.length > 0 ? deck : [TRIVIA_QUESTIONS[0]]).map(
+    sanitizeTriviaQuestion,
+  );
   const firstQuestion = safeDeck[0];
   const usedQuizPrompts = mergeUsedQuizPromptsMap(
     room.usedQuizPrompts,
@@ -257,8 +263,9 @@ export function resolveTriviaRound(
     return ra - rb;
   });
 
-  const correctOptionText =
-    question.options[question.correctIndex] ?? question.options[0] ?? '';
+  const correctOptionText = stripParentheticalExtras(
+    question.options[question.correctIndex] ?? question.options[0] ?? '',
+  );
 
   return {
     triviaGame: {

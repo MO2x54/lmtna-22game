@@ -85,7 +85,7 @@ export function TelephoneAwardsView({
   const awardsGrid = (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-right pt-2">
       {/* Funniest Chain Award */}
-      <section className="rounded-3xl bg-[#0E1525] border border-white/[0.08] p-5 space-y-4">
+      <section className="rounded-3xl bg-[#0F1117] border border-white/[0.08] p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
             <Laugh className="w-5 h-5 text-amber-400" />
@@ -107,7 +107,7 @@ export function TelephoneAwardsView({
               return (
                 <div
                   key={chain.ownerId}
-                  className="rounded-2xl bg-[#161F33] border border-amber-400/25 p-4 space-y-3"
+                  className="rounded-2xl bg-[#15171E] border border-amber-400/25 p-4 space-y-3"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
@@ -148,7 +148,7 @@ export function TelephoneAwardsView({
       </section>
 
       {/* Best Drawing Award */}
-      <section className="rounded-3xl bg-[#0E1525] border border-white/[0.08] p-5 space-y-4">
+      <section className="rounded-3xl bg-[#0F1117] border border-white/[0.08] p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
             <Award className="w-5 h-5 text-emerald-400" />
@@ -170,7 +170,7 @@ export function TelephoneAwardsView({
               return (
                 <div
                   key={key}
-                  className="rounded-2xl bg-[#161F33] border border-emerald-400/25 p-4 space-y-3"
+                  className="rounded-2xl bg-[#15171E] border border-emerald-400/25 p-4 space-y-3"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">

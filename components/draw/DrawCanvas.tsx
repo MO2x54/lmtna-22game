@@ -738,7 +738,7 @@ export function DrawCanvas({
 
       {/* Drawer-Only Controls */}
       {canDraw && !compact && !fitContainer && (
-        <div className="rounded-2xl bg-[#161F33] border border-white/[0.08] p-3 sm:p-3.5 space-y-3">
+        <div className="rounded-2xl bg-[#15171E] border border-white/[0.08] p-3 sm:p-3.5 space-y-3">
           {/* Row 1: Drawing Tools + Quick Actions */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div
@@ -758,8 +758,8 @@ export function DrawCanvas({
                     onClick={() => handleSelectTool(item.id)}
                     className={`min-h-[44px] sm:min-h-[38px] px-1.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                       isActive
-                        ? 'bg-amber-400 text-[#0D1321] font-bold shadow-sm'
-                        : 'bg-[#0E1525] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                        ? 'bg-[#C81E2B] text-white font-bold shadow-sm'
+                        : 'bg-[#0F1117] border border-white/[0.08] text-slate-200 hover:border-white/25'
                     }`}
                   >
                     {renderToolIcon(item.id)}
@@ -774,7 +774,7 @@ export function DrawCanvas({
                 type="button"
                 onClick={handleUndo}
                 disabled={strokes.length === 0}
-                className="flex-1 sm:flex-none min-h-[38px] px-3 rounded-xl bg-[#0E1525] border border-white/[0.08] hover:border-white/25 disabled:opacity-40 text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                className="flex-1 sm:flex-none min-h-[38px] px-3 rounded-xl bg-[#0F1117] border border-white/[0.08] hover:border-white/25 disabled:opacity-40 text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
               >
                 <Undo2 className="w-4 h-4" />
                 <span>تراجع</span>
@@ -784,7 +784,7 @@ export function DrawCanvas({
                 type="button"
                 onClick={handleClear}
                 disabled={strokes.length === 0}
-                className="flex-1 sm:flex-none min-h-[38px] px-3 rounded-xl bg-[#0E1525] border border-white/[0.08] hover:border-rose-400/40 hover:text-rose-200 disabled:opacity-40 text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                className="flex-1 sm:flex-none min-h-[38px] px-3 rounded-xl bg-[#0F1117] border border-white/[0.08] hover:border-rose-400/40 hover:text-rose-200 disabled:opacity-40 text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
               >
                 <Trash2 className="w-4 h-4" />
                 <span>مسح الكل</span>
@@ -817,7 +817,7 @@ export function DrawCanvas({
                       }
                       setInkColor(swatch.hex);
                     }}
-                    className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-transform cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                    className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-transform cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
                       active
                         ? 'ring-2 ring-amber-400 ring-offset-2 ring-offset-[#161F33] scale-105'
                         : swatch.hex === '#FFFFFF'
@@ -842,7 +842,7 @@ export function DrawCanvas({
             <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap shrink-0">
               {isFillableShapeSelected && (
                 <div
-                  className="inline-flex items-center p-0.5 rounded-xl bg-[#0E1525] border border-white/[0.08]"
+                  className="inline-flex items-center p-0.5 rounded-xl bg-[#0F1117] border border-white/[0.08]"
                   role="radiogroup"
                   aria-label="نمط الشكل"
                 >
@@ -908,7 +908,7 @@ export function DrawCanvas({
                         className={`min-h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                           active
                             ? 'bg-amber-400/15 border border-amber-400 text-amber-200'
-                            : 'bg-[#0E1525] border border-white/[0.08] text-slate-300 hover:border-white/20'
+                            : 'bg-[#0F1117] border border-white/[0.08] text-slate-300 hover:border-white/20'
                         }`}
                       >
                         <span

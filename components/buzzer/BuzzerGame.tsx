@@ -30,9 +30,17 @@ import {
   BUZZER_WRONG_PENALTY,
   getEligibleBuzzerPlayerIds,
 } from '../../lib/buzzerEngine';
+import { stripParentheticalExtras } from '../../lib/quizOptionSanitizer';
 import { getServerNow } from '../../lib/serverTime';
+import type { AiEvaluateRoundRequest } from '../../lib/aiQuizGenerator';
 import { sound } from '../../lib/sound';
-import type { BuzzerGameState, Player, RoomState } from '../../types/game';
+import type {
+  AiRoundEvaluation,
+  BuzzerGameState,
+  Player,
+  RoomState,
+} from '../../types/game';
+import { AiReviewBanner } from '../AiReviewBanner';
 import { OptionVoterBadges, type OptionVoterEntry } from '../OptionVoterBadges';
 import { WinnerPodium } from '../WinnerPodium';
 
@@ -43,6 +51,14 @@ interface BuzzerGameProps {
   currentPlayerId: string;
   isHost: boolean;
   isGeneratingQuestions?: boolean;
+  isEvaluatingAi?: boolean;
+  aiEvalError?: string | null;
+  onClearAiEvalError?: () => void;
+  onEvaluateRoundWithAi?: (
+    request: AiEvaluateRoundRequest,
+    applyRulings?: boolean,
+    options?: { silentOnUnavailable?: boolean; allowRetry?: boolean },
+  ) => Promise<AiRoundEvaluation | null>;
   onPressBuzzer: () => Promise<boolean> | void;
   onSubmitAnswer: (
     payload: number | { optionIndex?: number | null; text?: string },
@@ -66,6 +82,10 @@ export function BuzzerGame({
   currentPlayerId,
   isHost,
   isGeneratingQuestions = false,
+  isEvaluatingAi = false,
+  aiEvalError = null,
+  onClearAiEvalError,
+  onEvaluateRoundWithAi,
   onPressBuzzer,
   onSubmitAnswer,
   onResolveTimeout,
@@ -82,6 +102,7 @@ export function BuzzerGame({
   const timeoutGuardRef = useRef<{ key: string; at: number } | null>(null);
   const lastAttemptSoundRef = useRef<string | null>(null);
   const roundResultsSoundRef = useRef<string | null>(null);
+  const autoAiEvalSignatureRef = useRef<string | null>(null);
 
   const playerMap = useMemo(() => {
     const map: Record<string, Player> = {};
@@ -97,11 +118,12 @@ export function BuzzerGame({
     : undefined;
   const roundMode = game.currentRoundMode ?? 'choices';
   const isTypingRound = roundMode === 'typing';
-  const correctAnswerText =
+  const correctAnswerText = stripParentheticalExtras(
     game.roundSummary?.correctOptionText ??
-    game.currentQuestion.options[game.currentQuestion.correctIndex] ??
-    game.currentQuestion.options[0] ??
-    '';
+      game.currentQuestion.options[game.currentQuestion.correctIndex] ??
+      game.currentQuestion.options[0] ??
+      '',
+  );
   const typedAttempts = useMemo(
     () =>
       isTypingRound
@@ -115,7 +137,10 @@ export function BuzzerGame({
     remainingSec: autoAdvanceRemainingSec,
     cancelAutoAdvance,
   } = useAutoAdvance({
-    active: game.phase === 'round-results' && Boolean(game.roundSummary),
+    active:
+      game.phase === 'round-results' &&
+      Boolean(game.roundSummary) &&
+      !isEvaluatingAi,
     isHost,
     roundKey: game.roundNumber,
     autoAdvanceSec: game.autoAdvanceSec,
@@ -218,6 +243,61 @@ export function BuzzerGame({
     game.roundNumber,
     game.phase,
     onResolveTimeout,
+  ]);
+
+  // Host: auto-evaluate unreviewed wrong typed attempts via AI when writing finishes
+  useEffect(() => {
+    if (!isHost || !isTypingRound || !onEvaluateRoundWithAi) return;
+    if (game.phase !== 'open-buzz' && game.phase !== 'round-results') return;
+    const roundEvalKey = `${game.roundNumber}:${game.currentQuestion.id}`;
+    const existingVerdicts =
+      game.aiReview?.roundKey === roundEvalKey
+        ? game.aiReview.verdicts ?? {}
+        : {};
+    const unreviewedWrong = typedAttempts.filter(
+      (att) =>
+        att.outcome === 'wrong' &&
+        !att.hostOverride &&
+        !existingVerdicts[att.id],
+    );
+    if (unreviewedWrong.length === 0) return;
+
+    const signature = `${roundEvalKey}:${unreviewedWrong.map((a) => a.id).join(',')}`;
+    if (autoAiEvalSignatureRef.current === signature) return;
+    autoAiEvalSignatureRef.current = signature;
+
+    void onEvaluateRoundWithAi(
+      {
+        gameId: 'buzzer',
+        roundKey: roundEvalKey,
+        roundContext: {
+          prompt: game.currentQuestion.question,
+          expectedAnswer: correctAnswerText,
+          acceptedAnswers: game.currentQuestion.acceptedAnswers,
+        },
+        entries: typedAttempts.map((att) => ({
+          entryId: att.id,
+          playerId: att.playerId,
+          playerName: playerMap[att.playerId]?.name,
+          text: att.submittedText ?? '',
+        })),
+      },
+      true,
+      { silentOnUnavailable: true },
+    );
+  }, [
+    isHost,
+    isTypingRound,
+    game.phase,
+    game.roundNumber,
+    game.currentQuestion.id,
+    game.currentQuestion.question,
+    game.currentQuestion.acceptedAnswers,
+    game.aiReview,
+    correctAnswerText,
+    typedAttempts,
+    playerMap,
+    onEvaluateRoundWithAi,
   ]);
 
   const handleBuzzClick = async () => {
@@ -448,7 +528,7 @@ export function BuzzerGame({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Main Buzzer Stage */}
         <div className="lg:col-span-8 space-y-5">
-          <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-7 space-y-6">
+          <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-7 space-y-6">
             {/* Timer Bar */}
             {(game.phase === 'open-buzz' || game.phase === 'answering') && (
               <div className="space-y-2">
@@ -483,7 +563,7 @@ export function BuzzerGame({
                   )}
                 </div>
                 {hasTimer && (
-                  <div className="h-2 rounded-full bg-[#0E1525] overflow-hidden">
+                  <div className="h-2 rounded-full bg-[#0F1117] overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-transform duration-100 origin-right ${
                         game.phase === 'answering'
@@ -539,11 +619,11 @@ export function BuzzerGame({
                         ? 'فترة قراءة وتهيئة قبل فتح الجرس'
                         : 'اضغط الجرس الآن'
                   }
-                  className={`relative w-48 h-48 sm:w-56 sm:h-56 rounded-full flex flex-col items-center justify-center gap-2 border-4 transition-all select-none overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300 ${
+                  className={`relative w-48 h-48 sm:w-56 sm:h-56 rounded-full flex flex-col items-center justify-center gap-2 border-4 transition-all select-none overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-red-400 ${
                     isLockedOut
-                      ? 'bg-[#0E1525] border-slate-700 text-slate-500 cursor-not-allowed'
+                      ? 'bg-[#0F1117] border-slate-700 text-slate-500 cursor-not-allowed'
                       : isFairnessLocked
-                        ? 'bg-[#0E1525] border-amber-400/50 text-amber-200 cursor-wait shadow-[0_0_35px_-12px_rgba(251,191,36,0.4)]'
+                        ? 'bg-[#0F1117] border-amber-400/50 text-amber-200 cursor-wait shadow-[0_0_35px_-12px_rgba(251,191,36,0.4)]'
                         : 'bg-gradient-to-b from-rose-500 via-red-600 to-rose-800 border-amber-300/80 text-white shadow-[0_0_55px_-8px_rgba(244,63,94,0.65),inset_0_4px_18px_rgba(255,255,255,0.3)] hover:shadow-[0_0_70px_-4px_rgba(251,191,36,0.65),inset_0_4px_18px_rgba(255,255,255,0.35)] cursor-pointer'
                   }`}
                 >
@@ -614,7 +694,7 @@ export function BuzzerGame({
                 )}
 
                 {isHost && typedAttempts.length > 0 && (
-                  <div className="w-full rounded-2xl bg-[#0E1525] border border-amber-400/35 p-4 space-y-3 text-right">
+                  <div className="w-full rounded-2xl bg-[#0F1117] border border-amber-400/35 p-4 space-y-3 text-right">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
                         <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -625,13 +705,56 @@ export function BuzzerGame({
                       </span>
                     </div>
 
+                    <AiReviewBanner
+                      isHost={isHost}
+                      isEvaluating={isEvaluatingAi}
+                      hasEntries={
+                        Boolean(onEvaluateRoundWithAi) && typedAttempts.length > 0
+                      }
+                      review={game.aiReview}
+                      isReviewForCurrentRound={Boolean(
+                        game.aiReview &&
+                          game.aiReview.roundKey ===
+                            `${game.roundNumber}:${question.id}`,
+                      )}
+                      error={aiEvalError}
+                      onDismissError={onClearAiEvalError}
+                      onTriggerEvaluate={() => {
+                        if (!onEvaluateRoundWithAi || typedAttempts.length === 0) return;
+                        void onEvaluateRoundWithAi(
+                          {
+                            gameId: 'buzzer',
+                            roundKey: `${game.roundNumber}:${question.id}`,
+                            roundContext: {
+                              prompt: question.question,
+                              expectedAnswer: correctAnswerText,
+                              acceptedAnswers: question.acceptedAnswers,
+                            },
+                            entries: typedAttempts.map((att) => ({
+                              entryId: att.id,
+                              playerId: att.playerId,
+                              playerName: playerMap[att.playerId]?.name,
+                              text: att.submittedText ?? '',
+                            })),
+                          },
+                          true,
+                          { allowRetry: true },
+                        );
+                      }}
+                    />
+
                     <div className="space-y-2.5">
                       {typedAttempts.map((att) => {
                         const attPlayer = playerMap[att.playerId];
+                        const aiVerdict =
+                          game.aiReview?.roundKey ===
+                          `${game.roundNumber}:${question.id}`
+                            ? game.aiReview?.verdicts?.[att.id]
+                            : undefined;
                         return (
                           <div
                             key={`steal_review_${att.id}`}
-                            className="rounded-xl bg-[#161F33] border border-white/[0.08] p-3 space-y-2.5"
+                            className="rounded-xl bg-[#15171E] border border-white/[0.08] p-3 space-y-2.5"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-bold text-white">
@@ -645,7 +768,7 @@ export function BuzzerGame({
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                              <div className="rounded-lg bg-[#0E1525] border border-white/[0.06] px-2.5 py-2">
+                              <div className="rounded-lg bg-[#0F1117] border border-white/[0.06] px-2.5 py-2">
                                 <span className="text-[10px] text-slate-400 block">
                                   إجابة اللاعب
                                 </span>
@@ -662,6 +785,17 @@ export function BuzzerGame({
                                 </span>
                               </div>
                             </div>
+
+                            {aiVerdict && (
+                              <div className="rounded-lg bg-violet-500/10 border border-violet-400/25 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                                <span className="text-violet-200 leading-snug">
+                                  {aiVerdict.comment}
+                                </span>
+                                <span className="font-mono font-bold text-violet-200 shrink-0 tabular-nums">
+                                  {aiVerdict.score}/{aiVerdict.maxScore}
+                                </span>
+                              </div>
+                            )}
 
                             <div className="flex flex-wrap items-center justify-end gap-2">
                               <button
@@ -758,13 +892,13 @@ export function BuzzerGame({
                           }}
                           placeholder="اكتب الإجابة الصحيحة هنا..."
                           maxLength={80}
-                          className="flex-1 min-h-[52px] px-4 rounded-2xl bg-[#0E1525] border border-emerald-400/50 focus:border-emerald-300 text-white placeholder:text-slate-500 text-base font-semibold outline-none"
+                          className="flex-1 min-h-[52px] px-4 rounded-2xl bg-[#0F1117] border border-emerald-400/50 focus:border-emerald-300 text-white placeholder:text-slate-500 text-base font-semibold outline-none"
                         />
                         <motion.button
                           type="submit"
                           disabled={!typedAnswer.trim() || isSubmittingText}
                           whileTap={{ scale: 0.97 }}
-                          className="min-h-[52px] px-6 rounded-2xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                          className="min-h-[52px] px-6 rounded-2xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0B0C10] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                         >
                           <Send className="w-4 h-4" />
                           <span>إرسال الإجابة</span>
@@ -775,7 +909,7 @@ export function BuzzerGame({
                       </p>
                     </form>
                   ) : (
-                    <div className="p-5 rounded-2xl bg-[#0E1525] border border-white/[0.06] text-center space-y-2">
+                    <div className="p-5 rounded-2xl bg-[#0F1117] border border-white/[0.06] text-center space-y-2">
                       <Keyboard className="w-6 h-6 text-amber-400 mx-auto" />
                       <div className="text-sm font-semibold text-slate-200">
                         {activeBuzzerPlayer?.name ?? 'اللاعب'} يكتب إجابته الآن...
@@ -805,21 +939,21 @@ export function BuzzerGame({
                         onClick={() => void onSubmitAnswer({ optionIndex: idx })}
                         className={`min-h-[68px] p-4 rounded-2xl border text-right flex items-center gap-3 transition-colors ${
                           isMyAnswerTurn
-                            ? 'bg-[#0E1525] border-emerald-400/40 hover:border-emerald-400 hover:bg-[#131D32] text-white cursor-pointer'
-                            : 'bg-[#0E1525]/65 border-white/[0.06] text-slate-400 cursor-default'
+                            ? 'bg-[#0F1117] border-emerald-400/40 hover:border-emerald-400 hover:bg-[#171A23] text-white cursor-pointer'
+                            : 'bg-[#0F1117]/65 border-white/[0.06] text-slate-400 cursor-default'
                         } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300`}
                       >
                         <span
                           className={`w-8 h-8 rounded-xl font-display font-bold text-sm flex items-center justify-center shrink-0 ${
                             isMyAnswerTurn
-                              ? 'bg-emerald-400 text-[#0D1321]'
+                              ? 'bg-emerald-400 text-[#0B0C10]'
                               : 'bg-white/[0.07] text-slate-400'
                           }`}
                         >
                           {OPTION_LETTERS[idx]}
                         </span>
                         <span className="font-semibold text-sm sm:text-base leading-snug">
-                          {optionText}
+                          {stripParentheticalExtras(optionText)}
                         </span>
                       </motion.button>
                     ))}
@@ -858,7 +992,7 @@ export function BuzzerGame({
                       <div className="text-xs text-slate-300">
                         الإجابة الصحيحة:{' '}
                         <strong className="text-emerald-300">
-                          {summary.correctOptionText}
+                          {stripParentheticalExtras(summary.correctOptionText)}
                         </strong>
                       </div>
                     </div>
@@ -880,7 +1014,7 @@ export function BuzzerGame({
                             ? 'bg-emerald-500/15 border-emerald-400 text-white'
                             : hasWrongSelections
                               ? 'bg-rose-500/12 border-rose-400/45 text-rose-100'
-                              : 'bg-[#0E1525]/60 border-white/[0.05] text-slate-400'
+                              : 'bg-[#0F1117]/60 border-white/[0.05] text-slate-400'
                         }`}
                       >
                         <div className="w-full flex items-center justify-between gap-3">
@@ -888,16 +1022,16 @@ export function BuzzerGame({
                             <span
                               className={`w-7 h-7 rounded-lg font-display font-bold text-xs flex items-center justify-center shrink-0 ${
                                 isCorrect
-                                  ? 'bg-emerald-400 text-[#0D1321]'
+                                  ? 'bg-emerald-400 text-[#0B0C10]'
                                   : hasWrongSelections
-                                    ? 'bg-rose-400 text-[#0D1321]'
+                                    ? 'bg-rose-400 text-[#0B0C10]'
                                     : 'bg-white/[0.07] text-slate-400'
                               }`}
                             >
                               {OPTION_LETTERS[idx]}
                             </span>
                             <span className="text-sm font-semibold leading-snug">
-                              {optionText}
+                              {stripParentheticalExtras(optionText)}
                             </span>
                           </div>
                           {isCorrect && (
@@ -916,7 +1050,7 @@ export function BuzzerGame({
 
                 {/* Explanation */}
                 {summary.explanation && (
-                  <div className="p-4 rounded-2xl bg-[#0E1525] border border-white/[0.07] flex items-start gap-3">
+                  <div className="p-4 rounded-2xl bg-[#0F1117] border border-white/[0.07] flex items-start gap-3">
                     <Lightbulb className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                     <div className="space-y-1">
                       <div className="text-xs font-bold text-amber-300">معلومة سريعة</div>
@@ -938,6 +1072,45 @@ export function BuzzerGame({
                         </span>
                       )}
                     </div>
+
+                    {isTypingRound && typedAttempts.length > 0 && (
+                      <AiReviewBanner
+                        isHost={isHost}
+                        isEvaluating={isEvaluatingAi}
+                        hasEntries={Boolean(onEvaluateRoundWithAi)}
+                        review={game.aiReview}
+                        isReviewForCurrentRound={Boolean(
+                          game.aiReview &&
+                            game.aiReview.roundKey ===
+                              `${game.roundNumber}:${question.id}`,
+                        )}
+                        error={aiEvalError}
+                        onDismissError={onClearAiEvalError}
+                        onTriggerEvaluate={() => {
+                          if (!onEvaluateRoundWithAi) return;
+                          void onEvaluateRoundWithAi(
+                            {
+                              gameId: 'buzzer',
+                              roundKey: `${game.roundNumber}:${question.id}`,
+                              roundContext: {
+                                prompt: question.question,
+                                expectedAnswer: correctAnswerText,
+                                acceptedAnswers: question.acceptedAnswers,
+                              },
+                              entries: typedAttempts.map((att) => ({
+                                entryId: att.id,
+                                playerId: att.playerId,
+                                playerName: playerMap[att.playerId]?.name,
+                                text: att.submittedText ?? '',
+                              })),
+                            },
+                            true,
+                            { allowRetry: true },
+                          );
+                        }}
+                      />
+                    )}
+
                     <div className="space-y-2.5">
                       {summary.attempts.map((att, idx) => {
                         const p = playerMap[att.playerId];
@@ -956,12 +1129,14 @@ export function BuzzerGame({
                           !isTypingRound &&
                           typeof att.optionIndex === 'number' &&
                           att.optionIndex >= 0
-                            ? game.currentQuestion.options[att.optionIndex] ?? null
+                            ? game.currentQuestion.options[att.optionIndex]
+                              ? stripParentheticalExtras(game.currentQuestion.options[att.optionIndex])
+                              : null
                             : null;
                         return (
                           <div
                             key={att.id}
-                            className="p-3 rounded-xl bg-[#0E1525] border border-white/[0.07] space-y-2.5"
+                            className="p-3 rounded-xl bg-[#0F1117] border border-white/[0.07] space-y-2.5"
                           >
                             <div className="flex items-center justify-between gap-2.5">
                               <div className="flex items-center gap-2.5 min-w-0">
@@ -1025,10 +1200,25 @@ export function BuzzerGame({
                               </span>
                             </div>
 
+                            {hasTypedText &&
+                              game.aiReview?.roundKey ===
+                                `${game.roundNumber}:${question.id}` &&
+                              game.aiReview.verdicts?.[att.id] && (
+                                <div className="rounded-lg bg-violet-500/10 border border-violet-400/25 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                                  <span className="text-violet-200 leading-snug">
+                                    {game.aiReview.verdicts[att.id].comment}
+                                  </span>
+                                  <span className="font-mono font-bold text-violet-200 shrink-0 tabular-nums">
+                                    {game.aiReview.verdicts[att.id].score}/
+                                    {game.aiReview.verdicts[att.id].maxScore}
+                                  </span>
+                                </div>
+                              )}
+
                             {canHostReview && (
                               <>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                                  <div className="rounded-lg bg-[#161F33] border border-white/[0.06] px-2.5 py-1.5">
+                                  <div className="rounded-lg bg-[#15171E] border border-white/[0.06] px-2.5 py-1.5">
                                     <span className="text-[10px] text-slate-400 block">
                                       إجابة اللاعب
                                     </span>
@@ -1101,7 +1291,7 @@ export function BuzzerGame({
                         cancelAutoAdvance();
                         void onNextRound();
                       }}
-                      className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[48px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <span>
                         {game.roundNumber >= game.totalRounds
@@ -1124,7 +1314,7 @@ export function BuzzerGame({
         </div>
 
         {/* Live Leaderboard & Buzzer Status Sidebar */}
-        <aside className="lg:col-span-4 rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-4">
+        <aside className="lg:col-span-4 rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
               <Trophy className="w-4 h-4 text-amber-400" />
@@ -1151,7 +1341,7 @@ export function BuzzerGame({
                       ? 'bg-emerald-500/15 border-emerald-400/50'
                       : isMe
                         ? 'bg-amber-400/10 border-amber-400/35'
-                        : 'bg-[#0E1525] border-white/[0.06]'
+                        : 'bg-[#0F1117] border-white/[0.06]'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">

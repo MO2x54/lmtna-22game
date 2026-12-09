@@ -29,12 +29,15 @@ import {
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { sound } from '../../lib/sound';
 import { validateWordRushSubmission } from '../../lib/wordRushEngine';
+import type { AiEvaluateRoundRequest } from '../../lib/aiQuizGenerator';
 import type {
+  AiRoundEvaluation,
   Player,
   RoomState,
   WordRushGameState,
   WordRushWordItem,
 } from '../../types/game';
+import { AiReviewBanner } from '../AiReviewBanner';
 import { WinnerPodium } from '../WinnerPodium';
 
 interface WordRushGameProps {
@@ -43,6 +46,14 @@ interface WordRushGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
+  isEvaluatingAi?: boolean;
+  aiEvalError?: string | null;
+  onClearAiEvalError?: () => void;
+  onEvaluateRoundWithAi?: (
+    request: AiEvaluateRoundRequest,
+    applyRulings?: boolean,
+    options?: { silentOnUnavailable?: boolean; allowRetry?: boolean },
+  ) => Promise<AiRoundEvaluation | null>;
   onStartLetterRound: (letter: string, durationSec?: number) => Promise<void> | void;
   onAddWord: (text: string) => Promise<void> | void;
   onRemoveWord: (wordId: string) => Promise<void> | void;
@@ -73,6 +84,10 @@ export function WordRushGame({
   players,
   currentPlayerId,
   isHost,
+  isEvaluatingAi = false,
+  aiEvalError = null,
+  onClearAiEvalError,
+  onEvaluateRoundWithAi,
   onStartLetterRound,
   onAddWord,
   onRemoveWord,
@@ -101,6 +116,7 @@ export function WordRushGame({
   usedLettersRef.current = game.usedLetters ?? [];
   const lastWritingRoundKeyRef = useRef<string | null>(null);
   const autoEndRoundKeyRef = useRef<string | null>(null);
+  const autoAiEvalKeyRef = useRef<string | null>(null);
   const phaseSoundRef = useRef<string>('');
 
   const playerMap = useMemo(() => {
@@ -218,6 +234,49 @@ export function WordRushGame({
     autoEndRoundKeyRef.current = roundKey;
     void onEndWriting();
   }, [isHost, game.phase, game.roundNumber, game.startedAt, remainingMs, onEndWriting]);
+
+  // Auto-evaluate player words via AI when review starts (host driven)
+  useEffect(() => {
+    if (!isHost || game.phase !== 'review' || !onEvaluateRoundWithAi) return;
+    const evalRoundKey = `${game.startedAt}:${game.roundNumber}:${game.currentLetter}`;
+    if (game.aiReview?.roundKey === evalRoundKey) return;
+    if (autoAiEvalKeyRef.current === evalRoundKey) return;
+
+    const entries = players.flatMap((player) => {
+      const words = Array.isArray(game.wordsByPlayer?.[player.id])
+        ? game.wordsByPlayer[player.id]
+        : [];
+      return words.map((w) => ({
+        entryId: w.id,
+        playerId: player.id,
+        playerName: player.name,
+        text: w.text,
+      }));
+    });
+    if (entries.length === 0) return;
+
+    autoAiEvalKeyRef.current = evalRoundKey;
+    void onEvaluateRoundWithAi(
+      {
+        gameId: 'word-rush',
+        roundKey: evalRoundKey,
+        roundContext: { letter: game.currentLetter },
+        entries,
+      },
+      true,
+      { silentOnUnavailable: true },
+    );
+  }, [
+    isHost,
+    game.phase,
+    game.startedAt,
+    game.roundNumber,
+    game.currentLetter,
+    game.aiReview,
+    game.wordsByPlayer,
+    players,
+    onEvaluateRoundWithAi,
+  ]);
 
   // Auto-clear gentle validation feedback after 3s
   useEffect(() => {
@@ -367,7 +426,7 @@ export function WordRushGame({
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs shrink-0 ${
                   isMe
                     ? 'bg-amber-400/12 border-amber-400/35 text-amber-100'
-                    : 'bg-[#0E1525] border-white/10 text-slate-200'
+                    : 'bg-[#0F1117] border-white/10 text-slate-200'
                 }`}
               >
                 {idx === 0 && pts > 0 && (
@@ -424,7 +483,7 @@ export function WordRushGame({
               </div>
 
               {/* Giant Selected Letter Preview */}
-              <div className="flex flex-col sm:flex-row items-center justify-center gap-5 p-4 rounded-2xl bg-[#0E1525] border border-amber-400/25">
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-5 p-4 rounded-2xl bg-[#0F1117] border border-amber-400/25">
                 <div className="w-24 h-24 rounded-2xl bg-gradient-to-br from-amber-400/25 to-orange-500/20 border-2 border-amber-400/60 flex items-center justify-center shadow-[0_0_30px_rgba(251,191,36,0.2)]">
                   <span className="text-5xl font-black text-amber-300">
                     {selectedSetupLetter}
@@ -447,7 +506,7 @@ export function WordRushGame({
                           }}
                           className={`min-h-[36px] px-3 rounded-xl text-xs font-extrabold tabular-nums transition-all cursor-pointer ${
                             active
-                              ? 'bg-amber-400 text-[#0D1321] shadow-sm'
+                              ? 'bg-[#C81E2B] text-white shadow-sm'
                               : 'bg-[#131B2E] border border-white/10 text-slate-300 hover:border-amber-400/40'
                           }`}
                         >
@@ -474,10 +533,10 @@ export function WordRushGame({
                       }}
                       className={`h-11 rounded-xl text-lg font-black transition-all cursor-pointer relative flex items-center justify-center ${
                         isSelected
-                          ? 'bg-amber-400 text-[#0D1321] scale-105 shadow-[0_0_16px_rgba(251,191,36,0.35)]'
+                          ? 'bg-[#C81E2B] text-white scale-105 shadow-[0_0_16px_rgba(251,191,36,0.35)]'
                           : wasUsed
-                            ? 'bg-[#0E1525]/60 border border-white/5 text-slate-500 hover:text-slate-300 hover:border-white/20'
-                            : 'bg-[#0E1525] border border-white/10 text-white hover:border-amber-400/50 hover:bg-amber-400/10'
+                            ? 'bg-[#0F1117]/60 border border-white/5 text-slate-500 hover:text-slate-300 hover:border-white/20'
+                            : 'bg-[#0F1117] border border-white/10 text-white hover:border-amber-400/50 hover:bg-amber-400/10'
                       }`}
                       title={wasUsed ? 'تم لعب هذا الحرف من قبل' : `حرف ${letter}`}
                     >
@@ -495,7 +554,7 @@ export function WordRushGame({
                 onClick={() =>
                   void onStartLetterRound(selectedSetupLetter, durationDraft)
                 }
-                className="w-full min-h-[52px] rounded-2xl bg-gradient-to-l from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-[#0D1321] font-black text-base inline-flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(251,191,36,0.25)] transition-all cursor-pointer"
+                className="w-full min-h-[52px] rounded-2xl bg-gradient-to-l from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-[#0B0C10] font-black text-base inline-flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(251,191,36,0.25)] transition-all cursor-pointer"
               >
                 <Flame className="w-5 h-5" />
                 <span>ابدأ الجولة بحرف «{selectedSetupLetter}»</span>
@@ -528,7 +587,7 @@ export function WordRushGame({
                   key={game.currentLetter}
                   initial={{ scale: 0.75, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
-                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-[#0D1321] flex items-center justify-center shadow-[0_0_28px_rgba(251,191,36,0.35)] shrink-0"
+                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-[#0B0C10] flex items-center justify-center shadow-[0_0_28px_rgba(251,191,36,0.35)] shrink-0"
                 >
                   <span className="text-4xl sm:text-5xl font-black leading-none">
                     {game.currentLetter}
@@ -550,7 +609,7 @@ export function WordRushGame({
               {/* Timer + Host Stop */}
               <div className="flex items-center gap-2.5 mr-auto sm:mr-0">
                 {room.timerEnabled === false || remainingSec === null ? (
-                  <div className="px-3.5 py-2 rounded-2xl bg-[#0E1525] border border-white/10 text-slate-200 inline-flex items-center gap-2 text-sm font-extrabold">
+                  <div className="px-3.5 py-2 rounded-2xl bg-[#0F1117] border border-white/10 text-slate-200 inline-flex items-center gap-2 text-sm font-extrabold">
                     <InfinityIcon className="w-4 h-4 text-amber-300" />
                     <span>وقت مفتوح</span>
                   </div>
@@ -561,7 +620,7 @@ export function WordRushGame({
                         ? 'bg-rose-500/20 border-rose-400/60 text-rose-200 animate-pulse'
                         : remainingSec <= 12
                           ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                          : 'bg-[#0E1525] border-white/15 text-white'
+                          : 'bg-[#0F1117] border-white/15 text-white'
                     }`}
                   >
                     <Clock className="w-5 h-5 shrink-0" />
@@ -623,12 +682,12 @@ export function WordRushGame({
                     if (inputFeedback) setInputFeedback(null);
                   }}
                   placeholder={`اكتب كلمة تبدأ بحرف «${game.currentLetter}» واضغط Enter...`}
-                  className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#0A0F1D] border border-white/15 focus:border-amber-400/70 focus:outline-none text-white placeholder:text-slate-500 text-base font-bold"
+                  className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#0A0F1D] border border-white/15 focus:border-red-500/70 focus:outline-none text-white placeholder:text-slate-500 text-base font-bold"
                 />
                 <button
                   type="submit"
                   disabled={isSubmittingWord || !wordInput.trim()}
-                  className="min-h-[50px] px-5 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-45 disabled:hover:bg-amber-400 text-[#0D1321] font-black text-sm sm:text-base inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  className="min-h-[50px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-45 disabled:hover:bg-[#C81E2B] text-white font-black text-sm sm:text-base inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
                 >
                   <Plus className="w-5 h-5" />
                   <span>إضافة</span>
@@ -671,7 +730,7 @@ export function WordRushGame({
               </div>
 
               {myWords.length === 0 ? (
-                <div className="rounded-2xl bg-[#0E1525] border border-dashed border-white/10 py-10 px-4 text-center space-y-1.5">
+                <div className="rounded-2xl bg-[#0F1117] border border-dashed border-white/10 py-10 px-4 text-center space-y-1.5">
                   <p className="text-sm font-bold text-slate-300">
                     لم تضف أي كلمة بعد!
                   </p>
@@ -689,7 +748,7 @@ export function WordRushGame({
                         initial={{ opacity: 0, scale: 0.85 }}
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0, scale: 0.8 }}
-                        className="inline-flex items-center gap-2 pl-2 pr-3 py-2 rounded-xl bg-[#0E1525] border border-white/12 text-white text-sm font-extrabold"
+                        className="inline-flex items-center gap-2 pl-2 pr-3 py-2 rounded-xl bg-[#0F1117] border border-white/12 text-white text-sm font-extrabold"
                       >
                         <span>{item.text}</span>
                         <button
@@ -730,7 +789,7 @@ export function WordRushGame({
                       className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border ${
                         isMe
                           ? 'bg-amber-400/10 border-amber-400/30'
-                          : 'bg-[#0E1525] border-white/8'
+                          : 'bg-[#0F1117] border-white/8'
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
@@ -798,7 +857,7 @@ export function WordRushGame({
             </div>
 
             {/* Live Projected Leader Strip */}
-            <div className="rounded-2xl bg-[#0E1525] border border-white/10 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+            <div className="rounded-2xl bg-[#0F1117] border border-white/10 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
               <div className="flex items-center gap-2 text-slate-300 font-bold">
                 <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>النتيجة المتوقعة حالياً:</span>
@@ -823,6 +882,46 @@ export function WordRushGame({
               )}
             </div>
           </div>
+
+          {/* AI Evaluation Banner */}
+          <AiReviewBanner
+            isHost={isHost}
+            isEvaluating={isEvaluatingAi}
+            hasEntries={
+              Boolean(onEvaluateRoundWithAi) &&
+              reviewProjection.rows.some((r) => r.words.length > 0)
+            }
+            review={game.aiReview}
+            isReviewForCurrentRound={Boolean(
+              game.aiReview &&
+                game.aiReview.roundKey ===
+                  `${game.startedAt}:${game.roundNumber}:${game.currentLetter}`,
+            )}
+            error={aiEvalError}
+            onDismissError={onClearAiEvalError}
+            onTriggerEvaluate={() => {
+              if (!onEvaluateRoundWithAi) return;
+              const entries = reviewProjection.rows.flatMap(({ player, words }) =>
+                words.map((w) => ({
+                  entryId: w.id,
+                  playerId: player.id,
+                  playerName: player.name,
+                  text: w.text,
+                })),
+              );
+              if (entries.length === 0) return;
+              void onEvaluateRoundWithAi(
+                {
+                  gameId: 'word-rush',
+                  roundKey: `${game.startedAt}:${game.roundNumber}:${game.currentLetter}`,
+                  roundContext: { letter: game.currentLetter },
+                  entries,
+                },
+                true,
+                { allowRetry: true },
+              );
+            }}
+          />
 
           {/* Player Word Review Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -908,13 +1007,22 @@ export function WordRushGame({
 
                     {/* Word Chips */}
                     {words.length === 0 ? (
-                      <div className="rounded-2xl bg-[#0E1525] border border-white/5 py-6 text-center text-xs font-semibold text-slate-500">
+                      <div className="rounded-2xl bg-[#0F1117] border border-white/5 py-6 text-center text-xs font-semibold text-slate-500">
                         لم يكتب أي كلمة في هذه الجولة
                       </div>
                     ) : (
                       <div className="flex flex-wrap gap-2">
                         {words.map((w) => {
                           const approved = w.approved;
+                          const isCurrentAiReview = Boolean(
+                            game.aiReview &&
+                              game.aiReview.roundKey ===
+                                `${game.startedAt}:${game.roundNumber}:${game.currentLetter}`,
+                          );
+                          const aiVerdict = isCurrentAiReview
+                            ? game.aiReview?.verdicts?.[w.id]
+                            : undefined;
+                          const subComment = aiVerdict?.comment || w.autoFlagReason;
                           return (
                             <button
                               key={w.id}
@@ -943,15 +1051,20 @@ export function WordRushGame({
                                 >
                                   {w.text}
                                 </span>
-                                {w.autoFlagReason && (
+                                {subComment && (
                                   <span
                                     className={`text-[10px] font-bold mt-0.5 ${
                                       approved
-                                        ? 'text-amber-300/90'
+                                        ? aiVerdict
+                                          ? 'text-violet-300/90'
+                                          : 'text-amber-300/90'
                                         : 'text-rose-300/90'
                                     }`}
                                   >
-                                    {w.autoFlagReason}
+                                    {subComment}
+                                    {aiVerdict
+                                      ? ` (${aiVerdict.score}/${aiVerdict.maxScore})`
+                                      : ''}
                                   </span>
                                 )}
                               </div>
@@ -1037,6 +1150,20 @@ export function WordRushGame({
             )}
           </div>
 
+          <AiReviewBanner
+            isHost={false}
+            isEvaluating={false}
+            hasEntries={false}
+            review={game.aiReview}
+            isReviewForCurrentRound={Boolean(
+              game.aiReview &&
+                game.aiReview.roundKey ===
+                  `${game.startedAt}:${game.roundNumber}:${game.currentLetter}`,
+            )}
+            error={null}
+            onTriggerEvaluate={() => {}}
+          />
+
           {/* Detailed Round Breakdown & Overall Leaderboard */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* This Round Breakdown */}
@@ -1056,7 +1183,7 @@ export function WordRushGame({
                       className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border ${
                         entry.isRoundWinner
                           ? 'bg-emerald-500/12 border-emerald-400/40'
-                          : 'bg-[#0E1525] border-white/8'
+                          : 'bg-[#0F1117] border-white/8'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -1109,7 +1236,7 @@ export function WordRushGame({
                       className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border ${
                         idx === 0 && pts > 0
                           ? 'bg-amber-400/12 border-amber-400/35'
-                          : 'bg-[#0E1525] border-white/8'
+                          : 'bg-[#0F1117] border-white/8'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -1184,8 +1311,8 @@ export function WordRushGame({
                           }}
                           className={`min-h-[34px] px-3 rounded-xl text-xs font-extrabold tabular-nums transition-colors cursor-pointer ${
                             active
-                              ? 'bg-amber-400 text-[#0D1321]'
-                              : 'bg-[#0E1525] border border-white/10 text-slate-300 hover:border-amber-400/40'
+                              ? 'bg-[#C81E2B] text-white'
+                              : 'bg-[#0F1117] border border-white/10 text-slate-300 hover:border-amber-400/40'
                           }`}
                         >
                           {sec} ث
@@ -1196,7 +1323,7 @@ export function WordRushGame({
 
                   {/* Optional Next Letter Picker */}
                   {showNextLetterPicker && game.letterMode !== 'host-pick' && (
-                    <div className="p-3 rounded-2xl bg-[#0E1525] border border-white/10 space-y-2">
+                    <div className="p-3 rounded-2xl bg-[#0F1117] border border-white/10 space-y-2">
                       <div className="flex items-center justify-between text-xs text-slate-400">
                         <span>اختر حرفاً للجولة القادمة أو اتركه عشوائياً</span>
                         {overrideNextLetter && (
@@ -1223,7 +1350,7 @@ export function WordRushGame({
                               }}
                               className={`h-9 rounded-lg text-sm font-black transition-all cursor-pointer ${
                                 isSelected
-                                  ? 'bg-amber-400 text-[#0D1321]'
+                                  ? 'bg-[#C81E2B] text-white'
                                   : wasUsed
                                     ? 'bg-[#131B2E]/60 text-slate-500 border border-white/5'
                                     : 'bg-[#131B2E] text-white border border-white/10 hover:border-amber-400/45'
@@ -1247,7 +1374,7 @@ export function WordRushGame({
                     nextLetter: overrideNextLetter || undefined,
                   })
                 }
-                className="w-full min-h-[52px] rounded-2xl bg-gradient-to-l from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-[#0D1321] font-black text-base inline-flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(251,191,36,0.25)] cursor-pointer transition-all"
+                className="w-full min-h-[52px] rounded-2xl bg-gradient-to-l from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-[#0B0C10] font-black text-base inline-flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(251,191,36,0.25)] cursor-pointer transition-all"
               >
                 <span>
                   {game.roundNumber >= game.totalRounds

@@ -662,6 +662,7 @@ export function applyNextMazadRound(
     reviewEndsAt: null,
     answers: [],
     roundSummary: null,
+    aiReview: null,
   };
 }
 

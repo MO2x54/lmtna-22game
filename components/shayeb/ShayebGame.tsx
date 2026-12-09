@@ -88,10 +88,10 @@ function MiniFaceDownFan({
               }}
               className={`w-5 h-7 rounded-[5px] border shadow-sm block ${
                 highlightTone === 'donor'
-                  ? 'bg-gradient-to-br from-sky-500/45 via-[#1C2C4D] to-[#0E1525] border-sky-300/75'
+                  ? 'bg-gradient-to-br from-sky-500/45 via-[#1C2C4D] to-[#0F1117] border-sky-300/75'
                   : highlightTone === 'turn'
-                    ? 'bg-gradient-to-br from-amber-400/40 via-[#202C49] to-[#0E1525] border-amber-300/70'
-                    : 'bg-gradient-to-br from-[#233252] to-[#0E1525] border-white/20'
+                    ? 'bg-gradient-to-br from-amber-400/40 via-[#202C49] to-[#0F1117] border-amber-300/70'
+                    : 'bg-gradient-to-br from-[#233252] to-[#0F1117] border-white/20'
               }`}
             />
           );
@@ -210,7 +210,7 @@ function PlayingCardFace({
         {isNewlyDrawn && !isSelected && (
           <span
             dir="rtl"
-            className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-amber-400 text-[#0D1321] text-[9px] font-display font-extrabold whitespace-nowrap shadow"
+            className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-[#C81E2B] text-white text-[9px] font-display font-extrabold whitespace-nowrap shadow"
           >
             مسحوبة
           </span>
@@ -218,7 +218,7 @@ function PlayingCardFace({
         {isPairable && !isNewlyDrawn && !isSelected && (
           <span
             dir="rtl"
-            className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-emerald-400 text-[#0D1321] text-[9px] font-display font-extrabold whitespace-nowrap shadow"
+            className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-emerald-400 text-[#0B0C10] text-[9px] font-display font-extrabold whitespace-nowrap shadow"
           >
             زوج
           </span>
@@ -236,7 +236,7 @@ function PlayingCardFace({
             {suit.symbol}
           </span>
           {isShayeb && (
-            <span className="mt-1 px-1.5 py-0.5 rounded bg-amber-500 text-[#0D1321] text-[9px] font-display font-extrabold">
+            <span className="mt-1 px-1.5 py-0.5 rounded bg-amber-500 text-[#0B0C10] text-[9px] font-display font-extrabold">
               الشايب
             </span>
           )}
@@ -469,7 +469,7 @@ export function ShayebGame({
       className="max-w-5xl mx-auto px-3.5 sm:px-6 py-4 sm:py-7 space-y-4 sm:space-y-5"
     >
       {/* Compact Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-[#161F33] border border-white/[0.08] px-4 py-3 sm:px-5 sm:py-3.5">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-[#15171E] border border-white/[0.08] px-4 py-3 sm:px-5 sm:py-3.5">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
             <Crown className="w-5 h-5" />
@@ -490,7 +490,7 @@ export function ShayebGame({
             <button
               type="button"
               onClick={onRestartGame}
-              className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] text-xs font-display font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white text-xs font-display font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>توزيع جديد</span>
@@ -536,7 +536,7 @@ export function ShayebGame({
                           ? 'bg-sky-500/12 border-sky-400/60 shadow-md shadow-sky-500/10'
                           : isSafe
                             ? 'bg-emerald-500/10 border-emerald-400/35'
-                            : 'bg-[#161F33]/90 border-white/[0.08]'
+                            : 'bg-[#15171E]/90 border-white/[0.08]'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -656,8 +656,8 @@ export function ShayebGame({
                               aria-label={`سحب الورقة رقم ${idx + 1} من ${donorPlayer?.name ?? 'اللاعب'}`}
                               className={`w-12 h-18 sm:w-14 sm:h-21 rounded-xl border-2 flex items-center justify-center shadow-md select-none ${
                                 canDrawFromDonor
-                                  ? 'bg-gradient-to-br from-amber-500/25 via-[#1C2A48] to-[#0E1525] border-amber-400/75 hover:border-amber-300 cursor-pointer'
-                                  : 'bg-gradient-to-br from-[#1A2640] to-[#0E1525] border-white/15 opacity-70 cursor-default'
+                                  ? 'bg-gradient-to-br from-amber-500/25 via-[#1C2A48] to-[#0F1117] border-amber-400/75 hover:border-amber-300 cursor-pointer'
+                                  : 'bg-gradient-to-br from-[#1B171D] to-[#0F1117] border-white/15 opacity-70 cursor-default'
                               }`}
                             >
                               <span className="font-display font-extrabold text-base sm:text-lg text-amber-300/85">
@@ -699,7 +699,7 @@ export function ShayebGame({
 
           {/* Bottom Seat: Current Player's Hand & Pair Drop Zone */}
           <section
-            className={`rounded-3xl bg-[#161F33] border p-4 sm:p-5 space-y-3.5 transition-colors ${
+            className={`rounded-3xl bg-[#15171E] border p-4 sm:p-5 space-y-3.5 transition-colors ${
               isMyTurn
                 ? 'border-amber-400/60 shadow-lg shadow-amber-500/10'
                 : 'border-white/[0.08]'
@@ -768,7 +768,7 @@ export function ShayebGame({
                       ? 'bg-emerald-500/20 border-emerald-300'
                       : isWaitingMyPairDrop
                         ? 'bg-emerald-500/10 border-emerald-400/60'
-                        : 'bg-[#0E1525]/80 border-emerald-400/35'
+                        : 'bg-[#0F1117]/80 border-emerald-400/35'
                   }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -786,7 +786,7 @@ export function ShayebGame({
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleDropPairAction([c1.id, c2.id])}
-                          className="min-h-[38px] px-3.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 text-[#0D1321] text-xs font-display font-extrabold inline-flex items-center gap-1.5 shadow transition-colors cursor-pointer"
+                          className="min-h-[38px] px-3.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 text-[#0B0C10] text-xs font-display font-extrabold inline-flex items-center gap-1.5 shadow transition-colors cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
                           <span dir="ltr">

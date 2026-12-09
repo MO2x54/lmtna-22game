@@ -32,6 +32,7 @@ interface WouldYouRatherGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
+  isGeneratingQuestions?: boolean;
   onCastVote: (choice: WyrChoice) => void;
   onRevealRound: () => void;
   onNextRound: () => void;
@@ -52,6 +53,7 @@ export function WouldYouRatherGame({
   players,
   currentPlayerId,
   isHost,
+  isGeneratingQuestions = false,
   onCastVote,
   onRevealRound,
   onNextRound,
@@ -169,7 +171,7 @@ export function WouldYouRatherGame({
       className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6"
     >
       {/* Top Stage Header */}
-      <header className="rounded-3xl bg-[#161F33] border border-white/[0.08] px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+      <header className="rounded-3xl bg-[#15171E] border border-white/[0.08] px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-amber-400/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
             <Scale className="w-5 h-5" />
@@ -201,7 +203,7 @@ export function WouldYouRatherGame({
               className={`min-h-[42px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                 showCustomForm
                   ? 'bg-amber-400/15 border border-amber-400 text-amber-200'
-                  : 'bg-[#0E1525] border border-white/10 hover:border-amber-400/40 text-slate-200'
+                  : 'bg-[#0F1117] border border-white/10 hover:border-amber-400/40 text-slate-200'
               }`}
             >
               {showCustomForm ? (
@@ -229,7 +231,7 @@ export function WouldYouRatherGame({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.18 }}
-            className="rounded-3xl bg-[#161F33] border border-amber-400/30 p-5"
+            className="rounded-3xl bg-[#15171E] border border-amber-400/30 p-5"
           >
             <WyrCustomQuestionForm
               customQuestions={room.customWyrQuestions ?? []}
@@ -253,7 +255,7 @@ export function WouldYouRatherGame({
             className="space-y-6"
           >
             {/* Question Lead + Countdown */}
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-amber-300 tabular-nums">
                   السؤال {game.roundNumber} من {game.totalRounds} · صوّت سراً
@@ -271,7 +273,7 @@ export function WouldYouRatherGame({
                   className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl border self-start sm:self-center shrink-0 tabular-nums transition-colors ${
                     isUrgent
                       ? 'bg-rose-500/15 border-rose-400/45 text-rose-200'
-                      : 'bg-[#0E1525] border-white/[0.08] text-amber-300'
+                      : 'bg-[#0F1117] border-white/[0.08] text-amber-300'
                   }`}
                 >
                   <Clock className="w-4 h-4 shrink-0" />
@@ -280,7 +282,7 @@ export function WouldYouRatherGame({
                   </span>
                 </div>
               ) : (
-                <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl border bg-[#0E1525] border-white/[0.08] text-amber-300 self-start sm:self-center shrink-0">
+                <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl border bg-[#0F1117] border-white/[0.08] text-amber-300 self-start sm:self-center shrink-0">
                   <Clock className="w-4 h-4 shrink-0" />
                   <span className="text-xs font-bold">بدون مؤقت</span>
                 </div>
@@ -295,10 +297,10 @@ export function WouldYouRatherGame({
                 whileTap={{ scale: 0.985 }}
                 onClick={() => onCastVote('A')}
                 aria-pressed={myVote === 'A'}
-                className={`min-h-[190px] sm:min-h-[220px] p-6 sm:p-8 rounded-3xl text-right flex flex-col justify-between gap-5 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                className={`min-h-[190px] sm:min-h-[220px] p-6 sm:p-8 rounded-3xl text-right flex flex-col justify-between gap-5 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
                   myVote === 'A'
                     ? 'bg-amber-400/15 border-2 border-amber-400 shadow-lg shadow-amber-500/15'
-                    : 'bg-[#161F33] border border-white/[0.09] hover:border-amber-400/50'
+                    : 'bg-[#15171E] border border-white/[0.09] hover:border-amber-400/50'
                 }`}
               >
                 <div className="flex items-center justify-between gap-3 w-full">
@@ -329,7 +331,7 @@ export function WouldYouRatherGame({
                 className={`min-h-[190px] sm:min-h-[220px] p-6 sm:p-8 rounded-3xl text-right flex flex-col justify-between gap-5 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${
                   myVote === 'B'
                     ? 'bg-sky-400/15 border-2 border-sky-400 shadow-lg shadow-sky-500/15'
-                    : 'bg-[#161F33] border border-white/[0.09] hover:border-sky-400/50'
+                    : 'bg-[#15171E] border border-white/[0.09] hover:border-sky-400/50'
                 }`}
               >
                 <div className="flex items-center justify-between gap-3 w-full">
@@ -353,7 +355,7 @@ export function WouldYouRatherGame({
             </div>
 
             {/* Live Participation Strip (WITHOUT spoiling A vs B!) */}
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-sm font-semibold text-slate-200 tabular-nums">
                   حالة التصويت:{' '}
@@ -389,7 +391,7 @@ export function WouldYouRatherGame({
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium ${
                         voted
                           ? 'bg-emerald-500/12 border-emerald-400/30 text-emerald-200'
-                          : 'bg-[#0E1525] border-white/[0.06] text-slate-400'
+                          : 'bg-[#0F1117] border-white/[0.06] text-slate-400'
                       }`}
                     >
                       <span aria-hidden="true">{av.emoji}</span>
@@ -421,7 +423,7 @@ export function WouldYouRatherGame({
             className="space-y-6"
           >
             {/* Majority Summary Banner */}
-            <section className="rounded-3xl bg-[#161F33] border border-amber-400/30 p-5 sm:p-6 text-center space-y-2">
+            <section className="rounded-3xl bg-[#15171E] border border-amber-400/30 p-5 sm:p-6 text-center space-y-2">
               <p className="text-xs font-semibold text-amber-300 tabular-nums">
                 نتائج الجولة {game.roundNumber} من {game.totalRounds} · {result.totalVotesCast}{' '}
                 {result.totalVotesCast === 1 ? 'صوت' : 'أصوات'}
@@ -451,7 +453,7 @@ export function WouldYouRatherGame({
                 className={`rounded-3xl p-5 sm:p-6 space-y-4 border ${
                   result.majorityChoice === 'A'
                     ? 'bg-amber-400/10 border-amber-400/50'
-                    : 'bg-[#161F33] border-white/[0.08]'
+                    : 'bg-[#15171E] border-white/[0.08]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -476,7 +478,7 @@ export function WouldYouRatherGame({
                 </p>
 
                 {/* Percentage Bar */}
-                <div className="h-3 rounded-full bg-[#0E1525] overflow-hidden">
+                <div className="h-3 rounded-full bg-[#0F1117] overflow-hidden">
                   <motion.div
                     initial={{ width: 0 }}
                     animate={{ width: `${result.percentA}%` }}
@@ -501,7 +503,7 @@ export function WouldYouRatherGame({
                         return (
                           <span
                             key={id}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#0E1525] border border-white/[0.07] text-xs text-slate-100 font-medium"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#0F1117] border border-white/[0.07] text-xs text-slate-100 font-medium"
                           >
                             <span aria-hidden="true">{av.emoji}</span>
                             <span>{p.name}</span>
@@ -523,7 +525,7 @@ export function WouldYouRatherGame({
                 className={`rounded-3xl p-5 sm:p-6 space-y-4 border ${
                   result.majorityChoice === 'B'
                     ? 'bg-sky-400/10 border-sky-400/50'
-                    : 'bg-[#161F33] border-white/[0.08]'
+                    : 'bg-[#15171E] border-white/[0.08]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -548,7 +550,7 @@ export function WouldYouRatherGame({
                 </p>
 
                 {/* Percentage Bar */}
-                <div className="h-3 rounded-full bg-[#0E1525] overflow-hidden">
+                <div className="h-3 rounded-full bg-[#0F1117] overflow-hidden">
                   <motion.div
                     initial={{ width: 0 }}
                     animate={{ width: `${result.percentB}%` }}
@@ -573,7 +575,7 @@ export function WouldYouRatherGame({
                         return (
                           <span
                             key={id}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#0E1525] border border-white/[0.07] text-xs text-slate-100 font-medium"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#0F1117] border border-white/[0.07] text-xs text-slate-100 font-medium"
                           >
                             <span aria-hidden="true">{av.emoji}</span>
                             <span>{p.name}</span>
@@ -592,7 +594,7 @@ export function WouldYouRatherGame({
             </div>
 
             {/* Discussion & Next Round Controls */}
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-0.5">
                 <p className="text-sm font-bold text-white">وقت النقاش والضحك!</p>
                 <p className="text-xs text-slate-400 tabular-nums">
@@ -619,7 +621,7 @@ export function WouldYouRatherGame({
                         sound.click();
                         setIsDiscussionPaused((prev) => !prev);
                       }}
-                      className="min-h-[46px] px-4 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[46px] px-4 rounded-2xl bg-[#0F1117] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       {isDiscussionPaused ? (
                         <>
@@ -642,7 +644,7 @@ export function WouldYouRatherGame({
                       cancelAutoAdvance();
                       onNextRound();
                     }}
-                    className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="min-h-[48px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#C81E2B]/25 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <span>
                       {isLastRound
@@ -683,7 +685,8 @@ export function WouldYouRatherGame({
             })}
             currentPlayerId={currentPlayerId}
             isHost={isHost}
-            playAgainLabel="العب مرة أخرى"
+            isBusy={isGeneratingQuestions}
+            playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'العب مرة أخرى'}
             lobbyLabel="الرجوع للوبي"
             waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو الرجوع للوبي..."
             onPlayAgain={onRestartGame}

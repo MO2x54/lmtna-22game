@@ -508,7 +508,7 @@ export function SnakesLaddersGame({
       className="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5"
     >
       {/* Top Stage Header */}
-      <header className="rounded-3xl bg-[#161F33] border border-white/[0.08] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <header className="rounded-3xl bg-[#15171E] border border-white/[0.08] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-wrap">
           <h1 className="font-display font-extrabold text-lg sm:text-xl text-white">
             السلم والثعبان
@@ -570,7 +570,7 @@ export function SnakesLaddersGame({
                         ? 'bg-amber-400/20 border-amber-400 text-amber-100'
                         : eventBanner.tone === 'bounce'
                           ? 'bg-amber-400/10 border-amber-400/35 text-amber-200'
-                          : 'bg-[#161F33] border-white/10 text-slate-200'
+                          : 'bg-[#15171E] border-white/10 text-slate-200'
                 }`}
               >
                 {eventBanner.tone === 'ladder' ? (
@@ -588,10 +588,10 @@ export function SnakesLaddersGame({
           </AnimatePresence>
 
           {/* 10x10 Square Tabletop Board */}
-          <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-2.5 sm:p-4 shadow-xl shadow-black/25">
+          <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-2.5 sm:p-4 shadow-xl shadow-black/25">
             <div
               dir="ltr"
-              className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[#0D1321] border border-amber-400/20 select-none"
+              className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[#0B0C10] border border-amber-400/20 select-none"
             >
               {/* 10x10 Numbered Tile Grid */}
               <div className="grid grid-cols-10 grid-rows-10 w-full h-full">
@@ -608,12 +608,12 @@ export function SnakesLaddersGame({
                       key={square}
                       className={`relative border border-white/[0.05] p-0.5 sm:p-1 flex flex-col justify-between transition-colors ${
                         isFinish
-                          ? 'bg-gradient-to-br from-amber-400/35 via-amber-500/20 to-[#1A2640]'
+                          ? 'bg-gradient-to-br from-amber-400/35 via-amber-500/20 to-[#1B171D]'
                           : isStart
                             ? 'bg-gradient-to-tr from-emerald-500/25 to-[#162138]'
                             : isEvenChecker
                               ? 'bg-[#141D31]'
-                              : 'bg-[#1A253D]'
+                              : 'bg-[#1C1F2A]'
                       }`}
                     >
                       <div className="flex items-start justify-between leading-none">
@@ -848,12 +848,12 @@ export function SnakesLaddersGame({
                             ? 'border-amber-300 ring-2 ring-amber-400/60'
                             : isSelf
                               ? 'border-white'
-                              : 'border-[#0D1321]'
+                              : 'border-[#0B0C10]'
                         }`}
                       >
                         <span aria-hidden="true">{avatar.emoji}</span>
                         {player.isBot && (
-                          <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#0D1321] border border-amber-400/70 flex items-center justify-center text-amber-300">
+                          <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#0B0C10] border border-amber-400/70 flex items-center justify-center text-amber-300">
                             <Bot className="w-2.5 h-2.5" />
                           </span>
                         )}
@@ -876,7 +876,7 @@ export function SnakesLaddersGame({
                     return (
                       <span
                         key={p.id}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200 bg-[#0E1525] border border-white/[0.08] rounded-xl px-2.5 py-1"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200 bg-[#0F1117] border border-white/[0.08] rounded-xl px-2.5 py-1"
                       >
                         <span aria-hidden="true">{avatar.emoji}</span>
                         <span>{p.name}</span>
@@ -892,7 +892,7 @@ export function SnakesLaddersGame({
         {/* RIGHT SIDEBAR: Dice Arena, Turn Control & Live Standings */}
         <aside className="lg:col-span-4 space-y-5">
           {game.phase !== 'finished' && (
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-5">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 space-y-5">
               {/* Active Turn Indicator */}
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0 space-y-0.5">
@@ -920,7 +920,7 @@ export function SnakesLaddersGame({
               </div>
 
               {/* Tactile Dice Display + Roll Action */}
-              <div className="rounded-2xl bg-[#0E1525] border border-white/[0.07] p-4 flex items-center justify-between gap-4">
+              <div className="rounded-2xl bg-[#0F1117] border border-white/[0.07] p-4 flex items-center justify-between gap-4">
                 <DiceFace value={displayedDice} rolling={isDiceRolling} />
 
                 <div className="flex-1 min-w-0 space-y-1 text-right">
@@ -946,10 +946,10 @@ export function SnakesLaddersGame({
                 whileTap={canRollNow ? { scale: 0.96 } : undefined}
                 disabled={!canRollNow}
                 onClick={() => void handleRollClick()}
-                className={`w-full min-h-[54px] px-6 rounded-2xl font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
+                className={`w-full min-h-[54px] px-6 rounded-2xl font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
                   canRollNow
-                    ? 'bg-amber-400 hover:bg-amber-300 text-[#0D1321] shadow-lg shadow-amber-500/20 cursor-pointer'
-                    : 'bg-[#0E1525] border border-white/10 text-slate-400 cursor-not-allowed'
+                    ? 'bg-[#C81E2B] hover:bg-[#DC2626] text-white shadow-lg shadow-[#C81E2B]/25 cursor-pointer'
+                    : 'bg-[#0F1117] border border-white/10 text-slate-400 cursor-not-allowed'
                 }`}
               >
                 <Dices className="w-5 h-5" />
@@ -965,7 +965,7 @@ export function SnakesLaddersGame({
           )}
 
           {/* Live Race Standings */}
-          <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 space-y-3.5">
+          <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 space-y-3.5">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base text-white">ترتيب المتسابقين</h3>
               <span className="text-xs text-slate-400 tabular-nums">
@@ -994,8 +994,8 @@ export function SnakesLaddersGame({
                       <span
                         className={`w-7 h-7 rounded-lg font-mono text-xs font-extrabold flex items-center justify-center tabular-nums shrink-0 ${
                           isWinner || index === 0
-                            ? 'bg-amber-400 text-[#0D1321]'
-                            : 'bg-[#0E1525] text-slate-300'
+                            ? 'bg-[#C81E2B] text-white'
+                            : 'bg-[#0F1117] text-slate-300'
                         }`}
                       >
                         {index + 1}
@@ -1048,7 +1048,7 @@ export function SnakesLaddersGame({
           </section>
 
           {/* Compact Board Legend */}
-          <div className="rounded-2xl bg-[#161F33] border border-white/[0.08] px-4 py-3 flex items-center justify-between gap-3 text-xs text-slate-300">
+          <div className="rounded-2xl bg-[#15171E] border border-white/[0.08] px-4 py-3 flex items-center justify-between gap-3 text-xs text-slate-300">
             <span className="inline-flex items-center gap-1.5">
               <ArrowUpRight className="w-4 h-4 text-amber-300" />
               <span>٧ سلالم ذهبية</span>

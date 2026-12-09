@@ -483,6 +483,7 @@ export function applyNextFlagsRound(game: FlagsGameState): FlagsGameState {
       ...game,
       phase: 'final-results',
       questionEndsAt: null,
+      aiReview: null,
     };
   }
 
@@ -499,6 +500,7 @@ export function applyNextFlagsRound(game: FlagsGameState): FlagsGameState {
     questionEndsAt: timerEnabled ? now + game.questionDurationSec * 1000 : null,
     answers: {},
     roundSummary: null,
+    aiReview: null,
   };
 }
 

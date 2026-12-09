@@ -559,6 +559,7 @@ export function applyNextWordRushRound(
       writingEndsAt: null,
       wordsByPlayer,
       roundSummary: null,
+      aiReview: null,
     };
   }
 
@@ -579,6 +580,7 @@ export function applyNextWordRushRound(
     writingEndsAt,
     wordsByPlayer,
     roundSummary: null,
+    aiReview: null,
   };
 }
 
@@ -666,6 +668,7 @@ export function normalizeWordRushGame(raw: unknown): WordRushGameState | null {
       g.totalAcceptedWords && typeof g.totalAcceptedWords === 'object'
         ? g.totalAcceptedWords
         : {},
+    aiReview: g.aiReview && typeof g.aiReview === 'object' ? g.aiReview : null,
     startedAt: Number(g.startedAt) || Date.now(),
   };
 }

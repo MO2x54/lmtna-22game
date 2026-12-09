@@ -89,7 +89,7 @@ export function CodenamesResults({
         extraContent={
           <div className="space-y-4">
             {/* Match Stats Strip */}
-            <div className="grid grid-cols-3 divide-x divide-x-reverse divide-white/[0.08] rounded-2xl bg-[#0E1525] border border-white/[0.07] max-w-xl mx-auto tabular-nums text-center">
+            <div className="grid grid-cols-3 divide-x divide-x-reverse divide-white/[0.08] rounded-2xl bg-[#0F1117] border border-white/[0.07] max-w-xl mx-auto tabular-nums text-center">
               <div className="p-3.5">
                 <p className="text-xs text-rose-300 font-semibold">الفريق الأحمر</p>
                 <p className="font-mono text-xl font-bold text-white mt-0.5">
@@ -115,7 +115,7 @@ export function CodenamesResults({
                 <button
                   type="button"
                   onClick={onEditTeams}
-                  className="min-h-[42px] px-4 rounded-xl bg-[#0E1525] border border-white/15 hover:border-amber-400/45 text-slate-200 font-display font-bold text-xs inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  className="min-h-[42px] px-4 rounded-xl bg-[#0F1117] border border-white/15 hover:border-amber-400/45 text-slate-200 font-display font-bold text-xs inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <Users className="w-4 h-4 text-amber-400" />
                   <span>تعديل توزيع الفرق</span>
@@ -127,7 +127,7 @@ export function CodenamesResults({
       />
 
       {/* Full Revealed 5x5 Board Recap */}
-      <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+      <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-display font-bold text-lg text-white flex items-center gap-2">
             <Shield className="w-5 h-5 text-amber-400" />

@@ -5,6 +5,10 @@ import {
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
 import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
+import {
+  sanitizeIkhdaahomQuestion,
+  stripParentheticalExtras,
+} from './quizOptionSanitizer';
 import type {
   BotDifficulty,
   IkhdaahomGameState,
@@ -162,6 +166,8 @@ export function createIkhdaahomGamePatch(
     nextUsedIds = picked.nextUsedIds;
   }
 
+  deck = deck.map(sanitizeIkhdaahomQuestion);
+
   const matchScores: Record<string, number> = {};
   const roomScores: Record<string, number> = { ...(room.scores ?? {}) };
 
@@ -243,7 +249,7 @@ export function transitionIkhdaahomToVoting(
   const options: IkhdaahomOption[] = [
     {
       id: 'truth',
-      text: game.currentQuestion.correctAnswer,
+      text: stripParentheticalExtras(game.currentQuestion.correctAnswer),
       isTruth: true,
       authorIds: [],
     },
@@ -528,7 +534,7 @@ export function chooseIkhdaahomBotBluff(
   );
   if (unusedFallback) return unusedFallback;
 
-  return `خيار آخر (${Object.keys(game.bluffs).length + 1})`;
+  return `خيار آخر ${Object.keys(game.bluffs).length + 1}`;
 }
 
 export function chooseIkhdaahomBotVote(

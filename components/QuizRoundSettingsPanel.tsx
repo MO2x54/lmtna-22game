@@ -128,19 +128,19 @@ function SliderControlRow({
   })();
 
   return (
-    <div className="w-full min-w-0 rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 sm:p-4 flex flex-col gap-3">
+    <div className="w-full min-w-0 rounded-2xl bg-[#0F1117] border border-white/[0.08] p-3.5 sm:p-4 flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2.5 min-w-0">
         <label
           htmlFor={id}
-          className="flex items-center gap-2 text-xs sm:text-[13px] font-bold text-slate-100 min-w-0"
+          className="flex items-center gap-2 text-xs sm:text-[13px] font-bold text-zinc-100 min-w-0"
         >
-          <Icon className="w-4 h-4 text-amber-400 shrink-0" />
+          <Icon className="w-4 h-4 text-red-400 shrink-0" />
           <span className="truncate">{label}</span>
         </label>
 
-        <div className="flex items-baseline gap-1 font-display font-extrabold text-amber-300 tabular-nums whitespace-nowrap shrink-0">
+        <div className="flex items-baseline gap-1 font-display font-extrabold text-red-300 tabular-nums whitespace-nowrap shrink-0">
           <span className="text-base sm:text-lg leading-none">{draft}</span>
-          <span className="text-[11px] sm:text-xs font-semibold text-amber-300/85">
+          <span className="text-[11px] sm:text-xs font-semibold text-red-300/85">
             {unitLabel}
           </span>
         </div>
@@ -154,7 +154,7 @@ function SliderControlRow({
               onClick={() => handleStep(-step)}
               disabled={draft <= min}
               aria-label={`تقليل ${label}`}
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#161F33] hover:bg-white/[0.1] disabled:opacity-35 disabled:hover:bg-[#161F33] border border-white/[0.1] text-slate-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#15171E] hover:bg-white/[0.1] disabled:opacity-35 disabled:hover:bg-[#15171E] border border-white/[0.1] text-zinc-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
@@ -186,7 +186,7 @@ function SliderControlRow({
               onClick={() => handleStep(step)}
               disabled={draft >= max}
               aria-label={`زيادة ${label}`}
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#161F33] hover:bg-white/[0.1] disabled:opacity-35 disabled:hover:bg-[#161F33] border border-white/[0.1] text-slate-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#15171E] hover:bg-white/[0.1] disabled:opacity-35 disabled:hover:bg-[#15171E] border border-white/[0.1] text-zinc-100 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
@@ -210,10 +210,10 @@ function SliderControlRow({
                       sound.click();
                       commitImmediate(preset);
                     }}
-                    className={`w-full min-w-0 min-h-[34px] px-2 rounded-xl text-[11px] sm:text-xs font-mono font-bold tabular-nums border inline-flex items-center justify-center whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
+                    className={`w-full min-w-0 min-h-[34px] px-2 rounded-xl text-[11px] sm:text-xs font-mono font-bold tabular-nums border inline-flex items-center justify-center whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
                       active
-                        ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                        : 'bg-[#161F33] border-white/[0.08] text-slate-300 hover:border-white/25 hover:text-white'
+                        ? 'bg-[#C81E2B]/20 border-[#E12D39] text-red-200'
+                        : 'bg-[#15171E] border-white/[0.08] text-zinc-300 hover:border-white/25 hover:text-white'
                     }`}
                   >
                     {preset}
@@ -225,9 +225,9 @@ function SliderControlRow({
           )}
         </div>
       ) : (
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-zinc-400">
           تم ضبطها على{' '}
-          <span className="text-slate-200 font-semibold tabular-nums">
+          <span className="text-zinc-200 font-semibold tabular-nums">
             {safeValue} {unitLabel}
           </span>
         </p>
@@ -361,25 +361,25 @@ export function QuizRoundSettingsPanel({
       </div>
 
       {/* Speed Bonus Toggle Row */}
-      <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-3.5 py-3 flex items-center justify-between gap-3.5">
+      <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] px-3.5 py-3 flex items-center justify-between gap-3.5">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <div className="w-8 h-8 rounded-xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-xl bg-[#C81E2B]/14 border border-[#E12D39]/25 flex items-center justify-center shrink-0">
             <Zap
               className={`w-4 h-4 transition-colors ${
-                speedBonus ? 'text-amber-400' : 'text-slate-500'
+                speedBonus ? 'text-red-400' : 'text-zinc-500'
               }`}
             />
           </div>
           <div className="min-w-0 space-y-0.5">
             <p className="text-xs font-bold text-white leading-snug">{speedBonusLabel}</p>
-            <p className="text-[11px] text-slate-400 leading-snug">{speedBonusDescription}</p>
+            <p className="text-[11px] text-zinc-400 leading-snug">{speedBonusDescription}</p>
           </div>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
           <span
             className={`text-[11px] font-bold whitespace-nowrap ${
-              speedBonus ? 'text-amber-300' : 'text-slate-400'
+              speedBonus ? 'text-red-300' : 'text-zinc-400'
             }`}
           >
             {speedBonus ? 'مفعّل' : 'مغلق'}
@@ -393,15 +393,15 @@ export function QuizRoundSettingsPanel({
               aria-label={speedBonusLabel}
               onClick={handleToggleSpeedBonus}
               dir="ltr"
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
                 speedBonus
-                  ? 'bg-amber-400 border-amber-300'
-                  : 'bg-slate-700/80 border-white/[0.12]'
+                  ? 'bg-[#C81E2B] border-[#E12D39]'
+                  : 'bg-zinc-700/80 border-white/[0.12]'
               }`}
             >
               <span
                 aria-hidden="true"
-                className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-[#0D1321] shadow-sm transition-transform duration-150 ${
+                className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 ${
                   speedBonus ? 'translate-x-5.5' : 'translate-x-1'
                 }`}
               />
@@ -412,14 +412,14 @@ export function QuizRoundSettingsPanel({
 
       {/* Auto Advance Selector Card */}
       {autoAdvance && (
-        <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-3.5 space-y-2.5">
+        <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-100">
-              <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <div className="flex items-center gap-2 text-xs font-bold text-zinc-100">
+              <Clock className="w-3.5 h-3.5 text-red-400 shrink-0" />
               <span>{autoAdvance.label ?? 'الانتقال للتالي'}</span>
             </div>
             {!isHost && (
-              <span className="text-xs text-amber-300 font-semibold whitespace-nowrap">
+              <span className="text-xs text-red-300 font-semibold whitespace-nowrap">
                 {formatAutoAdvanceSummary(autoAdvance.value)}
               </span>
             )}
@@ -444,14 +444,14 @@ export function QuizRoundSettingsPanel({
                       sound.click();
                       autoAdvance.onChange(opt.value);
                     }}
-                    className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                    className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
                       active
-                        ? 'bg-amber-400/20 border border-amber-400 text-amber-200 font-bold'
-                        : 'bg-[#161F33] border border-white/[0.08] text-slate-300 hover:border-white/25'
+                        ? 'bg-[#C81E2B]/20 border border-[#E12D39] text-red-200 font-bold'
+                        : 'bg-[#15171E] border border-white/[0.08] text-zinc-300 hover:border-white/25'
                     }`}
                   >
                     <span className="leading-snug min-w-0 truncate">{opt.label}</span>
-                    {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                    {active && <Check className="w-3.5 h-3.5 text-red-300 shrink-0" />}
                   </button>
                 );
               })}

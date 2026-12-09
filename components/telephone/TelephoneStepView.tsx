@@ -238,7 +238,7 @@ export function TelephoneStepView({
   return (
     <div className="space-y-5">
       {/* Step Banner & Live Countdown */}
-      <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5">
           <div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
             <StepIcon className="w-5 h-5" />
@@ -268,7 +268,7 @@ export function TelephoneStepView({
               className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl border tabular-nums transition-colors ${
                 isUrgent
                   ? 'bg-rose-500/15 border-rose-400/45 text-rose-200'
-                  : 'bg-[#0E1525] border-white/[0.08] text-amber-300'
+                  : 'bg-[#0F1117] border-white/[0.08] text-amber-300'
               }`}
             >
               <Clock className="w-4 h-4 shrink-0" />
@@ -277,7 +277,7 @@ export function TelephoneStepView({
               </span>
             </div>
           ) : (
-            <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl border bg-[#0E1525] border-white/[0.08] text-amber-300">
+            <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl border bg-[#0F1117] border-white/[0.08] text-amber-300">
               <Clock className="w-4 h-4 shrink-0" />
               <span className="text-xs font-bold">بدون مؤقت</span>
             </div>
@@ -297,7 +297,7 @@ export function TelephoneStepView({
 
       {/* Main Task Area */}
       {!isParticipant ? (
-        <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 text-center space-y-3">
+        <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 sm:p-8 text-center space-y-3">
           <h3 className="font-display font-bold text-xl text-white">
             الجولة جارية حالياً
           </h3>
@@ -310,7 +310,7 @@ export function TelephoneStepView({
           key="waiting-card"
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 space-y-6"
+          className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 sm:p-8 space-y-6"
         >
           <div className="text-center space-y-2">
             <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 flex items-center justify-center mx-auto">
@@ -334,7 +334,7 @@ export function TelephoneStepView({
                   className={`flex items-center justify-between gap-2.5 p-3 rounded-2xl border ${
                     done
                       ? 'bg-emerald-500/10 border-emerald-400/30'
-                      : 'bg-[#0E1525] border-white/[0.07]'
+                      : 'bg-[#0F1117] border-white/[0.07]'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -378,7 +378,7 @@ export function TelephoneStepView({
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           onSubmit={handleTextFormSubmit}
-          className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-7 space-y-5"
+          className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-7 space-y-5"
         >
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -406,7 +406,7 @@ export function TelephoneStepView({
               maxLength={90}
               autoFocus
               placeholder="مثال: قطة بتشرب شاي في البلكونة..."
-              className="w-full min-h-[56px] px-4 rounded-2xl bg-[#0E1525] border border-white/12 focus:border-amber-400 focus:outline-none text-white text-base sm:text-lg placeholder:text-slate-500 transition-colors"
+              className="w-full min-h-[56px] px-4 rounded-2xl bg-[#0F1117] border border-white/12 focus:border-red-500 focus:outline-none text-white text-base sm:text-lg placeholder:text-slate-500 transition-colors"
             />
             <div className="flex items-center justify-between text-xs text-slate-400 tabular-nums">
               <span>تلميح: الجمل القصيرة والواضحة تُنتج رسمات أضحك!</span>
@@ -419,7 +419,7 @@ export function TelephoneStepView({
               type="submit"
               whileTap={{ scale: 0.97 }}
               disabled={!draftText.trim() || isSubmitting}
-              className="w-full sm:w-auto min-h-[52px] px-8 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 cursor-pointer disabled:cursor-not-allowed"
+              className="w-full sm:w-auto min-h-[52px] px-8 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#C81E2B]/25 cursor-pointer disabled:cursor-not-allowed"
             >
               <Send className="w-4 h-4" />
               <span>إرسال الجملة</span>
@@ -434,7 +434,7 @@ export function TelephoneStepView({
           animate={{ opacity: 1, y: 0 }}
           className="space-y-4"
         >
-          <div className="rounded-3xl bg-[#161F33] border border-amber-400/35 p-5 sm:p-6 text-center space-y-1.5">
+          <div className="rounded-3xl bg-[#15171E] border border-amber-400/35 p-5 sm:p-6 text-center space-y-1.5">
             <p className="text-xs font-semibold text-amber-300">الجملة المطلوب رسمها</p>
             <p className="font-display font-extrabold text-2xl sm:text-3xl text-white leading-snug">
               «{previousEntry?.text || 'مفاجأة سريعة من خيالك!'}»
@@ -447,7 +447,7 @@ export function TelephoneStepView({
             onSyncStrokes={setLocalStrokes}
           />
 
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-2xl bg-[#161F33] border border-white/[0.08] p-4">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-2xl bg-[#15171E] border border-white/[0.08] p-4">
             <p className="text-xs sm:text-sm text-slate-400 text-center sm:text-right">
               {localStrokes.length === 0
                 ? 'ارسم خطاً واحداً على الأقل ثم اضغط إرسال.'
@@ -458,7 +458,7 @@ export function TelephoneStepView({
               whileTap={{ scale: 0.97 }}
               disabled={localStrokes.length === 0 || isSubmitting}
               onClick={handleDrawingSubmit}
-              className="w-full sm:w-auto min-h-[50px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+              className="w-full sm:w-auto min-h-[50px] px-7 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#C81E2B]/25 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
             >
               <Send className="w-4 h-4" />
               <span>إرسال الرسمة</span>
@@ -472,7 +472,7 @@ export function TelephoneStepView({
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           onSubmit={handleTextFormSubmit}
-          className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+          className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-5"
         >
           <div className="space-y-3">
             <p className="text-xs font-semibold text-amber-300 text-center">
@@ -482,7 +482,7 @@ export function TelephoneStepView({
             {previousEntry?.strokes && previousEntry.strokes.length > 0 ? (
               <DrawCanvas strokes={previousEntry.strokes} canDraw={false} compact />
             ) : (
-              <div className="max-w-lg mx-auto rounded-2xl bg-[#0E1525] border border-white/[0.08] p-8 text-center space-y-1.5">
+              <div className="max-w-lg mx-auto rounded-2xl bg-[#0F1117] border border-white/[0.08] p-8 text-center space-y-1.5">
                 <p className="font-display font-bold text-base text-slate-200">
                   الرسام لم يُكمل رسمته في الوقت المحدد!
                 </p>
@@ -509,13 +509,13 @@ export function TelephoneStepView({
                 maxLength={90}
                 autoFocus
                 placeholder="اكتب ماذا ترى في الرسمة..."
-                className="flex-1 min-h-[52px] px-4 rounded-2xl bg-[#0E1525] border border-white/12 focus:border-amber-400 focus:outline-none text-white text-base placeholder:text-slate-500 transition-colors"
+                className="flex-1 min-h-[52px] px-4 rounded-2xl bg-[#0F1117] border border-white/12 focus:border-red-500 focus:outline-none text-white text-base placeholder:text-slate-500 transition-colors"
               />
               <motion.button
                 type="submit"
                 whileTap={{ scale: 0.97 }}
                 disabled={!draftText.trim() || isSubmitting}
-                className="min-h-[52px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                className="min-h-[52px] px-7 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
               >
                 <Send className="w-4 h-4" />
                 <span>إرسال التخمين</span>
@@ -527,7 +527,7 @@ export function TelephoneStepView({
 
       {/* Compact Live Player Status Strip (shown while player is working) */}
       {!hasSubmitted && (
-        <div className="rounded-2xl bg-[#161F33] border border-white/[0.07] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-2xl bg-[#15171E] border border-white/[0.07] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 flex-wrap">
             {activeSeatPlayers.map((player) => {
               const avatar = getAvatarById(player.avatarId);
@@ -538,7 +538,7 @@ export function TelephoneStepView({
                   className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-xl border ${
                     done
                       ? 'bg-emerald-500/12 border-emerald-400/30 text-emerald-200'
-                      : 'bg-[#0E1525] border-white/[0.06] text-slate-400'
+                      : 'bg-[#0F1117] border-white/[0.06] text-slate-400'
                   }`}
                 >
                   <span aria-hidden="true">{avatar.emoji}</span>

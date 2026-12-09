@@ -6,13 +6,19 @@ import { DEFAULT_MAZAD_SETTINGS } from '../data/mazadPrompts';
 import { DEFAULT_MEEN_ELAQRAB_SETTINGS } from '../data/meenElaqrabQuestions';
 import { DEFAULT_MEEN_SETTINGS } from '../data/meenQuestions';
 import { DEFAULT_PROVERBS_SETTINGS } from '../data/proverbsData';
+import { DEFAULT_ROYAL_RUMBLE_SETTINGS } from '../data/royalRumbleData';
 import { DEFAULT_BUZZER_SETTINGS, DEFAULT_TRIVIA_SETTINGS } from '../data/triviaQuestions';
 import { DEFAULT_WHO_AM_I_SETTINGS } from '../data/whoAmICharacters';
 import { DEFAULT_WYR_SETTINGS } from '../data/wyrQuestions';
 import {
   AI_SUPPORTED_GAME_IDS,
-  generateAiDeckForGame,
+  buildAiPrefetchKey,
+  consumeOrGenerateAiDeck,
+  evaluateAnswersWithAi,
+  prefetchAiDeckForGame,
+  type AiDeckGenerationParams,
   type AiDeckOverrides,
+  type AiEvaluateRoundRequest,
 } from '../lib/aiQuizGenerator';
 import { hasPendingBotAction } from '../lib/botEngine';
 import {
@@ -23,10 +29,18 @@ import { normalizePlayerName, stripTempBotSuffix } from '../lib/playerName';
 import { sound } from '../lib/sound';
 import {
   HOST_DISCONNECT_TIMEOUT_MS,
+  PRESENCE_GRACE_PERIOD_MS,
+  PRESENCE_HEARTBEAT_INTERVAL_MS,
+  PRESENCE_STALE_HEARTBEAT_MS,
+  getKickCooldownRemainingSec,
   getRoomService,
+  isPlayerBannedFromRoom,
+  isPlayerOffline,
   normalizeRoomCode,
 } from '../services/roomService';
 import type {
+  AiQuizDifficulty,
+  AiRoundEvaluation,
   BankSettings,
   BaraSettings,
   BotDifficulty,
@@ -74,7 +88,7 @@ const TAB_ACTIVE_ROOM_KEY = 'lametna_tab_active_room';
 
 export interface RoomNotice {
   message: string;
-  tone: 'kicked' | 'info' | 'host';
+  tone: 'kicked' | 'banned' | 'info' | 'host';
 }
 
 interface SavedRoomSession {
@@ -345,6 +359,8 @@ export function useRoom() {
   });
   const [isBusy, setIsBusy] = useState(false);
   const [isGeneratingQuestions, setIsGeneratingQuestions] = useState(false);
+  const [isEvaluatingAi, setIsEvaluatingAi] = useState(false);
+  const [aiEvalError, setAiEvalError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [roomNotice, setRoomNotice] = useState<RoomNotice | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<RealtimeConnectionStatus>(
@@ -355,6 +371,7 @@ export function useRoom() {
   const reclaimInFlightRef = useRef<boolean>(false);
   const intentionallyLeavingRef = useRef<boolean>(false);
   const generatingQuestionsRef = useRef<boolean>(false);
+  const evaluatingAiRef = useRef<boolean>(false);
   const seenOwnSessionRef = useRef<boolean>(false);
   const claimedRoomSessionRef = useRef<string | null>(null);
   const lastSeenHostTransferIdRef = useRef<string | null>(null);
@@ -453,17 +470,33 @@ export function useRoom() {
           return;
         }
 
-        const wasKickedById = Boolean(
-          saved && fetchedRoom.kickedPlayerIds?.[saved.playerId],
+        const wasBanned = isPlayerBannedFromRoom(
+          fetchedRoom,
+          saved?.playerId,
+          deviceId,
         );
-        const wasKickedByDevice = Boolean(fetchedRoom.kickedDeviceIds?.[deviceId]);
-
-        if (wasKickedById || wasKickedByDevice) {
+        if (wasBanned) {
           clearSavedRoomSession(code);
           syncRoomParamInUrl(null);
           setInviteCode('');
-          const kickMessage =
-            'تم إخراجك من هذه الغرفة بواسطة صاحب الغرفة ولا يمكنك العودة إليها.';
+          const banMessage =
+            'تم حظرك من هذه الغرفة بواسطة صاحب الغرفة ولا يمكنك دخولها مجدداً.';
+          setError(banMessage);
+          setRoomNotice({ message: banMessage, tone: 'banned' });
+          setIsRestoringSession(false);
+          return;
+        }
+
+        const kickCooldownSec = getKickCooldownRemainingSec(
+          fetchedRoom,
+          saved?.playerId,
+          deviceId,
+        );
+        if (kickCooldownSec > 0) {
+          clearSavedRoomSession(code);
+          syncRoomParamInUrl(null);
+          setInviteCode('');
+          const kickMessage = `تم طردك من هذه الغرفة مؤقتاً. يمكنك الانضمام مجدداً بعد ${kickCooldownSec} ثانية.`;
           setError(kickMessage);
           setRoomNotice({ message: kickMessage, tone: 'kicked' });
           setIsRestoringSession(false);
@@ -575,12 +608,14 @@ export function useRoom() {
           return;
         }
 
-        const wasExplicitlyKicked = Boolean(
-          updatedRoom.kickedPlayerIds?.[profile.id] ||
-            updatedRoom.kickedDeviceIds?.[deviceId],
+        const wasBanned = isPlayerBannedFromRoom(updatedRoom, profile.id, deviceId);
+        const kickCooldownSec = getKickCooldownRemainingSec(
+          updatedRoom,
+          profile.id,
+          deviceId,
         );
         const mySeat = updatedRoom.players?.[profile.id];
-        if (!mySeat || wasExplicitlyKicked) {
+        if (!mySeat || wasBanned || kickCooldownSec > 0) {
           void service.cancelPresence?.(activeRoomCode, profile.id);
           clearSavedRoomSession(activeRoomCode);
           setRoom(null);
@@ -589,12 +624,18 @@ export function useRoom() {
           syncRoomParamInUrl(null);
           setInviteCode('');
           if (!intentionallyLeavingRef.current) {
-            if (wasExplicitlyKicked) {
-              const kickMsg = 'تم إخراجك من الغرفة بواسطة صاحب الغرفة.';
+            if (wasBanned) {
+              const banMsg =
+                'تم حظرك من هذه الغرفة بواسطة صاحب الغرفة ولا يمكنك دخولها مجدداً.';
+              setError(banMsg);
+              setRoomNotice({ message: banMsg, tone: 'banned' });
+            } else if (kickCooldownSec > 0) {
+              const kickMsg = `تم طردك من الغرفة بواسطة صاحب الغرفة. يمكنك الانضمام مجدداً بعد ${kickCooldownSec} ثانية.`;
               setError(kickMsg);
               setRoomNotice({ message: kickMsg, tone: 'kicked' });
             } else {
-              const endedMsg = 'انتهت جلستك في الغرفة، يمكنك الانضمام مجدداً.';
+              const endedMsg =
+                'انتهت جلستك في الغرفة بسبب انتهاء مهلة الاتصال، يمكنك الانضمام مجدداً.';
               setError(endedMsg);
               setRoomNotice({ message: endedMsg, tone: 'info' });
             }
@@ -629,9 +670,10 @@ export function useRoom() {
           claimedRoomSessionRef.current !== activeRoomCode &&
           (mySeat.sessionId !== tabSessionId || mySeat.deviceId !== deviceId);
 
-        // If connection temporarily dropped (lobby disconnect mark / temp bot) OR this tab just reloaded/restored, reclaim cleanly
+        // If connection temporarily dropped (offline mark / temp bot) OR this tab just reloaded/restored, reclaim cleanly
         if (
           (mySeat.isTemporaryBot ||
+            mySeat.isOnline === false ||
             typeof mySeat.disconnectedAt === 'number' ||
             needsInitialSessionClaim) &&
           !intentionallyLeavingRef.current &&
@@ -685,13 +727,15 @@ export function useRoom() {
       return;
     }
     const mySeat = room.players?.[profile.id];
-    const wasKicked = Boolean(
-      room.kickedPlayerIds?.[profile.id] || room.kickedDeviceIds?.[deviceId],
-    );
-    if (wasKicked) return;
+    const isBlocked =
+      isPlayerBannedFromRoom(room, profile.id, deviceId) ||
+      getKickCooldownRemainingSec(room, profile.id, deviceId) > 0;
+    if (isBlocked) return;
     if (
       mySeat &&
-      (mySeat.isTemporaryBot || typeof mySeat.disconnectedAt === 'number') &&
+      (mySeat.isTemporaryBot ||
+        mySeat.isOnline === false ||
+        typeof mySeat.disconnectedAt === 'number') &&
       (!mySeat.sessionId || mySeat.sessionId === tabSessionId) &&
       !reclaimInFlightRef.current
     ) {
@@ -711,11 +755,51 @@ export function useRoom() {
     }
   }, [activeRoomCode, room, connectionStatus, deviceId, profile.id, service, tabSessionId]);
 
+  // Lightweight periodic presence heartbeat so live online state & stale-socket detection stay accurate
+  useEffect(() => {
+    if (
+      !activeRoomCode ||
+      !room ||
+      connectionStatus === 'disconnected' ||
+      intentionallyLeavingRef.current ||
+      !service.heartbeatPresence
+    ) {
+      return;
+    }
+    const mySeat = room.players?.[profile.id];
+    if (!mySeat || (mySeat.sessionId && mySeat.sessionId !== tabSessionId)) {
+      return;
+    }
+
+    const sendHeartbeat = () => {
+      if (intentionallyLeavingRef.current) return;
+      void service.heartbeatPresence?.(activeRoomCode, profile.id, tabSessionId);
+    };
+
+    const intervalId = window.setInterval(sendHeartbeat, PRESENCE_HEARTBEAT_INTERVAL_MS);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat();
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('online', sendHeartbeat);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('online', sendHeartbeat);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [activeRoomCode, room?.code, connectionStatus, profile.id, service, tabSessionId]);
+
   // Automatic 10-second host failover watchdog when the room host disconnects or drops out
   useEffect(() => {
     if (!activeRoomCode || !room || !service.transferHostIfTimedOut) return;
     const mySeat = room.players?.[profile.id];
-    if (!mySeat || mySeat.isTemporaryBot || typeof mySeat.disconnectedAt === 'number') {
+    if (!mySeat || isPlayerOffline(mySeat)) {
       return;
     }
 
@@ -728,10 +812,7 @@ export function useRoom() {
       return;
     }
 
-    if (
-      hostPlayer.id !== profile.id &&
-      (typeof hostPlayer.disconnectedAt === 'number' || hostPlayer.isTemporaryBot)
-    ) {
+    if (hostPlayer.id !== profile.id && isPlayerOffline(hostPlayer)) {
       const elapsed =
         typeof hostPlayer.disconnectedAt === 'number'
           ? Math.max(0, Date.now() - hostPlayer.disconnectedAt)
@@ -742,6 +823,53 @@ export function useRoom() {
       }, delayMs);
       return () => window.clearTimeout(timerId);
     }
+  }, [activeRoomCode, room, profile.id, service]);
+
+  // Grace-period sweeper: removes disconnected humans once their 12s grace period (or stale heartbeat) expires
+  useEffect(() => {
+    if (!activeRoomCode || !room || !service.sweepDisconnectedPlayers) return;
+    const mySeat = room.players?.[profile.id];
+    if (!mySeat || isPlayerOffline(mySeat)) return;
+
+    const now = Date.now();
+    let earliestDelayMs: number | null = null;
+
+    for (const player of Object.values(room.players ?? {})) {
+      if (player.id === profile.id) continue;
+      if (player.isBot && !player.isTemporaryBot) continue;
+
+      if (typeof player.disconnectedAt === 'number') {
+        const remaining =
+          PRESENCE_GRACE_PERIOD_MS - Math.max(0, now - player.disconnectedAt);
+        const candidateDelay = Math.max(250, remaining + 300);
+        earliestDelayMs =
+          earliestDelayMs === null
+            ? candidateDelay
+            : Math.min(earliestDelayMs, candidateDelay);
+      } else if (player.isOnline === false) {
+        const candidateDelay = 300;
+        earliestDelayMs =
+          earliestDelayMs === null
+            ? candidateDelay
+            : Math.min(earliestDelayMs, candidateDelay);
+      } else if (typeof player.lastSeen === 'number') {
+        const remainingUntilStale =
+          PRESENCE_STALE_HEARTBEAT_MS - Math.max(0, now - player.lastSeen);
+        const candidateDelay = Math.max(500, remainingUntilStale + 500);
+        earliestDelayMs =
+          earliestDelayMs === null
+            ? candidateDelay
+            : Math.min(earliestDelayMs, candidateDelay);
+      }
+    }
+
+    if (earliestDelayMs === null) return;
+
+    const timerId = window.setTimeout(() => {
+      void service.sweepDisconnectedPlayers?.(activeRoomCode);
+    }, earliestDelayMs);
+
+    return () => window.clearTimeout(timerId);
   }, [activeRoomCode, room, profile.id, service]);
 
   // Surface a clear in-room notification whenever host authority transfers to another player
@@ -979,13 +1107,13 @@ export function useRoom() {
     [activeRoomCode, profile.id, service],
   );
 
-  const maybeGenerateAiDeckForGame = useCallback(
-    async (
+  const buildAiGenerationSpec = useCallback(
+    (
       currentRoom: RoomState | null,
       gameId: GameId,
-    ): Promise<AiDeckOverrides | undefined> => {
+    ): { cacheKey: string; params: AiDeckGenerationParams } | null => {
       if (!currentRoom?.useAiQuestions || !AI_SUPPORTED_GAME_IDS.has(gameId)) {
-        return undefined;
+        return null;
       }
 
       let count = 10;
@@ -1059,22 +1187,61 @@ export function useRoom() {
         category = s.category;
         currentDeckPrompts =
           currentRoom.mazadGame?.promptDeck.map((p) => p.title) ?? [];
+      } else if (gameId === 'royal-rumble') {
+        const s = currentRoom.royalRumbleSettings ?? DEFAULT_ROYAL_RUMBLE_SETTINGS;
+        count = s.totalRounds;
+        category = s.category;
+        currentDeckPrompts =
+          currentRoom.royalRumbleGame?.promptDeck.map((p) => p.prompt) ?? [];
       }
 
+      const difficulty: AiQuizDifficulty = currentRoom.aiDifficulty ?? 'mixed';
       const excludePrompts = Array.from(
         new Set([...priorRoomPrompts, ...currentDeckPrompts]),
       ).slice(-120);
 
-      generatingQuestionsRef.current = true;
-      setIsGeneratingQuestions(true);
-      try {
-        const generated = await generateAiDeckForGame({
+      const cacheKey = buildAiPrefetchKey({
+        roomCode: currentRoom.code,
+        gameId,
+        count,
+        category,
+        answerMode,
+        difficulty,
+      });
+
+      return {
+        cacheKey,
+        params: {
           gameId,
           count,
           category,
           answerMode,
+          difficulty,
+          language: 'ar',
           excludePrompts,
-        });
+        },
+      };
+    },
+    [],
+  );
+
+  const maybeGenerateAiDeckForGame = useCallback(
+    async (
+      currentRoom: RoomState | null,
+      gameId: GameId,
+    ): Promise<AiDeckOverrides | undefined> => {
+      const spec = buildAiGenerationSpec(currentRoom, gameId);
+      if (!spec) {
+        return undefined;
+      }
+
+      generatingQuestionsRef.current = true;
+      setIsGeneratingQuestions(true);
+      try {
+        const generated = await consumeOrGenerateAiDeck(
+          spec.cacheKey,
+          spec.params,
+        );
         return generated ?? undefined;
       } catch (err) {
         console.warn('[useRoom] AI deck generation failed, falling back to local bank:', err);
@@ -1084,7 +1251,7 @@ export function useRoom() {
         setIsGeneratingQuestions(false);
       }
     },
-    [],
+    [buildAiGenerationSpec],
   );
 
   const startGame = useCallback(async () => {
@@ -2545,15 +2712,16 @@ export function useRoom() {
   }, [activeRoomCode, profile.id, service]);
 
   const restartRoyalRumbleGame = useCallback(async () => {
-    if (!activeRoomCode) return;
+    if (!activeRoomCode || generatingQuestionsRef.current) return;
     setError(null);
     try {
-      await service.restartRoyalRumbleGame(activeRoomCode, profile.id);
+      const aiDeck = await maybeGenerateAiDeckForGame(room, 'royal-rumble');
+      await service.restartRoyalRumbleGame(activeRoomCode, profile.id, aiDeck);
       sound.startGame();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر بدء جولة جديدة.');
     }
-  }, [activeRoomCode, profile.id, service]);
+  }, [activeRoomCode, maybeGenerateAiDeckForGame, profile.id, room, service]);
 
   // ---------- Word Rush (لعبة الكلمات) ----------
 
@@ -2681,6 +2849,15 @@ export function useRoom() {
     [activeRoomCode, profile.id, service],
   );
 
+  const banPlayer = useCallback(
+    async (targetPlayerId: string) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.banPlayer(activeRoomCode, profile.id, targetPlayerId);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
   const updatePlayerAvatar = useCallback(
     async (avatarId: string) => {
       if (!activeRoomCode || !service.updatePlayerAvatar) return;
@@ -2734,6 +2911,75 @@ export function useRoom() {
     [activeRoomCode, profile.id, service],
   );
 
+  const updateAiDifficulty = useCallback(
+    async (difficulty: AiQuizDifficulty) => {
+      if (!activeRoomCode || !service.updateAiDifficulty) return;
+      setError(null);
+      sound.click();
+      await service.updateAiDifficulty(activeRoomCode, profile.id, difficulty);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const evaluateRoundWithAi = useCallback(
+    async (
+      request: AiEvaluateRoundRequest,
+      applyRulings = true,
+      options?: { silentOnUnavailable?: boolean; allowRetry?: boolean },
+    ): Promise<AiRoundEvaluation | null> => {
+      if (!activeRoomCode || evaluatingAiRef.current) return null;
+      evaluatingAiRef.current = true;
+      setIsEvaluatingAi(true);
+      setAiEvalError(null);
+      try {
+        const res = await evaluateAnswersWithAi({
+          ...request,
+          allowRetry: options?.allowRetry,
+        });
+        if (!res.ok) {
+          const isUnavailable =
+            res.code === 'NO_API_KEY' || res.code === 'HTTP_404';
+          if (options?.silentOnUnavailable) {
+            if (!isUnavailable) {
+              setAiEvalError(
+                'تعذر اتصال المحكّم الذكي — تم تفعيل التحكيم اليدوي البديل للهوست.',
+              );
+            }
+          } else {
+            setAiEvalError(res.error);
+          }
+          return null;
+        }
+        await service.saveGameAiReview(
+          activeRoomCode,
+          profile.id,
+          request.gameId,
+          res.evaluation,
+          applyRulings,
+        );
+        sound.reveal();
+        return res.evaluation;
+      } catch (err) {
+        if (options?.silentOnUnavailable) {
+          setAiEvalError(
+            'تعذر اتصال المحكّم الذكي — تم تفعيل التحكيم اليدوي البديل للهوست.',
+          );
+        } else {
+          setAiEvalError(
+            err instanceof Error
+              ? err.message
+              : 'تعذر حفظ نتيجة تقييم الذكاء الاصطناعي حالياً.',
+          );
+        }
+        return null;
+      } finally {
+        evaluatingAiRef.current = false;
+        setIsEvaluatingAi(false);
+      }
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
   const resetScores = useCallback(async () => {
     if (!activeRoomCode || !service.resetScores) return;
     setError(null);
@@ -2775,6 +3021,41 @@ export function useRoom() {
   }, [room]);
 
   const isHost = Boolean(room && room.hostId === profile.id);
+
+  // Clear stale AI evaluation notices when switching games or returning to lobby
+  useEffect(() => {
+    setAiEvalError(null);
+  }, [room?.selectedGameId, room?.status]);
+
+  // Background AI deck prefetching in lobby and at match podium so starting/restarting is near-instant
+  useEffect(() => {
+    if (!isHost || !room || !room.useAiQuestions) return;
+    if (!AI_SUPPORTED_GAME_IDS.has(room.selectedGameId)) return;
+
+    const isAtMatchEnd =
+      room.triviaGame?.phase === 'final-results' ||
+      room.buzzerGame?.phase === 'final-results' ||
+      room.proverbsGame?.phase === 'final-results' ||
+      room.flagsGame?.phase === 'final-results' ||
+      room.ikhdaahomGame?.phase === 'final-results' ||
+      room.meenElaqrabGame?.phase === 'final-results' ||
+      room.whoAmIGame?.phase === 'final-results' ||
+      room.wyrGame?.phase === 'final-results' ||
+      room.meenGame?.phase === 'final-results' ||
+      room.mazadGame?.phase === 'final-results' ||
+      room.royalRumbleGame?.phase === 'finished';
+
+    if (room.status !== 'lobby' && !isAtMatchEnd) return;
+
+    const spec = buildAiGenerationSpec(room, room.selectedGameId);
+    if (!spec) return;
+
+    const timer = window.setTimeout(() => {
+      void prefetchAiDeckForGame(spec.cacheKey, spec.params);
+    }, 850);
+
+    return () => window.clearTimeout(timer);
+  }, [buildAiGenerationSpec, isHost, room]);
 
   // Automatic Host-driven Bot Scheduler:
   // Whenever the room is playing and any bot has a pending action in the current phase/step,
@@ -2901,6 +3182,7 @@ export function useRoom() {
     (isRestoringSession ||
       connectionStatus === 'disconnected' ||
       (connectionStatus === 'connecting' && Boolean(room)) ||
+      mySeat?.isOnline === false ||
       Boolean(mySeat?.disconnectedAt) ||
       Boolean(mySeat?.isTemporaryBot));
 
@@ -2916,6 +3198,9 @@ export function useRoom() {
     inviteCode,
     isBusy,
     isGeneratingQuestions,
+    isEvaluatingAi,
+    aiEvalError,
+    clearAiEvalError: () => setAiEvalError(null),
     error,
     clearError: () => setError(null),
     roomNotice,
@@ -3108,10 +3393,13 @@ export function useRoom() {
     restartWordRushGame,
     returnToLobby,
     kickPlayer,
+    banPlayer,
     updatePlayerAvatar,
     updatePlayerName,
     updateTimerEnabled,
     updateUseAiQuestions,
+    updateAiDifficulty,
+    evaluateRoundWithAi,
     resetScores,
     addBotPlayer,
     addDemoPlayer: service.addDemoPlayer ? addDemoPlayer : undefined,

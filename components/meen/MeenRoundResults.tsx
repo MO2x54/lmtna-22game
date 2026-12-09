@@ -74,7 +74,7 @@ export function MeenRoundResults({
       className="space-y-6"
     >
       {/* Winner Spotlight Card */}
-      <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 text-center space-y-5">
+      <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 sm:p-8 text-center space-y-5">
         <p className="text-sm text-slate-400 max-w-2xl mx-auto">
           «{game.currentQuestion.text}»
         </p>
@@ -137,7 +137,7 @@ export function MeenRoundResults({
       </section>
 
       {/* Full Vote Breakdown with Animated Percentage Bars */}
-      <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5">
+      <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-5">
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-display font-bold text-lg text-white">
             توزيع الأصوات والنقاط
@@ -209,7 +209,7 @@ export function MeenRoundResults({
                 </div>
 
                 {/* Animated Percentage Bar */}
-                <div className="h-2.5 w-full rounded-full bg-[#0E1525] overflow-hidden">
+                <div className="h-2.5 w-full rounded-full bg-[#0F1117] overflow-hidden">
                   <motion.div
                     initial={{ scaleX: 0 }}
                     animate={{ scaleX: percent / 100 }}
@@ -232,7 +232,7 @@ export function MeenRoundResults({
       </section>
 
       {/* Bottom Advance Bar */}
-      <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
         {isHost ? (
           <>
             <p className="text-sm text-slate-300 tabular-nums">
@@ -260,7 +260,7 @@ export function MeenRoundResults({
                 cancelAutoAdvance();
                 onNextRound();
               }}
-              className="w-full sm:w-auto min-h-[52px] px-8 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap shrink-0 cursor-pointer"
+              className="w-full sm:w-auto min-h-[52px] px-8 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#C81E2B]/25 whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isLastRound ? (
                 <>

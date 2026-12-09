@@ -50,7 +50,7 @@ export function OptionVoterBadges({
           <span
             key={player.id}
             title={player.name}
-            className={`inline-flex items-center gap-1 rounded-lg bg-[#0D1321]/75 border ${borderTone} ${
+            className={`inline-flex items-center gap-1 rounded-lg bg-[#0B0C10]/75 border ${borderTone} ${
               compact ? 'px-1.5 py-0.5' : 'px-1.5 py-0.5'
             }`}
           >

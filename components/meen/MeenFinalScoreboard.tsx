@@ -7,6 +7,7 @@ interface MeenFinalScoreboardProps {
   players: Player[];
   hostId: string;
   isHost: boolean;
+  isGeneratingQuestions?: boolean;
   onPlayAgain: () => void;
   onReturnToLobby: () => void;
 }
@@ -15,6 +16,7 @@ export function MeenFinalScoreboard({
   game,
   players,
   isHost,
+  isGeneratingQuestions = false,
   onPlayAgain,
   onReturnToLobby,
 }: MeenFinalScoreboardProps) {
@@ -57,7 +59,8 @@ export function MeenFinalScoreboard({
           };
         })}
         isHost={isHost}
-        playAgainLabel="لعب مرة أخرى"
+        isBusy={isGeneratingQuestions}
+        playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'لعب مرة أخرى'}
         lobbyLabel="الرجوع للوبي"
         waitingMessage="بانتظار صاحب الغرفة لبدء لعبة جديدة أو الرجوع للوبي..."
         onPlayAgain={onPlayAgain}

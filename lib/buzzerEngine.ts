@@ -1,6 +1,10 @@
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
 import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
+import {
+  sanitizeTriviaQuestion,
+  stripParentheticalExtras,
+} from './quizOptionSanitizer';
 import { getServerNow } from './serverTime';
 import {
   DEFAULT_BUZZER_SETTINGS,
@@ -377,7 +381,9 @@ export function createBuzzerGamePatch(
     nextUsedIds = picked.nextUsedIds;
   }
 
-  const baseDeck = pickedDeck.length > 0 ? pickedDeck : [TRIVIA_QUESTIONS[0]];
+  const baseDeck = (pickedDeck.length > 0 ? pickedDeck : [TRIVIA_QUESTIONS[0]]).map(
+    sanitizeTriviaQuestion,
+  );
   const usedQuizPrompts = mergeUsedQuizPromptsMap(
     room.usedQuizPrompts,
     'buzzer',
@@ -463,7 +469,9 @@ function finalizeBuzzerRound(
   reason: 'answered' | 'all-missed' | 'timeout',
 ): BuzzerGameState {
   const q = game.currentQuestion;
-  const correctOptionText = q.options[q.correctIndex] ?? q.options[0] ?? '';
+  const correctOptionText = stripParentheticalExtras(
+    q.options[q.correctIndex] ?? q.options[0] ?? '',
+  );
 
   return {
     ...game,
@@ -872,6 +880,7 @@ export function applyNextBuzzerRound(game: BuzzerGameState): BuzzerGameState {
     answerEndsAt: null,
     attempts: [],
     roundSummary: null,
+    aiReview: null,
   };
 }
 
@@ -961,8 +970,9 @@ export function applyBuzzerHostJudgeAttempt(
 
     const prevSummary = game.roundSummary;
     const q = game.currentQuestion;
-    const correctOptionText =
-      prevSummary?.correctOptionText ?? q.options[q.correctIndex] ?? q.options[0] ?? '';
+    const correctOptionText = stripParentheticalExtras(
+      prevSummary?.correctOptionText ?? q.options[q.correctIndex] ?? q.options[0] ?? '',
+    );
 
     return {
       buzzerGame: {
@@ -1055,8 +1065,9 @@ export function applyBuzzerHostJudgeAttempt(
 
   const prevSummary = game.roundSummary;
   const q = game.currentQuestion;
-  const correctOptionText =
-    prevSummary?.correctOptionText ?? q.options[q.correctIndex] ?? q.options[0] ?? '';
+  const correctOptionText = stripParentheticalExtras(
+    prevSummary?.correctOptionText ?? q.options[q.correctIndex] ?? q.options[0] ?? '',
+  );
   const remainingCorrect = attempts.find((a) => a.outcome === 'correct') ?? null;
 
   return {

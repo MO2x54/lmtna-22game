@@ -100,7 +100,7 @@ export function BaraResults({
         onPlayAgain={onNextRound}
         onReturnToLobby={onReturnToLobby}
         extraContent={
-          <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-white/[0.08] rounded-2xl bg-[#0E1525] border border-white/[0.07]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-white/[0.08] rounded-2xl bg-[#0F1117] border border-white/[0.07]">
             <div className="p-5 flex items-center gap-4">
               {outsiderAvatar && (
                 <div
@@ -136,7 +136,7 @@ export function BaraResults({
       {/* Two-Column Breakdown: Votes + Cumulative Leaderboard */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
         {/* Vote Breakdown */}
-        <section className="lg:col-span-6 rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+        <section className="lg:col-span-6 rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
           <h3 className="font-display font-bold text-lg text-white">تفاصيل التصويت</h3>
 
           <ul className="divide-y divide-white/[0.06]">
@@ -202,7 +202,7 @@ export function BaraResults({
         </section>
 
         {/* Cumulative Leaderboard */}
-        <section className="lg:col-span-6 rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+        <section className="lg:col-span-6 rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <h3 className="font-display font-bold text-lg text-white flex items-center gap-2">
               <Trophy className="w-5 h-5 text-amber-400" />

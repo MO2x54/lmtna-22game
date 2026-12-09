@@ -182,7 +182,7 @@ export function SpadesGame({
       className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6"
     >
       {/* Header */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-3xl bg-[#161F33] border border-white/[0.08] px-5 py-4">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-3xl bg-[#15171E] border border-white/[0.08] px-5 py-4">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
             <Spade className="w-5 h-5" />
@@ -190,7 +190,7 @@ export function SpadesGame({
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="font-display font-extrabold text-xl text-white">سبيدس</h1>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#0E1525] border border-white/10 text-xs font-mono font-bold text-amber-300 tabular-nums">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#0F1117] border border-white/10 text-xs font-mono font-bold text-amber-300 tabular-nums">
                 جولة {game.roundNumber} · الهدف {game.targetScore}
               </span>
               {game.spadesBroken && (
@@ -232,7 +232,7 @@ export function SpadesGame({
               className={`rounded-2xl p-4 border flex items-center justify-between gap-3 ${
                 isMine
                   ? 'bg-amber-400/10 border-amber-400/35'
-                  : 'bg-[#161F33] border-white/[0.08]'
+                  : 'bg-[#15171E] border-white/[0.08]'
               }`}
             >
               <div className="space-y-1 min-w-0">
@@ -279,7 +279,7 @@ export function SpadesGame({
               className={`rounded-2xl p-3 border space-y-1.5 ${
                 isTurn
                   ? 'bg-amber-400/15 border-amber-400'
-                  : 'bg-[#161F33] border-white/[0.08]'
+                  : 'bg-[#15171E] border-white/[0.08]'
               }`}
             >
               <div className="flex items-center gap-2 min-w-0">
@@ -324,7 +324,7 @@ export function SpadesGame({
               {game.roundSummary.teams.map((t) => (
                 <div
                   key={t.teamIndex}
-                  className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-4 space-y-2 text-sm"
+                  className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 space-y-2 text-sm"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-display font-bold text-white">
@@ -351,7 +351,7 @@ export function SpadesGame({
           }
         />
       ) : game.phase === 'round-results' && game.roundSummary ? (
-        <section className="rounded-3xl bg-[#161F33] border border-amber-400/30 p-6 space-y-5">
+        <section className="rounded-3xl bg-[#15171E] border border-amber-400/30 p-6 space-y-5">
           <div className="text-center space-y-1">
             <h2 className="font-display font-extrabold text-2xl text-white">
               {`نتيجة الجولة ${game.roundSummary.roundNumber}`}
@@ -362,7 +362,7 @@ export function SpadesGame({
             {game.roundSummary.teams.map((t) => (
               <div
                 key={t.teamIndex}
-                className="rounded-2xl bg-[#0E1525] border border-white/[0.08] p-4 space-y-2 text-sm"
+                className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 space-y-2 text-sm"
               >
                 <div className="flex items-center justify-between">
                   <span className="font-display font-bold text-white">
@@ -393,7 +393,7 @@ export function SpadesGame({
                 <button
                   type="button"
                   onClick={onNextRound}
-                  className="min-h-[46px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  className="min-h-[46px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>الجولة التالية</span>
@@ -418,7 +418,7 @@ export function SpadesGame({
         <div className="space-y-5">
           {/* Bidding Panel or Trick Table */}
           {game.phase === 'bidding' ? (
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4 text-center">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4 text-center">
               <h2 className="font-display font-bold text-lg text-white">
                 {isMyTurn
                   ? 'دورك للمزايدة — كم لفة تتوقع أن تفوز بها؟'
@@ -436,7 +436,7 @@ export function SpadesGame({
                       className={`min-w-[48px] h-12 px-3 rounded-xl border font-mono font-bold text-sm transition-colors cursor-pointer ${
                         bid === 0
                           ? 'bg-rose-500/15 border-rose-400/40 text-rose-200 hover:bg-rose-500/25'
-                          : 'bg-[#0E1525] border-white/10 text-white hover:border-amber-400 hover:text-amber-300'
+                          : 'bg-[#0F1117] border-white/10 text-white hover:border-amber-400 hover:text-amber-300'
                       }`}
                     >
                       {bid === 0 ? 'نيل 0' : bid}
@@ -446,7 +446,7 @@ export function SpadesGame({
               )}
             </section>
           ) : (
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <h2 className="font-display font-bold text-base text-white">
                   {isMyTurn
@@ -463,7 +463,7 @@ export function SpadesGame({
                 )}
               </div>
 
-              <div className="min-h-[130px] rounded-2xl bg-[#0E1525] border border-white/[0.06] p-4 flex flex-wrap items-center justify-center gap-4">
+              <div className="min-h-[130px] rounded-2xl bg-[#0F1117] border border-white/[0.06] p-4 flex flex-wrap items-center justify-center gap-4">
                 {game.currentTrick.length === 0 ? (
                   <p className="text-sm text-slate-400">
                     طاولة فارغة — ابدأ اللفة بلعب ورقة مناسبة.
@@ -483,7 +483,7 @@ export function SpadesGame({
           )}
 
           {/* My Hand */}
-          <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+          <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base text-white">
                 أوراقك ({myHand.length})

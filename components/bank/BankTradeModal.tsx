@@ -156,7 +156,7 @@ export function BankTradeModal({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 24 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[#161F33] border border-white/10 p-5 sm:p-6 space-y-5 shadow-2xl"
+            className="relative z-10 w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[#15171E] border border-white/10 p-5 sm:p-6 space-y-5 shadow-2xl"
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between gap-3">
@@ -207,7 +207,7 @@ export function BankTradeModal({
                           className={`min-h-[42px] px-3.5 py-1.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
                             selected
                               ? 'bg-amber-400/15 border-amber-400 text-amber-200'
-                              : 'bg-[#0E1525] border-white/[0.08] text-slate-300 hover:border-white/20'
+                              : 'bg-[#0F1117] border-white/[0.08] text-slate-300 hover:border-white/20'
                           }`}
                         >
                           <span>{av.emoji}</span>
@@ -225,7 +225,7 @@ export function BankTradeModal({
                 {/* Two-Column Trade Builder */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* What You Offer */}
-                  <div className="rounded-2xl bg-[#0E1525] border border-emerald-400/20 p-4 space-y-3">
+                  <div className="rounded-2xl bg-[#0F1117] border border-emerald-400/20 p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <h3 className="font-display font-bold text-sm text-emerald-300">
                         ما تقدمه أنت
@@ -267,7 +267,7 @@ export function BankTradeModal({
                               Math.min(myCash, Math.max(0, Number(digits) || 0)),
                             );
                           }}
-                          className="w-full min-h-[38px] rounded-xl bg-[#161F33] border border-white/10 px-3 text-base font-mono text-white focus:outline-none focus:border-amber-400"
+                          className="w-full min-h-[38px] rounded-xl bg-[#15171E] border border-white/10 px-3 text-base font-mono text-white focus:outline-none focus:border-red-500"
                         />
                         {offerCash > 0 && (
                           <button
@@ -288,7 +288,7 @@ export function BankTradeModal({
                             onClick={() =>
                               setOfferCash((c) => Math.min(myCash, c + amt))
                             }
-                            className="text-[11px] px-2 py-1 rounded-lg bg-[#161F33] border border-white/10 hover:border-amber-400/50 disabled:opacity-40 font-mono text-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                            className="text-[11px] px-2 py-1 rounded-lg bg-[#15171E] border border-white/10 hover:border-amber-400/50 disabled:opacity-40 font-mono text-slate-200 cursor-pointer disabled:cursor-not-allowed"
                           >
                             +{amt}
                           </button>
@@ -324,7 +324,7 @@ export function BankTradeModal({
                                 className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-xs transition-colors text-right cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                                   checked
                                     ? 'bg-emerald-500/15 border-emerald-400 text-white'
-                                    : 'bg-[#161F33] border-white/[0.06] text-slate-300 hover:border-white/20'
+                                    : 'bg-[#15171E] border-white/[0.06] text-slate-300 hover:border-white/20'
                                 }`}
                               >
                                 <span className="flex items-center gap-2 min-w-0">
@@ -350,7 +350,7 @@ export function BankTradeModal({
                   </div>
 
                   {/* What You Request */}
-                  <div className="rounded-2xl bg-[#0E1525] border border-amber-400/20 p-4 space-y-3">
+                  <div className="rounded-2xl bg-[#0F1117] border border-amber-400/20 p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <h3 className="font-display font-bold text-sm text-amber-300">
                         ما تطلبه منه
@@ -392,7 +392,7 @@ export function BankTradeModal({
                               Math.min(targetCash, Math.max(0, Number(digits) || 0)),
                             );
                           }}
-                          className="w-full min-h-[38px] rounded-xl bg-[#161F33] border border-white/10 px-3 text-base font-mono text-white focus:outline-none focus:border-amber-400"
+                          className="w-full min-h-[38px] rounded-xl bg-[#15171E] border border-white/10 px-3 text-base font-mono text-white focus:outline-none focus:border-red-500"
                         />
                         {requestCash > 0 && (
                           <button
@@ -413,7 +413,7 @@ export function BankTradeModal({
                             onClick={() =>
                               setRequestCash((c) => Math.min(targetCash, c + amt))
                             }
-                            className="text-[11px] px-2 py-1 rounded-lg bg-[#161F33] border border-white/10 hover:border-amber-400/50 disabled:opacity-40 font-mono text-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                            className="text-[11px] px-2 py-1 rounded-lg bg-[#15171E] border border-white/10 hover:border-amber-400/50 disabled:opacity-40 font-mono text-slate-200 cursor-pointer disabled:cursor-not-allowed"
                           >
                             +{amt}
                           </button>
@@ -449,7 +449,7 @@ export function BankTradeModal({
                                 className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-xs transition-colors text-right cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                                   checked
                                     ? 'bg-amber-400/15 border-amber-400 text-white'
-                                    : 'bg-[#161F33] border-white/[0.06] text-slate-300 hover:border-white/20'
+                                    : 'bg-[#15171E] border-white/[0.06] text-slate-300 hover:border-white/20'
                                 }`}
                               >
                                 <span className="flex items-center gap-2 min-w-0">
@@ -476,7 +476,7 @@ export function BankTradeModal({
                 </div>
 
                 {/* Valuation Summary & Footer */}
-                <div className="rounded-2xl bg-[#0E1525] border border-white/[0.08] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-4 tabular-nums">
                     <span className="text-slate-300">
                       قيمة عرضك:{' '}
@@ -506,7 +506,7 @@ export function BankTradeModal({
                       whileTap={{ scale: 0.97 }}
                       disabled={!hasValidOffer || submitting}
                       onClick={() => void handleSubmit()}
-                      className="min-h-[42px] px-5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-[#0D1321] font-display font-extrabold cursor-pointer disabled:cursor-not-allowed"
+                      className="min-h-[42px] px-5 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-45 text-white font-display font-extrabold cursor-pointer disabled:cursor-not-allowed"
                     >
                       إرسال عرض الصفقة
                     </motion.button>

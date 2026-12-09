@@ -1,5 +1,14 @@
 import { isQuestionTypingFriendly } from './buzzerEngine';
+import {
+  extractParentheticalAliases,
+  sanitizeIkhdaahomQuestion,
+  sanitizeTriviaQuestion,
+  stripParentheticalExtras,
+} from './quizOptionSanitizer';
 import type {
+  AiEvaluatableGameId,
+  AiQuizDifficulty,
+  AiRoundEvaluation,
   FlagsAnswerMode,
   FlagsQuestion,
   GameId,
@@ -9,6 +18,7 @@ import type {
   MeenQuestion,
   ProverbsAnswerMode,
   ProverbsQuestion,
+  RoyalRumblePrompt,
   TriviaQuestion,
   WhoAmICharacter,
   WyrQuestion,
@@ -25,6 +35,7 @@ export const AI_SUPPORTED_GAME_IDS = new Set<GameId>([
   'meen-feena',
   'mazad',
   'flags',
+  'royal-rumble',
 ]);
 
 export interface AiDeckOverrides {
@@ -38,6 +49,65 @@ export interface AiDeckOverrides {
   wyrDeck?: WyrQuestion[];
   meenDeck?: MeenQuestion[];
   mazadDeck?: MazadPrompt[];
+  royalRumbleDeck?: RoyalRumblePrompt[];
+}
+
+export interface AiDeckGenerationParams {
+  gameId: GameId;
+  count: number;
+  category?: string;
+  answerMode?: string;
+  difficulty?: AiQuizDifficulty;
+  language?: string;
+  excludePrompts?: string[];
+  timeoutMs?: number;
+}
+
+interface PrefetchCacheEntry {
+  deck: AiDeckOverrides;
+  createdAt: number;
+}
+
+const PREFETCH_TTL_MS = 10 * 60 * 1000;
+const UNAVAILABLE_COOLDOWN_MS = 5 * 60 * 1000;
+const prefetchedDeckCache = new Map<string, PrefetchCacheEntry>();
+const inFlightPrefetchRequests = new Map<string, Promise<AiDeckOverrides | null>>();
+let aiGenerateUnavailableUntil = 0;
+
+export function buildAiPrefetchKey(params: {
+  roomCode: string;
+  gameId: GameId;
+  count: number;
+  category?: string;
+  answerMode?: string;
+  difficulty?: AiQuizDifficulty;
+}): string {
+  return [
+    params.roomCode.toUpperCase(),
+    params.gameId,
+    params.category ?? 'mixed',
+    params.answerMode ?? 'mixed',
+    params.difficulty ?? 'mixed',
+    String(params.count),
+  ].join('|');
+}
+
+function prunePrefetchCache(): void {
+  const now = Date.now();
+  for (const [key, entry] of prefetchedDeckCache.entries()) {
+    if (now - entry.createdAt > PREFETCH_TTL_MS) {
+      prefetchedDeckCache.delete(key);
+    }
+  }
+  if (prefetchedDeckCache.size > 16) {
+    const oldestKey = prefetchedDeckCache.keys().next().value;
+    if (oldestKey) prefetchedDeckCache.delete(oldestKey);
+  }
+}
+
+export function hasPrefetchedAiDeck(cacheKey: string): boolean {
+  prunePrefetchCache();
+  return prefetchedDeckCache.has(cacheKey);
 }
 
 function shuffleArr<T>(items: T[]): T[] {
@@ -91,15 +161,11 @@ function assignRoundModes<T extends { roundMode: 'choices' | 'typing' }>(
  * Never throws; returns `null` immediately on timeout, network error, or missing key
  * so games automatically and seamlessly fall back to the expanded local banks.
  */
-export async function generateAiDeckForGame(params: {
-  gameId: GameId;
-  count: number;
-  category?: string;
-  answerMode?: string;
-  excludePrompts?: string[];
-  timeoutMs?: number;
-}): Promise<AiDeckOverrides | null> {
+export async function generateAiDeckForGame(
+  params: AiDeckGenerationParams,
+): Promise<AiDeckOverrides | null> {
   if (!AI_SUPPORTED_GAME_IDS.has(params.gameId)) return null;
+  if (Date.now() < aiGenerateUnavailableUntil) return null;
 
   const controller = new AbortController();
   const timeoutMs = params.timeoutMs ?? 25000;
@@ -118,6 +184,8 @@ export async function generateAiDeckForGame(params: {
         count: params.count,
         category: params.category ?? 'mixed',
         answerMode: params.answerMode ?? 'mixed',
+        difficulty: params.difficulty ?? 'mixed',
+        language: params.language ?? 'ar',
         excludePrompts: params.excludePrompts ?? [],
       }),
     });
@@ -128,6 +196,9 @@ export async function generateAiDeckForGame(params: {
         errInfo = (await res.json()) as { code?: string; error?: string };
       } catch {
         // Ignore JSON parse error on non-JSON error body
+      }
+      if (res.status === 404 || errInfo?.code === 'NO_API_KEY') {
+        aiGenerateUnavailableUntil = Date.now() + UNAVAILABLE_COOLDOWN_MS;
       }
       console.warn('[aiQuizGenerator] AI generation unavailable; using local fallback.', {
         gameId: params.gameId,
@@ -151,7 +222,8 @@ export async function generateAiDeckForGame(params: {
 
     if (params.gameId === 'trivia' || params.gameId === 'buzzer') {
       const rawQuestions = items as TriviaQuestion[];
-      const deck: TriviaQuestion[] = rawQuestions.map((q) => {
+      const deck: TriviaQuestion[] = rawQuestions.map((rawQ) => {
+        const q = sanitizeTriviaQuestion(rawQ);
         const correctText = q.options[q.correctIndex] ?? q.options[0];
         const distractors = q.options.filter((_, idx) => idx !== q.correctIndex);
         const shuffled = shuffleFourOptions(correctText, distractors);
@@ -183,15 +255,20 @@ export async function generateAiDeckForGame(params: {
         distractors: [string, string, string];
       }
       const mapped = (items as RawAiProverb[]).map((p) => {
-        const { options, correctIndex } = shuffleFourOptions(p.missingPart, p.distractors ?? []);
+        const missingAliases = extractParentheticalAliases(p.missingPart);
+        const cleanMissing = stripParentheticalExtras(p.missingPart);
+        const cleanDistractors = (p.distractors ?? []).map((d) => stripParentheticalExtras(d));
+        const { options, correctIndex } = shuffleFourOptions(cleanMissing, cleanDistractors);
         return {
           id: p.id,
           categoryId: p.categoryId,
           category: p.category,
           promptPart: p.promptPart,
-          missingPart: p.missingPart,
+          missingPart: cleanMissing,
           fullText: p.fullText,
-          acceptedAnswers: p.acceptedAnswers ?? [p.missingPart],
+          acceptedAnswers: Array.from(
+            new Set([cleanMissing, ...(p.acceptedAnswers ?? []), ...missingAliases]),
+          ),
           meaning: p.meaning,
           difficulty: p.difficulty,
           options,
@@ -210,12 +287,17 @@ export async function generateAiDeckForGame(params: {
         distractors: [string, string, string];
       }
       const mapped = (items as RawAiFlag[]).map((f) => {
-        const { options, correctIndex } = shuffleFourOptions(f.nameAr, f.distractors ?? []);
+        const nameAliases = extractParentheticalAliases(f.nameAr);
+        const cleanNameAr = stripParentheticalExtras(f.nameAr);
+        const cleanDistractors = (f.distractors ?? []).map((d) => stripParentheticalExtras(d));
+        const { options, correctIndex } = shuffleFourOptions(cleanNameAr, cleanDistractors);
         return {
           id: f.id,
           code: f.code,
-          nameAr: f.nameAr,
-          acceptedAliases: f.acceptedAliases ?? [],
+          nameAr: cleanNameAr,
+          acceptedAliases: Array.from(
+            new Set([...(f.acceptedAliases ?? []), ...nameAliases]),
+          ),
           region: f.region,
           continent: f.continent,
           capital: f.capital,
@@ -233,22 +315,69 @@ export async function generateAiDeckForGame(params: {
     }
 
     if (params.gameId === 'ikhdaahom') {
-      return { ikhdaahomDeck: items as IkhdaahomQuestion[] };
+      return {
+        ikhdaahomDeck: (items as IkhdaahomQuestion[]).map(sanitizeIkhdaahomQuestion),
+      };
     }
     if (params.gameId === 'meen-elaqrab') {
       return { meenElaqrabDeck: items as MeenElaqrabQuestion[] };
     }
     if (params.gameId === 'who-am-i') {
-      return { whoAmICharacters: items as WhoAmICharacter[] };
+      return {
+        whoAmICharacters: (items as WhoAmICharacter[]).map((c) => {
+          const nameAliases = extractParentheticalAliases(c.name);
+          const cleanName = stripParentheticalExtras(c.name);
+          const h = (c.hints ?? []).map((item) => stripParentheticalExtras(item));
+          const cleanHints: [string, string, string, string, string] = [
+            h[0] ?? '',
+            h[1] ?? '',
+            h[2] ?? '',
+            h[3] ?? '',
+            h[4] ?? '',
+          ];
+          return {
+            ...c,
+            name: cleanName,
+            aliases: Array.from(new Set([...(c.aliases ?? []), ...nameAliases])),
+            hints: cleanHints,
+          };
+        }),
+      };
     }
     if (params.gameId === 'would-you-rather') {
-      return { wyrDeck: items as WyrQuestion[] };
+      return {
+        wyrDeck: (items as WyrQuestion[]).map((w) => ({
+          ...w,
+          optionA: stripParentheticalExtras(w.optionA),
+          optionB: stripParentheticalExtras(w.optionB),
+        })),
+      };
     }
     if (params.gameId === 'meen-feena') {
-      return { meenDeck: items as MeenQuestion[] };
+      return {
+        meenDeck: (items as MeenQuestion[]).map((m) => ({
+          ...m,
+          text: stripParentheticalExtras(m.text),
+        })),
+      };
     }
     if (params.gameId === 'mazad') {
-      return { mazadDeck: items as MazadPrompt[] };
+      return {
+        mazadDeck: (items as MazadPrompt[]).map((m) => ({
+          ...m,
+          title: stripParentheticalExtras(m.title),
+          validSamples: (m.validSamples ?? []).map((s) => stripParentheticalExtras(s)).filter(Boolean),
+        })),
+      };
+    }
+    if (params.gameId === 'royal-rumble') {
+      return {
+        royalRumbleDeck: (items as RoyalRumblePrompt[]).map((r) => ({
+          ...r,
+          prompt: stripParentheticalExtras(r.prompt),
+          examples: (r.examples ?? []).map((ex) => stripParentheticalExtras(ex)).filter(Boolean),
+        })),
+      };
     }
 
     return null;
@@ -264,6 +393,182 @@ export async function generateAiDeckForGame(params: {
       reason,
     });
     return null;
+  } finally {
+    if (typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+    } else {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
+ * Silently pre-warms a batch of AI questions in the background so starting or restarting
+ * a match is near-instant. Deduplicates concurrent requests for the same key.
+ */
+export function prefetchAiDeckForGame(
+  cacheKey: string,
+  params: AiDeckGenerationParams,
+): Promise<AiDeckOverrides | null> {
+  if (!AI_SUPPORTED_GAME_IDS.has(params.gameId)) return Promise.resolve(null);
+  prunePrefetchCache();
+
+  const cached = prefetchedDeckCache.get(cacheKey);
+  if (cached) return Promise.resolve(cached.deck);
+
+  const inFlight = inFlightPrefetchRequests.get(cacheKey);
+  if (inFlight) return inFlight;
+
+  const promise = generateAiDeckForGame({
+    ...params,
+    timeoutMs: params.timeoutMs ?? 22000,
+  })
+    .then((deck) => {
+      if (deck) {
+        prefetchedDeckCache.set(cacheKey, { deck, createdAt: Date.now() });
+        prunePrefetchCache();
+      }
+      return deck;
+    })
+    .catch(() => null)
+    .finally(() => {
+      inFlightPrefetchRequests.delete(cacheKey);
+    });
+
+  inFlightPrefetchRequests.set(cacheKey, promise);
+  return promise;
+}
+
+/**
+ * Returns and consumes a ready prefetched deck (0ms) or joins an already-running
+ * background prefetch for the same key before falling back to a fresh request.
+ */
+export async function consumeOrGenerateAiDeck(
+  cacheKey: string,
+  params: AiDeckGenerationParams,
+): Promise<AiDeckOverrides | null> {
+  prunePrefetchCache();
+  const cached = prefetchedDeckCache.get(cacheKey);
+  if (cached) {
+    prefetchedDeckCache.delete(cacheKey);
+    return cached.deck;
+  }
+
+  const inFlight = inFlightPrefetchRequests.get(cacheKey);
+  if (inFlight) {
+    const deck = await inFlight;
+    prefetchedDeckCache.delete(cacheKey);
+    if (deck) return deck;
+  }
+
+  return generateAiDeckForGame(params);
+}
+
+export interface AiEvaluateEntryInput {
+  entryId: string;
+  playerId?: string;
+  playerName?: string;
+  category?: string;
+  text: string;
+}
+
+export interface AiEvaluateRoundRequest {
+  gameId: AiEvaluatableGameId;
+  roundKey: string;
+  roundContext: {
+    prompt?: string;
+    category?: string;
+    hint?: string;
+    letter?: string;
+    expectedAnswer?: string;
+    acceptedAnswers?: string[];
+  };
+  entries: AiEvaluateEntryInput[];
+  timeoutMs?: number;
+  allowRetry?: boolean;
+}
+
+export type AiEvaluateRoundResponse =
+  | { ok: true; evaluation: AiRoundEvaluation }
+  | { ok: false; error: string; code?: string };
+
+let aiEvalUnavailableUntil = 0;
+
+/**
+ * Evaluates open-ended player answers/solutions via server-side Gemini AI (`/api/quiz/evaluate`).
+ * Never throws and never fabricates results on error.
+ */
+export async function evaluateAnswersWithAi(
+  request: AiEvaluateRoundRequest,
+): Promise<AiEvaluateRoundResponse> {
+  if (!request.entries.length) {
+    return {
+      ok: false,
+      code: 'NO_ENTRIES',
+      error: 'لا توجد إجابات مكتوبة لتقييمها حالياً.',
+    };
+  }
+
+  if (!request.allowRetry && Date.now() < aiEvalUnavailableUntil) {
+    return {
+      ok: false,
+      code: 'NO_API_KEY',
+      error: 'خدمة التقييم بالذكاء الاصطناعي غير مفعّلة حالياً على الخادم. يمكنك المتابعة بالتحكيم اليدوي.',
+    };
+  }
+
+  const controller = new AbortController();
+  const timeoutMs = request.timeoutMs ?? 22000;
+  const timer =
+    typeof window !== 'undefined'
+      ? window.setTimeout(() => controller.abort(), timeoutMs)
+      : setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch('/api/quiz/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        gameId: request.gameId,
+        roundKey: request.roundKey,
+        roundContext: request.roundContext,
+        entries: request.entries,
+      }),
+    });
+
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      evaluation?: AiRoundEvaluation;
+      error?: string;
+      code?: string;
+    } | null;
+
+    if (!res.ok || !data?.ok || !data.evaluation) {
+      const code = data?.code ?? `HTTP_${res.status}`;
+      if (res.status === 404 || code === 'NO_API_KEY') {
+        aiEvalUnavailableUntil = Date.now() + UNAVAILABLE_COOLDOWN_MS;
+      }
+      return {
+        ok: false,
+        code,
+        error:
+          data?.error ||
+          'تعذر إتمام التقييم بالذكاء الاصطناعي حالياً. يمكنك المتابعة بالتحكيم اليدوي.',
+      };
+    }
+
+    aiEvalUnavailableUntil = 0;
+    return { ok: true, evaluation: data.evaluation };
+  } catch (err) {
+    const isTimeout = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      code: isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
+      error: isTimeout
+        ? 'استغرق التقييم وقتاً أطول من المعتاد. يمكنك المحاولة مجدداً أو المتابعة بالتحكيم اليدوي.'
+        : 'تعذر الاتصال بخدمة التقييم حالياً. يمكنك المتابعة بالتحكيم اليدوي.',
+    };
   } finally {
     if (typeof window !== 'undefined') {
       window.clearTimeout(timer);

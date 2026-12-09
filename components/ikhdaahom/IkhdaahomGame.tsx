@@ -23,6 +23,7 @@ import {
   IKHDAAHOM_FOOL_POINTS,
   IKHDAAHOM_TRUTH_POINTS,
 } from '../../lib/ikhdaahomEngine';
+import { stripParentheticalExtras } from '../../lib/quizOptionSanitizer';
 import { sound } from '../../lib/sound';
 import type { IkhdaahomGameState, Player, RoomState } from '../../types/game';
 import { WinnerPodium } from '../WinnerPodium';
@@ -33,6 +34,7 @@ interface IkhdaahomGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
+  isGeneratingQuestions?: boolean;
   onSubmitBluff: (bluffText: string) => Promise<void>;
   onAdvanceToVoting: () => Promise<void> | void;
   onCastVote: (optionId: string) => Promise<void>;
@@ -85,6 +87,7 @@ export function IkhdaahomGame({
   players,
   currentPlayerId,
   isHost,
+  isGeneratingQuestions = false,
   onSubmitBluff,
   onAdvanceToVoting,
   onCastVote,
@@ -275,7 +278,7 @@ export function IkhdaahomGame({
       className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6"
     >
       {/* Top Stage Header */}
-      <header className="rounded-3xl bg-[#161F33] border border-white/[0.08] px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+      <header className="rounded-3xl bg-[#15171E] border border-white/[0.08] px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-amber-400/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
             <EyeOff className="w-5 h-5" />
@@ -311,7 +314,7 @@ export function IkhdaahomGame({
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border tabular-nums transition-colors ${
                   isUrgent
                     ? 'bg-rose-500/15 border-rose-400/45 text-rose-200'
-                    : 'bg-[#0E1525] border-white/[0.08] text-amber-300'
+                    : 'bg-[#0F1117] border-white/[0.08] text-amber-300'
                 }`}
               >
                 <Clock className="w-4 h-4 shrink-0" />
@@ -320,7 +323,7 @@ export function IkhdaahomGame({
                 </span>
               </div>
             ) : (
-              <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl border bg-[#0E1525] border-white/[0.08] text-slate-300">
+              <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl border bg-[#0F1117] border-white/[0.08] text-slate-300">
                 <Clock className="w-4 h-4 shrink-0 text-slate-400" />
                 <span className="font-display font-bold text-xs">بدون مؤقت</span>
               </div>
@@ -332,7 +335,7 @@ export function IkhdaahomGame({
       {game.phase !== 'final-results' && (
         <section
           aria-label="نقاط اللاعبين الحالية"
-          className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-3.5 sm:p-4"
+          className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-3.5 sm:p-4"
         >
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {rankedPlayers.map((p) => {
@@ -351,7 +354,7 @@ export function IkhdaahomGame({
                   className={`flex items-center gap-2.5 px-3 py-2 rounded-2xl border shrink-0 transition-colors ${
                     isSelf
                       ? 'bg-amber-400/10 border-amber-400/35'
-                      : 'bg-[#0E1525] border-white/[0.07]'
+                      : 'bg-[#0F1117] border-white/[0.07]'
                   }`}
                 >
                   <div
@@ -403,7 +406,7 @@ export function IkhdaahomGame({
             className="space-y-5"
           >
             {/* Fact Prompt Card */}
-            <section className="rounded-3xl bg-[#161F33] border border-amber-400/30 p-6 sm:p-8 space-y-4 text-center">
+            <section className="rounded-3xl bg-[#15171E] border border-amber-400/30 p-6 sm:p-8 space-y-4 text-center">
               <div className="inline-flex items-center gap-2 text-xs font-bold text-amber-300">
                 <PenTool className="w-4 h-4" />
                 <span>المرحلة ١: اخترع كذبة مقنعة لخداع أصحابك!</span>
@@ -419,7 +422,7 @@ export function IkhdaahomGame({
             </section>
 
             {/* Bluff Input Form or Confirmed State */}
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
               {(!mySubmittedBluff || isEditingBluff) ? (
                 <form onSubmit={handleBluffSubmit} className="space-y-4">
                   <div className="space-y-2">
@@ -447,7 +450,7 @@ export function IkhdaahomGame({
                         setBluffInput(e.target.value);
                       }}
                       placeholder="اكتب إجابة كاذبة قصيرة ومقنعة..."
-                      className="w-full min-h-[54px] px-4 rounded-2xl bg-[#0E1525] border border-white/15 focus:border-amber-400 focus:outline-none text-base text-white placeholder:text-slate-500"
+                      className="w-full min-h-[54px] px-4 rounded-2xl bg-[#0F1117] border border-white/15 focus:border-red-500 focus:outline-none text-base text-white placeholder:text-slate-500"
                     />
                   </div>
 
@@ -470,7 +473,7 @@ export function IkhdaahomGame({
                           setBluffInput(mySubmittedBluff);
                           setIsEditingBluff(false);
                         }}
-                        className="min-h-[46px] px-4 rounded-2xl bg-[#0E1525] border border-white/10 text-slate-300 text-sm font-semibold cursor-pointer"
+                        className="min-h-[46px] px-4 rounded-2xl bg-[#0F1117] border border-white/10 text-slate-300 text-sm font-semibold cursor-pointer"
                       >
                         إلغاء
                       </button>
@@ -480,7 +483,7 @@ export function IkhdaahomGame({
                       type="submit"
                       whileTap={{ scale: 0.97 }}
                       disabled={isSubmitting || bluffInput.trim().length === 0}
-                      className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                      className="min-h-[48px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
                     >
                       <Send className="w-4 h-4" />
                       <span>{isSubmitting ? 'جارٍ التثبيت...' : 'تثبيت الكذبة'}</span>
@@ -506,7 +509,7 @@ export function IkhdaahomGame({
                       setBluffInput(mySubmittedBluff);
                       setIsEditingBluff(true);
                     }}
-                    className="min-h-[42px] px-4 rounded-xl bg-[#0E1525] border border-white/10 hover:border-amber-400/40 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 self-start sm:self-center cursor-pointer transition-colors"
+                    className="min-h-[42px] px-4 rounded-xl bg-[#0F1117] border border-white/10 hover:border-amber-400/40 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 self-start sm:self-center cursor-pointer transition-colors"
                   >
                     <Edit3 className="w-3.5 h-3.5 text-amber-400" />
                     <span>تعديل الكذبة</span>
@@ -526,7 +529,7 @@ export function IkhdaahomGame({
                   <button
                     type="button"
                     onClick={() => void onAdvanceToVoting()}
-                    className="min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-xs inline-flex items-center gap-1.5 transition-colors self-start sm:self-center cursor-pointer"
+                    className="min-h-[40px] px-4 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-xs inline-flex items-center gap-1.5 transition-colors self-start sm:self-center cursor-pointer"
                   >
                     <span>الانتقال للتصويت الآن</span>
                     <ArrowLeft className="w-3.5 h-3.5" />
@@ -554,7 +557,7 @@ export function IkhdaahomGame({
             className="space-y-5"
           >
             {/* Prompt Reminder */}
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 text-center space-y-2">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 text-center space-y-2">
               <p className="text-xs font-bold text-amber-300">
                 المرحلة ٢: أي إجابة هي الحقيقة وأيها فخ من أصدقائك؟
               </p>
@@ -587,12 +590,12 @@ export function IkhdaahomGame({
                     disabled={isOwnBluff || isSubmitting}
                     onClick={() => !isOwnBluff && void handleOptionVote(opt.id)}
                     aria-pressed={isSelected}
-                    className={`min-h-[104px] p-5 rounded-3xl text-right flex flex-col justify-between gap-3 transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                    className={`min-h-[104px] p-5 rounded-3xl text-right flex flex-col justify-between gap-3 transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
                       isOwnBluff
-                        ? 'bg-[#0E1525]/80 border border-white/[0.06] opacity-70 cursor-not-allowed'
+                        ? 'bg-[#0F1117]/80 border border-white/[0.06] opacity-70 cursor-not-allowed'
                         : isSelected
                           ? 'bg-amber-400/15 border-2 border-amber-400 shadow-lg shadow-amber-500/15 cursor-pointer'
-                          : 'bg-[#161F33] border border-white/[0.09] hover:border-amber-400/50 cursor-pointer'
+                          : 'bg-[#15171E] border border-white/[0.09] hover:border-amber-400/50 cursor-pointer'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 w-full">
@@ -615,7 +618,9 @@ export function IkhdaahomGame({
                     </div>
 
                     <p className="font-display font-bold text-lg sm:text-xl text-white leading-snug">
-                      {opt.text}
+                      {opt.isTruth || opt.authorIds.length === 0
+                        ? stripParentheticalExtras(opt.text)
+                        : opt.text}
                     </p>
                   </motion.button>
                 );
@@ -623,7 +628,7 @@ export function IkhdaahomGame({
             </div>
 
             {/* Voting Readiness Strip */}
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-xs sm:text-sm text-slate-300 tabular-nums">
                 التصويت:{' '}
                 <span className="text-amber-300 font-bold">
@@ -634,7 +639,7 @@ export function IkhdaahomGame({
                 <button
                   type="button"
                   onClick={() => void onRevealRound()}
-                  className="min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-xs inline-flex items-center gap-1.5 transition-colors self-start sm:self-center cursor-pointer"
+                  className="min-h-[40px] px-4 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-xs inline-flex items-center gap-1.5 transition-colors self-start sm:self-center cursor-pointer"
                 >
                   <span>كشف الإجابات الآن</span>
                   <ArrowLeft className="w-3.5 h-3.5" />
@@ -661,14 +666,14 @@ export function IkhdaahomGame({
             className="space-y-6"
           >
             {/* Completed Fact Reveal Banner */}
-            <section className="rounded-3xl bg-[#161F33] border border-emerald-400/35 p-6 sm:p-7 text-center space-y-3">
+            <section className="rounded-3xl bg-[#15171E] border border-emerald-400/35 p-6 sm:p-7 text-center space-y-3">
               <p className="text-xs font-bold text-emerald-300 tabular-nums">
                 كشف الحقيقة · الجولة {game.roundNumber} من {game.totalRounds}
               </p>
               <h2 className="font-display font-extrabold text-xl sm:text-2xl text-white leading-relaxed">
                 {renderPromptWithBlank(
                   game.currentQuestion.prompt,
-                  game.currentQuestion.correctAnswer,
+                  stripParentheticalExtras(game.currentQuestion.correctAnswer),
                 )}
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 tabular-nums">
@@ -706,7 +711,7 @@ export function IkhdaahomGame({
                         ? 'bg-emerald-500/10 border-emerald-400/50'
                         : votersForOpt.length > 0 && authors.length > 0
                           ? 'bg-amber-400/10 border-amber-400/40'
-                          : 'bg-[#161F33] border-white/[0.08]'
+                          : 'bg-[#15171E] border-white/[0.08]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -753,7 +758,7 @@ export function IkhdaahomGame({
                     </div>
 
                     <p className="font-display font-bold text-lg sm:text-xl text-white">
-                      «{opt.text}»
+                      «{opt.isTruth || opt.authorIds.length === 0 ? stripParentheticalExtras(opt.text) : opt.text}»
                     </p>
 
                     <div className="pt-2.5 border-t border-white/[0.07] space-y-2">
@@ -778,7 +783,7 @@ export function IkhdaahomGame({
                             return (
                               <span
                                 key={vid}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#0E1525] border border-white/[0.08] text-xs font-semibold text-slate-100"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#0F1117] border border-white/[0.08] text-xs font-semibold text-slate-100"
                               >
                                 <span aria-hidden="true">{vav.emoji}</span>
                                 <span>{vp.name}</span>
@@ -799,7 +804,7 @@ export function IkhdaahomGame({
             </div>
 
             {/* Host Next Round Action Bar */}
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-0.5">
                 <p className="text-sm font-bold text-white">
                   {isLastRound ? 'اكتملت جميع الجولات!' : 'نقاط الجولة حُسبت بنجاح'}
@@ -832,7 +837,7 @@ export function IkhdaahomGame({
                     cancelAutoAdvance();
                     void onNextRound();
                   }}
-                  className="min-h-[48px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[48px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#C81E2B]/25 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>
                     {isLastRound
@@ -872,7 +877,8 @@ export function IkhdaahomGame({
             })}
             currentPlayerId={currentPlayerId}
             isHost={isHost}
-            playAgainLabel="العب مرة أخرى"
+            isBusy={isGeneratingQuestions}
+            playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'العب مرة أخرى'}
             lobbyLabel="الرجوع للوبي"
             waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو الرجوع للوبي..."
             onPlayAgain={() => void onRestartGame()}

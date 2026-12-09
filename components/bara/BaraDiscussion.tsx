@@ -125,7 +125,7 @@ export function BaraDiscussion({
       className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start"
     >
       {/* Timer & Controls Column */}
-      <section className="lg:col-span-7 rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 space-y-6">
+      <section className="lg:col-span-7 rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 sm:p-8 space-y-6">
         <div className="space-y-1.5 text-center sm:text-right">
           <div className="flex items-center justify-center sm:justify-start gap-2 text-xs font-semibold text-amber-300">
             <MessageSquare className="w-4 h-4" />
@@ -182,7 +182,7 @@ export function BaraDiscussion({
             </div>
           </div>
         ) : (
-          <div className="py-5 flex flex-col items-center justify-center gap-2 text-center rounded-2xl bg-[#0E1525] border border-white/[0.07]">
+          <div className="py-5 flex flex-col items-center justify-center gap-2 text-center rounded-2xl bg-[#0F1117] border border-white/[0.07]">
             <Clock className="w-8 h-8 text-amber-400" />
             <span className="font-display font-bold text-lg text-amber-300">
               نقاش حر · بدون مؤقت
@@ -211,7 +211,7 @@ export function BaraDiscussion({
                         setConfirmEndDiscussion(false);
                         void handleManualBeginVoting();
                       }}
-                      className="flex-1 sm:flex-none min-h-[42px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-[#0D1321] font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="flex-1 sm:flex-none min-h-[42px] px-4 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-60 text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <span>{isAdvancing ? 'جاري الانتقال...' : 'تأكيد بدء التصويت'}</span>
                       <ArrowLeft className="w-4 h-4 shrink-0" />
@@ -220,7 +220,7 @@ export function BaraDiscussion({
                       type="button"
                       disabled={isAdvancing}
                       onClick={() => setConfirmEndDiscussion(false)}
-                      className="min-h-[42px] px-3.5 rounded-xl bg-[#0E1525] border border-white/12 hover:border-white/25 text-slate-300 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+                      className="min-h-[42px] px-3.5 rounded-xl bg-[#0F1117] border border-white/12 hover:border-white/25 text-slate-300 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
                     >
                       إلغاء
                     </button>
@@ -235,7 +235,7 @@ export function BaraDiscussion({
                     sound.click();
                     setConfirmEndDiscussion(true);
                   }}
-                  className="w-full min-h-[52px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-[#0D1321] font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-wait shadow-lg shadow-amber-500/10"
+                  className="w-full min-h-[52px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-60 text-white font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-wait shadow-lg shadow-[#C81E2B]/25"
                 >
                   <span>
                     {isAdvancing ? 'جاري الانتقال للتصويت...' : 'إنهاء النقاش والانتقال للتصويت'}
@@ -266,7 +266,7 @@ export function BaraDiscussion({
               sound.click();
               setPeekSecret((prev) => !prev);
             }}
-            className="w-full min-h-[46px] px-4 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-white/20 text-slate-200 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            className="w-full min-h-[46px] px-4 rounded-2xl bg-[#0F1117] border border-white/10 hover:border-white/20 text-slate-200 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
             {peekSecret ? (
               <>
@@ -282,7 +282,7 @@ export function BaraDiscussion({
           </button>
 
           {peekSecret && (
-            <div className="rounded-2xl bg-[#0E1525] border border-amber-400/25 px-4 py-3 text-center text-sm">
+            <div className="rounded-2xl bg-[#0F1117] border border-amber-400/25 px-4 py-3 text-center text-sm">
               {isOutsider ? (
                 <span className="text-rose-300 font-bold">
                   أنت برا السالفة! (القسم: {categoryLabel})
@@ -301,7 +301,7 @@ export function BaraDiscussion({
       </section>
 
       {/* Players Seating / Turn Reference List */}
-      <section className="lg:col-span-5 rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+      <section className="lg:col-span-5 rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-display font-bold text-lg text-white flex items-center gap-2">
             <Users className="w-5 h-5 text-amber-400" />

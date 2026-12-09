@@ -20,8 +20,16 @@ import { getFlagsCategoryLabel } from '../../data/flagsData';
 import { useAutoAdvance } from '../../hooks/useAutoAdvance';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { getBotDifficultyLabel } from '../../lib/botEngine';
+import { stripParentheticalExtras } from '../../lib/quizOptionSanitizer';
+import type { AiEvaluateRoundRequest } from '../../lib/aiQuizGenerator';
 import { sound } from '../../lib/sound';
-import type { FlagsGameState, Player, RoomState } from '../../types/game';
+import type {
+  AiRoundEvaluation,
+  FlagsGameState,
+  Player,
+  RoomState,
+} from '../../types/game';
+import { AiReviewBanner } from '../AiReviewBanner';
 import { OptionVoterBadges } from '../OptionVoterBadges';
 import { WinnerPodium } from '../WinnerPodium';
 import { FlagVisual } from './FlagVisual';
@@ -33,6 +41,14 @@ interface FlagsGameProps {
   currentPlayerId: string;
   isHost: boolean;
   isGeneratingQuestions?: boolean;
+  isEvaluatingAi?: boolean;
+  aiEvalError?: string | null;
+  onClearAiEvalError?: () => void;
+  onEvaluateRoundWithAi?: (
+    request: AiEvaluateRoundRequest,
+    applyRulings?: boolean,
+    options?: { silentOnUnavailable?: boolean; allowRetry?: boolean },
+  ) => Promise<AiRoundEvaluation | null>;
   onSubmitAnswer: (payload: {
     optionIndex?: number | null;
     text?: string;
@@ -62,6 +78,10 @@ export function FlagsGame({
   currentPlayerId,
   isHost,
   isGeneratingQuestions = false,
+  isEvaluatingAi = false,
+  aiEvalError = null,
+  onClearAiEvalError,
+  onEvaluateRoundWithAi,
   onSubmitAnswer,
   onRevealRound,
   onAdjustScore,
@@ -73,6 +93,7 @@ export function FlagsGame({
   const [typedCountry, setTypedCountry] = useState('');
   const autoRevealRoundRef = useRef<number | null>(null);
   const roundResultsSoundRef = useRef<string | null>(null);
+  const autoAiEvalRoundRef = useRef<string | null>(null);
   const typingInputRef = useRef<HTMLInputElement | null>(null);
 
   const playerMap = useMemo(() => {
@@ -197,17 +218,79 @@ export function FlagsGame({
     return buckets;
   }, [isResults, summary, isTypingRound, playerMap]);
 
+  const typedSummaryEntries = useMemo(
+    () =>
+      isResults && summary?.roundMode === 'typing'
+        ? summary.entries.filter((e) => Boolean(e.text?.trim()))
+        : [],
+    [isResults, summary],
+  );
+  const evalRoundKey = `${game.roundNumber}:${question.id}`;
+  const isCurrentAiReview = Boolean(
+    game.aiReview && game.aiReview.roundKey === evalRoundKey,
+  );
+
   const {
     autoAdvanceSec,
     remainingSec: autoAdvanceRemainingSec,
     cancelAutoAdvance,
   } = useAutoAdvance({
-    active: isResults,
+    active: isResults && !isEvaluatingAi,
     isHost,
     roundKey: game.roundNumber,
     autoAdvanceSec: game.autoAdvanceSec,
     onAdvance: onNextRound,
   });
+
+  // Auto-evaluate typed country answers when writing ends and results open
+  useEffect(() => {
+    if (
+      !isHost ||
+      !isResults ||
+      !summary ||
+      summary.roundMode !== 'typing' ||
+      typedSummaryEntries.length === 0 ||
+      !onEvaluateRoundWithAi
+    ) {
+      return;
+    }
+    if (isCurrentAiReview) return;
+    if (autoAiEvalRoundRef.current === evalRoundKey) return;
+
+    autoAiEvalRoundRef.current = evalRoundKey;
+    void onEvaluateRoundWithAi(
+      {
+        gameId: 'flags',
+        roundKey: evalRoundKey,
+        roundContext: {
+          prompt: `ما الدولة صاحبة هذا العلم؟ (القارة: ${question.continent}، العاصمة: ${question.capital})`,
+          expectedAnswer: summary.correctName,
+          acceptedAnswers: question.acceptedAliases,
+          category: question.continent,
+        },
+        entries: typedSummaryEntries.map((e) => ({
+          entryId: e.playerId,
+          playerId: e.playerId,
+          playerName: playerMap[e.playerId]?.name,
+          text: e.text?.trim() ?? '',
+        })),
+      },
+      true,
+      { silentOnUnavailable: true },
+    );
+  }, [
+    isHost,
+    isResults,
+    summary,
+    typedSummaryEntries,
+    isCurrentAiReview,
+    evalRoundKey,
+    question.continent,
+    question.capital,
+    question.acceptedAliases,
+    playerMap,
+    onEvaluateRoundWithAi,
+  ]);
 
   useEffect(() => {
     if (!isResults) return;
@@ -300,7 +383,7 @@ export function FlagsGame({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
         {/* Main Flag & Answer Showcase (Right column in RTL on desktop — dedicated to flag & choices only) */}
         <section
-          className={`rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-4 ${
+          className={`rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-4 ${
             isResults ? 'lg:col-span-6' : 'lg:col-span-7'
           }`}
         >
@@ -328,7 +411,7 @@ export function FlagsGame({
                 )}
               </div>
               {hasTimer && (
-                <div className="h-2 rounded-full bg-[#0E1525] overflow-hidden">
+                <div className="h-2 rounded-full bg-[#0F1117] overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-transform duration-200 origin-right ${
                       isUrgent ? 'bg-rose-500' : 'bg-amber-400'
@@ -359,7 +442,7 @@ export function FlagsGame({
               )}
             </div>
 
-            <div className="p-3 sm:p-4 rounded-2xl bg-[#0E1525] border border-white/[0.07]">
+            <div className="p-3 sm:p-4 rounded-2xl bg-[#0F1117] border border-white/[0.07]">
               <FlagVisual
                 code={question.code}
                 revealedLabel={isResults ? question.nameAr : undefined}
@@ -408,20 +491,20 @@ export function FlagsGame({
                         : 'اكتب اسم الدولة هنا (مثلاً: السعودية، مصر، اليابان)...'
                     }
                     maxLength={60}
-                    className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#0E1525] border border-white/15 focus:border-amber-400 text-white placeholder:text-slate-500 text-base font-semibold outline-none disabled:opacity-70"
+                    className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#0F1117] border border-white/15 focus:border-red-500 text-white placeholder:text-slate-500 text-base font-semibold outline-none disabled:opacity-70"
                   />
                   <motion.button
                     type="submit"
                     disabled={hasAnswered || !typedCountry.trim()}
                     whileTap={{ scale: 0.97 }}
-                    className="min-h-[50px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0D1321] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                    className="min-h-[50px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                   >
                     <Send className="w-4 h-4" />
                     <span>{hasAnswered ? 'تم الإرسال' : 'إرسال الإجابة'}</span>
                   </motion.button>
                 </form>
               ) : (
-                <div className="p-3 rounded-2xl bg-[#0E1525] border border-white/[0.07] flex items-center justify-between text-sm">
+                <div className="p-3 rounded-2xl bg-[#0F1117] border border-white/[0.07] flex items-center justify-between text-sm">
                   <span className="text-slate-400">إجابتك المكتوبة:</span>
                   <span className="font-bold text-white">
                     {myAnswer?.text ?? 'لم يتم إرسال إجابة'}
@@ -437,7 +520,7 @@ export function FlagsGame({
                 const isMyWrongPick = isResults && isSelectedByMe && !isCorrectOption;
 
                 let cardStyle =
-                  'bg-[#0E1525] border-white/[0.09] hover:border-amber-400/50 hover:bg-[#131C30] text-white';
+                  'bg-[#0F1117] border-white/[0.09] hover:border-amber-400/50 hover:bg-[#171A23] text-white';
 
                 if (isResults) {
                   if (isCorrectOption) {
@@ -445,12 +528,12 @@ export function FlagsGame({
                   } else if (isMyWrongPick) {
                     cardStyle = 'bg-rose-500/15 border-rose-400 text-rose-100';
                   } else {
-                    cardStyle = 'bg-[#0E1525]/70 border-white/[0.05] text-slate-400';
+                    cardStyle = 'bg-[#0F1117]/70 border-white/[0.05] text-slate-400';
                   }
                 } else if (isSelectedByMe) {
-                  cardStyle = 'bg-amber-400/15 border-amber-400 text-white';
+                  cardStyle = 'bg-[#C81E2B]/18 border-[#E12D39] text-white';
                 } else if (hasAnswered) {
-                  cardStyle = 'bg-[#0E1525]/60 border-white/[0.05] text-slate-400';
+                  cardStyle = 'bg-[#0F1117]/60 border-white/[0.05] text-slate-400';
                 }
 
                 const voters = votersByOption[idx] ?? [];
@@ -465,25 +548,25 @@ export function FlagsGame({
                     onClick={() => void onSubmitAnswer({ optionIndex: idx })}
                     className={`min-h-[54px] sm:min-h-[58px] p-3 sm:p-3.5 rounded-2xl border text-right flex flex-col justify-center gap-2 transition-colors ${cardStyle} ${
                       disabled ? 'cursor-default' : 'cursor-pointer'
-                    } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300`}
+                    } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400`}
                   >
                     <div className="w-full flex items-center justify-between gap-2.5">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
                           className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl font-display font-bold text-xs sm:text-sm flex items-center justify-center shrink-0 ${
                             isCorrectOption
-                              ? 'bg-emerald-400 text-[#0D1321]'
+                              ? 'bg-emerald-400 text-[#0B0C10]'
                               : isMyWrongPick
-                                ? 'bg-rose-400 text-[#0D1321]'
+                                ? 'bg-rose-400 text-[#0B0C10]'
                                 : isSelectedByMe
-                                  ? 'bg-amber-400 text-[#0D1321]'
+                                  ? 'bg-[#C81E2B] text-white'
                                   : 'bg-white/[0.07] text-slate-300'
                           }`}
                         >
                           {OPTION_LETTERS[idx]}
                         </span>
                         <span className="font-semibold text-sm sm:text-base leading-snug">
-                          {optionText}
+                          {stripParentheticalExtras(optionText)}
                         </span>
                       </div>
 
@@ -534,7 +617,7 @@ export function FlagsGame({
         >
           {/* Round Results Side Panel */}
           {isResults && summary && (
-            <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
             {/* Personal Outcome Banner */}
             <div
               className={`p-3 sm:p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 ${
@@ -564,7 +647,7 @@ export function FlagsGame({
 
             {/* Brief Flag Fact */}
             {summary.fact && (
-              <div className="p-3 sm:p-3.5 rounded-2xl bg-[#0E1525] border border-white/[0.07] flex items-start gap-2.5">
+              <div className="p-3 sm:p-3.5 rounded-2xl bg-[#0F1117] border border-white/[0.07] flex items-start gap-2.5">
                 <Lightbulb className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0 mt-0.5" />
                 <div className="space-y-0.5">
                   <div className="text-xs font-bold text-amber-300">عن هذا العلم</div>
@@ -573,6 +656,42 @@ export function FlagsGame({
                   </p>
                 </div>
               </div>
+            )}
+
+            {/* AI Evaluation Banner for Typing Rounds */}
+            {summary.roundMode === 'typing' && typedSummaryEntries.length > 0 && (
+              <AiReviewBanner
+                isHost={isHost}
+                isEvaluating={isEvaluatingAi}
+                hasEntries={Boolean(onEvaluateRoundWithAi)}
+                review={game.aiReview}
+                isReviewForCurrentRound={isCurrentAiReview}
+                error={aiEvalError}
+                onDismissError={onClearAiEvalError}
+                onTriggerEvaluate={() => {
+                  if (!onEvaluateRoundWithAi || typedSummaryEntries.length === 0) return;
+                  void onEvaluateRoundWithAi(
+                    {
+                      gameId: 'flags',
+                      roundKey: evalRoundKey,
+                      roundContext: {
+                        prompt: `ما الدولة صاحبة هذا العلم؟ (القارة: ${question.continent}، العاصمة: ${question.capital})`,
+                        expectedAnswer: summary.correctName,
+                        acceptedAnswers: question.acceptedAliases,
+                        category: question.continent,
+                      },
+                      entries: typedSummaryEntries.map((e) => ({
+                        entryId: e.playerId,
+                        playerId: e.playerId,
+                        playerName: playerMap[e.playerId]?.name,
+                        text: e.text?.trim() ?? '',
+                      })),
+                    },
+                    true,
+                    { allowRetry: true },
+                  );
+                }}
+              />
             )}
 
             {/* Round Answers Breakdown */}
@@ -601,12 +720,12 @@ export function FlagsGame({
                     : entry.optionIndex !== null &&
                         entry.optionIndex >= 0 &&
                         question.options[entry.optionIndex]
-                      ? question.options[entry.optionIndex]
+                      ? stripParentheticalExtras(question.options[entry.optionIndex])
                       : null;
                   return (
                     <div
                       key={entry.playerId}
-                      className="p-2.5 rounded-xl bg-[#0E1525] border border-white/[0.06] space-y-2"
+                      className="p-2.5 rounded-xl bg-[#0F1117] border border-white/[0.06] space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
@@ -649,7 +768,7 @@ export function FlagsGame({
                               ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-200'
                               : playerAnswerDisplay
                                 ? 'bg-rose-500/10 border-rose-400/20 text-rose-200'
-                                : 'bg-[#161F33] border-white/[0.06] text-slate-400'
+                                : 'bg-[#15171E] border-white/[0.06] text-slate-400'
                           }`}
                         >
                           {optionLetter && (
@@ -670,8 +789,8 @@ export function FlagsGame({
                             entry.isCorrect
                               ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-200'
                               : playerAnswerDisplay
-                                ? 'bg-[#161F33] border-white/[0.06] text-slate-200'
-                                : 'bg-[#161F33] border-white/[0.06] text-slate-400'
+                                ? 'bg-[#15171E] border-white/[0.06] text-slate-200'
+                                : 'bg-[#15171E] border-white/[0.06] text-slate-400'
                           }`}
                         >
                           <span className="font-semibold break-words">
@@ -683,10 +802,30 @@ export function FlagsGame({
                       )}
 
                       {/* Typing round + Host ONLY: direct side-by-side comparison & review */}
+                      {isTypingSummary &&
+                        isCurrentAiReview &&
+                        game.aiReview?.verdicts?.[entry.playerId] && (
+                          <div className="rounded-lg bg-violet-500/10 border border-violet-400/25 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                            <span
+                              className={`leading-snug ${
+                                game.aiReview.verdicts[entry.playerId].isValid
+                                  ? 'text-violet-200'
+                                  : 'text-rose-200'
+                              }`}
+                            >
+                              {game.aiReview.verdicts[entry.playerId].comment}
+                            </span>
+                            <span className="font-mono font-bold text-violet-200 shrink-0 tabular-nums">
+                              {game.aiReview.verdicts[entry.playerId].score}/
+                              {game.aiReview.verdicts[entry.playerId].maxScore}
+                            </span>
+                          </div>
+                        )}
+
                       {isTypingSummary && isHost && (
                         <>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
-                            <div className="rounded-lg bg-[#161F33] border border-white/[0.06] px-2 py-1">
+                            <div className="rounded-lg bg-[#15171E] border border-white/[0.06] px-2 py-1">
                               <span className="text-[10px] text-slate-400 block">
                                 إجابة اللاعب
                               </span>
@@ -775,7 +914,7 @@ export function FlagsGame({
                     cancelAutoAdvance();
                     void onNextRound();
                   }}
-                  className="min-h-[46px] px-5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-bold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[46px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>
                     {game.roundNumber >= game.totalRounds
@@ -796,7 +935,7 @@ export function FlagsGame({
         )}
 
           {/* Live Leaderboard Sidebar */}
-          <aside className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+          <aside className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
               <Trophy className="w-4 h-4 text-amber-400" />
@@ -827,7 +966,7 @@ export function FlagsGame({
                   className={`flex items-center justify-between gap-2 p-2.5 rounded-2xl border ${
                     isMe
                       ? 'bg-amber-400/10 border-amber-400/35'
-                      : 'bg-[#0E1525] border-white/[0.06]'
+                      : 'bg-[#0F1117] border-white/[0.06]'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">

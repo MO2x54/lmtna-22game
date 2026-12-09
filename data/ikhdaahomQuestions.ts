@@ -6,6 +6,7 @@ import type {
   IkhdaahomVoteDurationOption,
   SharedQuizCategoryId,
 } from '../types/game';
+import { sanitizeIkhdaahomQuestion } from '../lib/quizOptionSanitizer';
 import { pickCategorizedDeck } from './quizCategories';
 
 export const DEFAULT_IKHDAAHOM_SETTINGS: IkhdaahomSettings = {
@@ -85,7 +86,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'history-science',
     category: 'التاريخ والعلوم',
     prompt: 'لون كوكب المريخ الأحمر ناتج عن وفرة ______ على سطحه.',
-    correctAnswer: 'أكسيد الحديد (الصدأ)',
+    correctAnswer: 'أكسيد الحديد',
     sampleLies: ['الكبريت المنصهر', 'النحاس النقي', 'الرمال المرجانية', 'رماد البراكين'],
   },
   {
@@ -169,7 +170,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'geography-places',
     category: 'الجغرافيا والأماكن',
     prompt: 'أكبر صحراء غير قطبية في العالم هي الصحراء الكبرى، لكن أكبر صحراء على الإطلاق هي ______.',
-    correctAnswer: 'القارة القطبية الجنوبية (أنتاركتيكا)',
+    correctAnswer: 'القارة القطبية الجنوبية',
     sampleLies: ['صحراء الربع الخالي', 'صحراء غوبي', 'صحراء أتاكاما', 'صحراء كالاهاري'],
   },
   {
@@ -261,7 +262,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'sports',
     category: 'الرياضة',
     prompt: 'في لعبة الغولف القياسية، تحتوي الكرة الواحدة عادة على ما بين ٣٠٠ و٥٠٠ ______ لمساعدتها على الطيران أبعد.',
-    correctAnswer: 'نقرة (حفرة صغيرة)',
+    correctAnswer: 'نقرة',
     sampleLies: ['خيط مطاطي داخلي', 'نقطة موازنة', 'شريحة هوائية', 'طبقة شمعية'],
   },
   {
@@ -277,7 +278,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'sports',
     category: 'الرياضة',
     prompt: 'قبل أن تُعتمد التسمية الحديثة في الملاعب، كانت لعبة كرة الريشة (الريشة الطائرة) تُسمى قديماً ______.',
-    correctAnswer: 'بونا (Poona)',
+    correctAnswer: 'بونا',
     sampleLies: ['بولو الهواء', 'تنس الصالات', 'هوكي السماء', 'كريكيت الريش'],
   },
   {
@@ -285,7 +286,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'sports',
     category: 'الرياضة',
     prompt: 'أسرع رياضة تعتمد على ضرب الكرة بالمضرب في العالم، حيث تتجاوز سرعة الكرة ٤٠٠ كم/س هي ______.',
-    correctAnswer: 'الريشة الطائرة (البادمنتون)',
+    correctAnswer: 'الريشة الطائرة',
     sampleLies: ['الإسكواش', 'التنس الأرضي', 'تنس الطاولة', 'البيسبول'],
   },
   {
@@ -317,7 +318,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'sports',
     category: 'الرياضة',
     prompt: 'كأس دوري أبطال أوروبا الأول في الخمسينيات سُميت كرته الذهبية ومسابقته باقتراح من صحفي رياضي في صحيفة ______ الفرنسية.',
-    correctAnswer: 'ليكيب (L’Équipe)',
+    correctAnswer: 'ليكيب',
     sampleLies: ['لوموند', 'لوفيغارو', 'باري ماتش', 'ماركا'],
   },
 
@@ -529,7 +530,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'games-characters',
     category: 'الألعاب والشخصيات',
     prompt: 'قبل أن تُعرف باسم «سوبر ماريو» الشهير، كان اسم شخصية ماريو في أول ظهور لها عام ١٩٨١ هو ______.',
-    correctAnswer: 'جامب مان (Jumpman)',
+    correctAnswer: 'جامب مان',
     sampleLies: ['سباك المدينة', 'سوبر لويجي', 'كاب الأحمر', 'بايبر بوي'],
   },
   {
@@ -545,7 +546,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'games-characters',
     category: 'الألعاب والشخصيات',
     prompt: 'الشخصية الرئيسية في سلسلة ألعاب «أسطورة زيلدا» الذي يرتدي الزي الأخضر ليس زيلدا نفسها بل يُدعى ______.',
-    correctAnswer: 'لينك (Link)',
+    correctAnswer: 'لينك',
     sampleLies: ['غانون', 'أرثور', 'شيك', 'ماريو الأخضر'],
   },
   {
@@ -561,7 +562,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'games-characters',
     category: 'الألعاب والشخصيات',
     prompt: 'شخصية المحقق «شارلوك هولمز» في روايات آرثر كونان دويل لم تقل حرفياً عبارة «______» الشهيرة في الكتب الأصلية.',
-    correctAnswer: 'بسيطة يا واطسون (Elementary, my dear Watson)',
+    correctAnswer: 'بسيطة يا واطسون',
     sampleLies: ['الجريمة لا تفيد', 'اتبع الدخان يا صديقي', 'الوقت ينفد في لندن', 'دائماً انظر تحت السجادة'],
   },
   {
@@ -593,7 +594,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'games-characters',
     category: 'الألعاب والشخصيات',
     prompt: 'أكثر لعبة فيديو مبيعاً في التاريخ بأكثر من ٣٠٠ مليون نسخة مباعة عبر المنصات هي لعبة ______.',
-    correctAnswer: 'ماينكرافت (Minecraft)',
+    correctAnswer: 'ماينكرافت',
     sampleLies: ['تتريس الكلاسيكية', 'جي تي إيه ٥', 'ماريو كارت ٨', 'فيفا ٢٣'],
   },
 
@@ -697,7 +698,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'history-science',
     category: 'التاريخ والعلوم',
     prompt: 'كان الملح في روما القديمة ذا قيمة عالية لدرجة أنه استُخدم أحياناً في دفع ______ للجنود.',
-    correctAnswer: 'رواتبهم (ومنها جاءت كلمة Salary)',
+    correctAnswer: 'رواتبهم',
     sampleLies: ['ضرائب الطرق', 'تكاليف بناء القوارب', 'غرامات المبارزة', 'رسوم التجنيد'],
   },
   {
@@ -827,7 +828,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'sports',
     category: 'الرياضة',
     prompt: 'أحرز المنتخب العربي ______ أول ميدالية ذهبية أولمبية في تاريخ المشاركة العربية عام ١٩٢٨ في رفع الأثقال.',
-    correctAnswer: 'المصري (السيد نصير)',
+    correctAnswer: 'المصري',
     sampleLies: ['المغربي', 'التونسي', 'العراقي', 'الجزائري'],
   },
   {
@@ -868,7 +869,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'arts-media',
     category: 'الفن والسينما والأدب',
     prompt: 'الموسيقار لودفيغ فان بيتهوفن ألّف سيمفونيته التاسعة الشهيرة وهو ______ تماماً.',
-    correctAnswer: 'فاقد للسمع (أصم)',
+    correctAnswer: 'فاقد للسمع',
     sampleLies: ['في سن الثامنة عشرة', 'يقود سفينة بحرية', 'مقيم في القاهرة', 'يعزف بيد واحدة فقط'],
   },
   {
@@ -942,7 +943,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'games-characters',
     category: 'الألعاب والشخصيات',
     prompt: 'كان اسم لعبة السباقات الشهيرة «ماريو كارت» الأوّلي في الاختبارات التقنية الأولى يعتمد على شخصية ______ قبل اختيار ماريو.',
-    correctAnswer: 'رجل يرتدي أزياء سباق عامة (في نموذج تجريبي لبعض المسارات)',
+    correctAnswer: 'رجل يرتدي أزياء سباق عامة',
     sampleLies: ['روبوت فضائي أزرق', 'سنجاب سريع', 'بطريق متزلج', 'أرنب برتقالي'],
   },
   {
@@ -950,7 +951,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'games-characters',
     category: 'الألعاب والشخصيات',
     prompt: 'في النسخة الأصلية من لعبة «مونوبولي» الكلاسيكية، الشخصية التي تظهر على الغلاف واسمها ريتشبيردز بينيباغز ترتدي قبعة طويلة ونظارة أحادية يُقال عادة إنها لا ترتدي ______.',
-    correctAnswer: 'عدسة أحادية (المونوكل) في نسخة الشعار الشائعة',
+    correctAnswer: 'عدسة أحادية',
     sampleLies: ['حذاءً أسود', 'ربطة عنق', 'معطفاً طويلاً', 'شارباً أبيض'],
   },
   {
@@ -958,7 +959,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'games-characters',
     category: 'الألعاب والشخصيات',
     prompt: 'في لعبة الورق القياسية (٥٢ بطاقة)، الملك الوحيد الذي يبدو في الرسوم الكلاسيكية بلا شارب هو ملك ______.',
-    correctAnswer: 'القلوب (الكوبا)',
+    correctAnswer: 'القلوب',
     sampleLies: ['البستوني', 'الديناري', 'السباتي', 'الجوكر'],
   },
   {
@@ -966,7 +967,7 @@ export const IKHDAAHOM_QUESTIONS: IkhdaahomQuestion[] = [
     categoryId: 'games-characters',
     category: 'الألعاب والشخصيات',
     prompt: 'أول لعبة فيديو تتاح للعب في محطة فضاء خارج الأرض من نوع الألغاز المحمولة كانت لعبة ______ عام ١٩٩٣.',
-    correctAnswer: 'تتريس (Tetris)',
+    correctAnswer: 'تتريس',
     sampleLies: ['باك-مان', 'سوبر ماريو', 'بونغ', 'سبيس إنفيدرز'],
   },
   {
@@ -1042,7 +1043,7 @@ export function pickIkhdaahomDeck(
   category: SharedQuizCategoryId = 'mixed',
   excludePrompts: string[] = [],
 ): { deck: IkhdaahomQuestion[]; nextUsedIds: string[] } {
-  return pickCategorizedDeck({
+  const result = pickCategorizedDeck({
     items: IKHDAAHOM_QUESTIONS,
     category,
     count: totalRounds,
@@ -1050,4 +1051,8 @@ export function pickIkhdaahomDeck(
     excludePrompts,
     getPromptText: (q) => q.prompt,
   });
+  return {
+    deck: result.deck.map(sanitizeIkhdaahomQuestion),
+    nextUsedIds: result.nextUsedIds,
+  };
 }

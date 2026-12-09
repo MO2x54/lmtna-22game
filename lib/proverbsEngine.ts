@@ -531,6 +531,7 @@ export function applyNextProverbsRound(
       ...game,
       phase: 'final-results',
       questionEndsAt: null,
+      aiReview: null,
     };
   }
 
@@ -547,6 +548,7 @@ export function applyNextProverbsRound(
     questionEndsAt: timerEnabled ? now + game.questionDurationSec * 1000 : null,
     answers: {},
     roundSummary: null,
+    aiReview: null,
   };
 }
 

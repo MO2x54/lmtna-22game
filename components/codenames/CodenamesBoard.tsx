@@ -553,7 +553,7 @@ export function CodenamesBoard({
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border font-mono font-extrabold text-xs sm:text-sm tabular-nums shrink-0 ${
                 secondsLeft <= 10
                   ? 'bg-rose-600/30 border-rose-400 text-rose-100 animate-pulse'
-                  : 'bg-[#0E1525] border-amber-400/40 text-amber-200'
+                  : 'bg-[#0F1117] border-amber-400/40 text-amber-200'
               }`}
             >
               <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -569,7 +569,7 @@ export function CodenamesBoard({
                 sound.click();
                 setHideKeyTemporarily((prev) => !prev);
               }}
-              className="min-h-[30px] px-2.5 rounded-xl bg-[#0E1525] border border-amber-400/35 hover:border-amber-400 text-amber-200 text-[11px] sm:text-xs font-display font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              className="min-h-[30px] px-2.5 rounded-xl bg-[#0F1117] border border-amber-400/35 hover:border-amber-400 text-amber-200 text-[11px] sm:text-xs font-display font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               {hideKeyTemporarily ? (
                 <>
@@ -689,7 +689,7 @@ export function CodenamesBoard({
             {canGiveClue && (
               <form
                 onSubmit={handleClueSubmit}
-                className="relative rounded-2xl bg-[#0B1120] border border-white/15 p-2 sm:p-2.5 flex flex-wrap sm:flex-nowrap items-center gap-2 shadow-xl shadow-black/35"
+                className="relative rounded-2xl bg-[#0B0C10] border border-white/15 p-2 sm:p-2.5 flex flex-wrap sm:flex-nowrap items-center gap-2 shadow-xl shadow-black/35"
               >
                 <input
                   type="text"
@@ -700,7 +700,7 @@ export function CodenamesBoard({
                     if (localError) setLocalError(null);
                   }}
                   placeholder="اكتب تلميحك هنا (كلمة واحدة)..."
-                  className="flex-1 min-w-[140px] min-h-[44px] sm:min-h-[46px] px-3 sm:px-4 rounded-xl bg-white text-[#0D1321] placeholder:text-slate-400 font-display font-extrabold text-sm sm:text-base text-center outline-none focus:ring-2 focus:ring-amber-400 transition-shadow"
+                  className="flex-1 min-w-[140px] min-h-[44px] sm:min-h-[46px] px-3 sm:px-4 rounded-xl bg-white text-[#0B0C10] placeholder:text-slate-400 font-display font-extrabold text-sm sm:text-base text-center outline-none focus:ring-2 focus:ring-amber-400 transition-shadow"
                 />
 
                 {/* Compact Number Selector Button + Floating Popover */}
@@ -714,7 +714,7 @@ export function CodenamesBoard({
                     title="اختر عدد الكلمات المرتبطة بالتلميح"
                     aria-label="عدد الكلمات المرتبطة بالتلميح"
                     aria-expanded={countPickerOpen}
-                    className="w-12 sm:w-14 min-h-[44px] sm:min-h-[46px] rounded-xl bg-white hover:bg-amber-50 text-rose-600 font-mono font-black text-lg sm:text-xl flex items-center justify-center border-2 border-white focus:border-amber-400 shadow-sm transition-colors cursor-pointer tabular-nums"
+                    className="w-12 sm:w-14 min-h-[44px] sm:min-h-[46px] rounded-xl bg-white hover:bg-amber-50 text-rose-600 font-mono font-black text-lg sm:text-xl flex items-center justify-center border-2 border-white focus:border-red-500 shadow-sm transition-colors cursor-pointer tabular-nums"
                   >
                     {formatClueCount(clueCount)}
                   </button>
@@ -726,7 +726,7 @@ export function CodenamesBoard({
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: 6, scale: 0.96 }}
                         transition={{ duration: 0.14 }}
-                        className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-30 w-[210px] rounded-2xl bg-[#161F33] border border-white/20 shadow-2xl shadow-black/70 p-2.5 space-y-1.5"
+                        className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-30 w-[210px] rounded-2xl bg-[#15171E] border border-white/20 shadow-2xl shadow-black/70 p-2.5 space-y-1.5"
                       >
                         <p className="text-[11px] font-display font-bold text-slate-300 text-center">
                           عدد الكلمات
@@ -745,8 +745,8 @@ export function CodenamesBoard({
                                 }}
                                 className={`min-h-[34px] rounded-xl font-mono font-extrabold text-sm tabular-nums transition-colors cursor-pointer ${
                                   selected
-                                    ? 'bg-amber-400 text-[#0D1321]'
-                                    : 'bg-[#0E1525] text-white border border-white/10 hover:border-amber-400/50'
+                                    ? 'bg-[#C81E2B] text-white'
+                                    : 'bg-[#0F1117] text-white border border-white/10 hover:border-amber-400/50'
                                 }`}
                               >
                                 {formatClueCount(num)}
@@ -783,7 +783,7 @@ export function CodenamesBoard({
                   <span className="text-xs text-slate-300 font-semibold">
                     التلميح الحالي:
                   </span>
-                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-white text-[#0D1321] shadow-sm">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-white text-[#0B0C10] shadow-sm">
                     <span className="font-display font-black text-sm sm:text-base">
                       {game.currentClue.word}
                     </span>
@@ -811,7 +811,7 @@ export function CodenamesBoard({
                       sound.click();
                       onEndTurn(false);
                     }}
-                    className="min-h-[38px] sm:min-h-[40px] px-3.5 sm:px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer shrink-0"
+                    className="min-h-[38px] sm:min-h-[40px] px-3.5 sm:px-4 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer shrink-0"
                   >
                     <SkipForward className="w-4 h-4" />
                     <span>إنهاء التخمين</span>
@@ -822,7 +822,7 @@ export function CodenamesBoard({
 
             {/* Case 3: Waiting for Spymaster */}
             {game.turnStage === 'giving-clue' && !canGiveClue && (
-              <div className="rounded-2xl bg-[#161F33]/85 border border-white/[0.08] px-4 py-3 text-center text-xs sm:text-sm text-slate-300">
+              <div className="rounded-2xl bg-[#15171E]/85 border border-white/[0.08] px-4 py-3 text-center text-xs sm:text-sm text-slate-300">
                 {activeTeamSpymasters.length === 0 ? (
                   <span className="text-amber-300 font-semibold">
                     لا يوجد قائد تجسس لـ {activeTeamName} — يمكن لأي لاعب الضغط على «انضم كقائد» في بطاقة الفريق.

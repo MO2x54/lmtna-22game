@@ -32,7 +32,7 @@ export function DrawWordPicker({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="max-w-3xl mx-auto rounded-3xl bg-[#161F33] border border-white/[0.08] p-6 sm:p-8 space-y-6 text-center"
+      className="max-w-3xl mx-auto rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 sm:p-8 space-y-6 text-center"
     >
       {/* Drawer Header */}
       <div className="flex flex-col items-center gap-3">
@@ -71,7 +71,7 @@ export function DrawWordPicker({
                 type="button"
                 whileTap={{ scale: 0.97 }}
                 onClick={() => onChooseWord(option.word)}
-                className="min-h-[112px] p-5 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-amber-400 hover:bg-amber-400/10 text-center flex flex-col items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                className="min-h-[112px] p-5 rounded-2xl bg-[#0F1117] border border-white/10 hover:border-amber-400 hover:bg-amber-400/10 text-center flex flex-col items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
               >
                 <span className="font-display font-extrabold text-xl text-white">
                   {option.word}
@@ -84,7 +84,7 @@ export function DrawWordPicker({
           </div>
         </div>
       ) : (
-        <div className="rounded-2xl bg-[#0E1525] border border-white/[0.06] px-5 py-6 inline-flex items-center gap-2.5 text-sm text-slate-300">
+        <div className="rounded-2xl bg-[#0F1117] border border-white/[0.06] px-5 py-6 inline-flex items-center gap-2.5 text-sm text-slate-300">
           <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
           <span>يختار {drawer?.name ?? 'الرسام'} واحدة من ٣ كلمات سرية...</span>
         </div>

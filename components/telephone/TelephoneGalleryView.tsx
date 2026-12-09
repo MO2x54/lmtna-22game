@@ -103,7 +103,7 @@ export function TelephoneGalleryView({
   return (
     <div className="space-y-6">
       {/* Gallery Header + Chain Switcher */}
-      <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-5">
+      <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <p className="text-xs font-semibold text-amber-300 tabular-nums">
@@ -128,7 +128,7 @@ export function TelephoneGalleryView({
               onClick={() => handleSelectChain(activeIndex - 1)}
               disabled={activeIndex <= 0}
               aria-label="السلسلة السابقة"
-              className="min-h-[44px] px-3.5 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-amber-400/40 disabled:opacity-40 text-slate-200 text-sm font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed"
+              className="min-h-[44px] px-3.5 rounded-2xl bg-[#0F1117] border border-white/10 hover:border-amber-400/40 disabled:opacity-40 text-slate-200 text-sm font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
               <ChevronRight className="w-4 h-4" />
               <span>السابقة</span>
@@ -139,7 +139,7 @@ export function TelephoneGalleryView({
               onClick={() => handleSelectChain(activeIndex + 1)}
               disabled={activeIndex >= orderedChains.length - 1}
               aria-label="السلسلة التالية"
-              className="min-h-[44px] px-3.5 rounded-2xl bg-[#0E1525] border border-white/10 hover:border-amber-400/40 disabled:opacity-40 text-slate-200 text-sm font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed"
+              className="min-h-[44px] px-3.5 rounded-2xl bg-[#0F1117] border border-white/10 hover:border-amber-400/40 disabled:opacity-40 text-slate-200 text-sm font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
               <span>التالية</span>
               <ChevronLeft className="w-4 h-4" />
@@ -160,15 +160,15 @@ export function TelephoneGalleryView({
                 onClick={() => handleSelectChain(idx)}
                 className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
                   isCurrent
-                    ? 'bg-amber-400 text-[#0D1321] font-bold'
-                    : 'bg-[#0E1525] border border-white/[0.08] text-slate-300 hover:border-white/20'
+                    ? 'bg-[#C81E2B] text-white font-bold'
+                    : 'bg-[#0F1117] border border-white/[0.08] text-slate-300 hover:border-white/20'
                 }`}
               >
                 <span aria-hidden="true">{av.emoji}</span>
                 <span>{chain.ownerName}</span>
                 {votedThis && (
                   <Laugh
-                    className={`w-3.5 h-3.5 ${isCurrent ? 'text-[#0D1321]' : 'text-amber-300'}`}
+                    className={`w-3.5 h-3.5 ${isCurrent ? 'text-[#0B0C10]' : 'text-amber-300'}`}
                   />
                 )}
               </button>
@@ -206,7 +206,7 @@ export function TelephoneGalleryView({
             return (
               <div
                 key={`${activeChain.ownerId}-${entry.stepIndex}`}
-                className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 sm:p-6 space-y-4"
+                className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4"
               >
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div className="flex items-center gap-3">
@@ -239,8 +239,8 @@ export function TelephoneGalleryView({
                       onClick={() => onVoteAward('drawing', drawingKey)}
                       className={`min-h-[42px] px-4 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer ${
                         isVotedBestDrawing
-                          ? 'bg-emerald-400 text-[#0D1321]'
-                          : 'bg-[#0E1525] border border-white/15 hover:border-emerald-400/50 text-slate-200'
+                          ? 'bg-emerald-400 text-[#0B0C10]'
+                          : 'bg-[#0F1117] border border-white/15 hover:border-emerald-400/50 text-slate-200'
                       }`}
                     >
                       {isVotedBestDrawing ? (
@@ -264,7 +264,7 @@ export function TelephoneGalleryView({
                   entry.strokes && entry.strokes.length > 0 ? (
                     <DrawCanvas strokes={entry.strokes} canDraw={false} compact />
                   ) : (
-                    <div className="max-w-lg mx-auto rounded-2xl bg-[#0E1525] border border-white/[0.06] py-8 px-4 text-center text-sm text-slate-400">
+                    <div className="max-w-lg mx-auto rounded-2xl bg-[#0F1117] border border-white/[0.06] py-8 px-4 text-center text-sm text-slate-400">
                       لم تُرسم لوحة في هذه الخطوة.
                     </div>
                   )
@@ -273,7 +273,7 @@ export function TelephoneGalleryView({
                     className={`rounded-2xl p-4 sm:p-5 border ${
                       isOriginal
                         ? 'bg-amber-400/10 border-amber-400/30'
-                        : 'bg-[#0E1525] border-white/[0.07]'
+                        : 'bg-[#0F1117] border-white/[0.07]'
                     }`}
                   >
                     <p className="font-display font-bold text-xl sm:text-2xl text-white leading-snug">
@@ -286,7 +286,7 @@ export function TelephoneGalleryView({
           })}
 
           {/* Funny Chain Vote Bar for Current Chain */}
-          <div className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-0.5">
               <p className="font-display font-bold text-base text-white">
                 هل كانت سلسلة {activeChain.ownerName} هي الأضحك؟
@@ -302,7 +302,7 @@ export function TelephoneGalleryView({
               onClick={() => onVoteAward('funny', activeChain.ownerId)}
               className={`min-h-[46px] px-5 rounded-2xl text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isVotedFunny
-                  ? 'bg-amber-400 text-[#0D1321]'
+                  ? 'bg-[#C81E2B] text-white'
                   : 'bg-amber-400/15 border border-amber-400/40 hover:bg-amber-400/25 text-amber-200'
               }`}
             >
@@ -321,7 +321,7 @@ export function TelephoneGalleryView({
       </AnimatePresence>
 
       {/* Footer Reveal Controls */}
-      <section className="rounded-3xl bg-[#161F33] border border-white/[0.08] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-slate-300 tabular-nums">
           <span>
             أصوات أضحك سلسلة:{' '}
@@ -343,7 +343,7 @@ export function TelephoneGalleryView({
               type="button"
               whileTap={{ scale: 0.97 }}
               onClick={onRevealAwards}
-              className="min-h-[50px] px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0D1321] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-amber-500/15 whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[50px] px-7 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#C81E2B]/25 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Trophy className="w-4 h-4" />
               <span>كشف جوائز الجولة</span>
