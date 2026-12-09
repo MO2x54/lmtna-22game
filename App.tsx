@@ -24,10 +24,6 @@ export default function App() {
     isHost,
     inviteCode,
     isBusy,
-    isGeneratingQuestions,
-    isEvaluatingAi,
-    aiEvalError,
-    clearAiEvalError,
     error,
     roomNotice,
     dismissRoomNotice,
@@ -213,9 +209,6 @@ export default function App() {
     updatePlayerAvatar,
     updatePlayerName,
     updateTimerEnabled,
-    updateUseAiQuestions,
-    updateAiDifficulty,
-    evaluateRoundWithAi,
     resetScores,
     addBotPlayer,
   } = useRoom();
@@ -417,13 +410,10 @@ export default function App() {
               onUpdateWordRushSettings={updateWordRushSettings}
               onAddCustomWyrQuestion={addCustomWyrQuestion}
               onStartGame={startGame}
-              isGeneratingQuestions={isGeneratingQuestions}
               onKickPlayer={kickPlayer}
               onBanPlayer={banPlayer}
               onUpdatePlayerAvatar={updatePlayerAvatar}
               onUpdateTimerEnabled={updateTimerEnabled}
-              onToggleUseAiQuestions={updateUseAiQuestions}
-              onUpdateAiDifficulty={updateAiDifficulty}
               onResetScores={resetScores}
               onAddBot={addBotPlayer}
             />
@@ -437,11 +427,6 @@ export default function App() {
               currentPlayerId={profile.id}
               isHost={isHost}
               mode={mode}
-              isGeneratingQuestions={isGeneratingQuestions}
-              isEvaluatingAi={isEvaluatingAi}
-              aiEvalError={aiEvalError}
-              onClearAiEvalError={clearAiEvalError}
-              onEvaluateRoundWithAi={evaluateRoundWithAi}
               error={error}
               onMarkBaraReady={markBaraReady}
               onBeginBaraDiscussion={beginBaraDiscussion}

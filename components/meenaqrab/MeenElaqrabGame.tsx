@@ -30,7 +30,6 @@ interface MeenElaqrabGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
-  isGeneratingQuestions?: boolean;
   onSubmitGuess: (guess: number) => Promise<void>;
   onRevealRound: () => Promise<void> | void;
   onNextRound: () => Promise<void> | void;
@@ -51,7 +50,6 @@ export function MeenElaqrabGame({
   players,
   currentPlayerId,
   isHost,
-  isGeneratingQuestions = false,
   onSubmitGuess,
   onRevealRound,
   onNextRound,
@@ -426,9 +424,9 @@ export function MeenElaqrabGame({
                   {game.roundSummary.unit}
                 </span>
               </div>
-              {game.currentQuestion.fact && (
+              {game.roundSummary.fact && (
                 <p className="text-sm text-slate-300 max-w-2xl mx-auto leading-relaxed">
-                  {game.currentQuestion.fact}
+                  {game.roundSummary.fact}
                 </p>
               )}
             </div>
@@ -576,8 +574,7 @@ export function MeenElaqrabGame({
             }))}
             currentPlayerId={currentPlayerId}
             isHost={isHost}
-            isBusy={isGeneratingQuestions}
-            playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'لعب مرة أخرى'}
+            playAgainLabel="لعب مرة أخرى"
             lobbyLabel="العودة للغرفة"
             waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للغرفة."
             onPlayAgain={() => void onRestartGame()}

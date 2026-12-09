@@ -32,7 +32,6 @@ interface WouldYouRatherGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
-  isGeneratingQuestions?: boolean;
   onCastVote: (choice: WyrChoice) => void;
   onRevealRound: () => void;
   onNextRound: () => void;
@@ -53,7 +52,6 @@ export function WouldYouRatherGame({
   players,
   currentPlayerId,
   isHost,
-  isGeneratingQuestions = false,
   onCastVote,
   onRevealRound,
   onNextRound,
@@ -685,8 +683,7 @@ export function WouldYouRatherGame({
             })}
             currentPlayerId={currentPlayerId}
             isHost={isHost}
-            isBusy={isGeneratingQuestions}
-            playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'العب مرة أخرى'}
+            playAgainLabel="العب مرة أخرى"
             lobbyLabel="الرجوع للوبي"
             waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو الرجوع للوبي..."
             onPlayAgain={onRestartGame}

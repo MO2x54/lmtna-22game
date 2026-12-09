@@ -1,14 +1,21 @@
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
-import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
+import {
+  mergeQuizPromptHistory,
+  normalizeQuizPromptText,
+  readLocalUsedTriviaIdsForRoom,
+  readLocalUsedTriviaPromptsForRoom,
+  writeLocalUsedTriviaIdsForRoom,
+  writeLocalUsedTriviaPromptsForRoom,
+} from './quizDedupe';
 import {
   sanitizeTriviaQuestion,
   stripParentheticalExtras,
 } from './quizOptionSanitizer';
 import {
   DEFAULT_TRIVIA_SETTINGS,
-  pickTriviaQuestionDeck,
-  TRIVIA_QUESTIONS,
+  GENERAL_INFO_QUESTIONS,
+  pickGeneralInfoQuestionDeck,
 } from '../data/triviaQuestions';
 import type {
   BotDifficulty,
@@ -49,13 +56,11 @@ export function haveAllActiveTriviaPlayersAnswered(
   });
 }
 
-export function createTriviaGamePatch(
-  room: RoomState,
-  aiDeckOverride?: TriviaQuestion[],
-): {
+export function createTriviaGamePatch(room: RoomState): {
   triviaSettings: TriviaSettings;
   triviaGame: TriviaGameState;
   usedTriviaQuestionIds: string[];
+  usedQuestionIds: string[];
   usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>>;
   scores: Record<string, number>;
 } {
@@ -87,44 +92,49 @@ export function createTriviaGamePatch(
     autoAdvanceSec,
   };
 
-  const priorPrompts = room.usedQuizPrompts?.trivia ?? [];
-  const freshAi = Array.isArray(aiDeckOverride)
-    ? filterFreshQuizItems(aiDeckOverride, priorPrompts, (q) => q.question)
-    : [];
+  const combinedUsedIds = Array.from(
+    new Set([
+      ...(room.usedTriviaQuestionIds ?? []),
+      ...(room.usedQuestionIds ?? []),
+      ...readLocalUsedTriviaIdsForRoom(room.code),
+    ]),
+  );
+  const priorPrompts = Array.from(
+    new Set([
+      ...(room.usedQuizPrompts?.trivia ?? []),
+      ...readLocalUsedTriviaPromptsForRoom(room.code),
+    ]),
+  );
+  const picked = pickGeneralInfoQuestionDeck(
+    category,
+    totalRounds,
+    combinedUsedIds,
+    priorPrompts,
+  );
+  const deck = picked.deck;
+  const nextUsedIds = picked.nextUsedIds;
+  writeLocalUsedTriviaIdsForRoom(room.code, nextUsedIds);
 
-  let deck: TriviaQuestion[];
-  let nextUsedIds: string[];
-  if (freshAi.length >= totalRounds) {
-    deck = freshAi.slice(0, totalRounds);
-    nextUsedIds = room.usedTriviaQuestionIds ?? [];
-  } else if (freshAi.length > 0) {
-    const picked = pickTriviaQuestionDeck(
-      category,
-      totalRounds - freshAi.length,
-      room.usedTriviaQuestionIds ?? [],
-      [...priorPrompts, ...freshAi.map((q) => q.question)],
-    );
-    deck = [...freshAi, ...picked.deck].slice(0, totalRounds);
-    nextUsedIds = picked.nextUsedIds;
-  } else {
-    const picked = pickTriviaQuestionDeck(
-      category,
-      totalRounds,
-      room.usedTriviaQuestionIds ?? [],
-      priorPrompts,
-    );
-    deck = picked.deck;
-    nextUsedIds = picked.nextUsedIds;
-  }
-  const safeDeck = (deck.length > 0 ? deck : [TRIVIA_QUESTIONS[0]]).map(
+  const safeDeck = (deck.length > 0 ? deck : [GENERAL_INFO_QUESTIONS[0]]).map(
     sanitizeTriviaQuestion,
   );
   const firstQuestion = safeDeck[0];
-  const usedQuizPrompts = mergeUsedQuizPromptsMap(
-    room.usedQuizPrompts,
-    'trivia',
-    safeDeck.map((q) => q.question),
+  const pruneSet = new Set(
+    (picked.recycledPrompts ?? []).map(normalizeQuizPromptText).filter(Boolean),
   );
+  const retainedPriorPrompts = priorPrompts.filter(
+    (p) => !pruneSet.has(normalizeQuizPromptText(p)),
+  );
+  const nextTriviaPrompts = mergeQuizPromptHistory(
+    retainedPriorPrompts,
+    safeDeck.map((q) => q.question),
+    1500,
+  );
+  writeLocalUsedTriviaPromptsForRoom(room.code, nextTriviaPrompts);
+  const usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>> = {
+    ...(room.usedQuizPrompts ?? {}),
+    trivia: nextTriviaPrompts,
+  };
 
   const now = Date.now();
   const matchScores: Record<string, number> = {};
@@ -165,6 +175,7 @@ export function createTriviaGamePatch(
       startedAt: now,
     },
     usedTriviaQuestionIds: nextUsedIds,
+    usedQuestionIds: nextUsedIds,
     usedQuizPrompts,
     scores,
   };

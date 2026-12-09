@@ -11,7 +11,6 @@ interface MeenFeenaGameProps {
   currentPlayerId: string;
   isHost: boolean;
   mode: ConnectionMode;
-  isGeneratingQuestions?: boolean;
   onCastVote: (targetPlayerId: string) => void;
   onRevealRound: () => void;
   onNextRound: () => void;
@@ -27,7 +26,6 @@ export function MeenFeenaGame({
   currentPlayerId,
   isHost,
   mode,
-  isGeneratingQuestions = false,
   onCastVote,
   onRevealRound,
   onNextRound,
@@ -110,7 +108,6 @@ export function MeenFeenaGame({
             players={players}
             hostId={room.hostId}
             isHost={isHost}
-            isGeneratingQuestions={isGeneratingQuestions}
             onPlayAgain={onPlayAgain}
             onReturnToLobby={onReturnToLobby}
           />

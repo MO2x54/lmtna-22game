@@ -27,7 +27,6 @@ interface TriviaGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
-  isGeneratingQuestions?: boolean;
   onSubmitAnswer: (optionIndex: number) => Promise<void> | void;
   onRevealRound: () => Promise<void> | void;
   onNextRound: () => Promise<void> | void;
@@ -49,7 +48,6 @@ export function TriviaGame({
   players,
   currentPlayerId,
   isHost,
-  isGeneratingQuestions = false,
   onSubmitAnswer,
   onRevealRound,
   onNextRound,
@@ -239,8 +237,7 @@ export function TriviaGame({
           })}
           currentPlayerId={currentPlayerId}
           isHost={isHost}
-          isBusy={isGeneratingQuestions}
-          playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'العب مرة أخرى'}
+          playAgainLabel="العب مرة أخرى"
           lobbyLabel="رجوع للغرفة"
           waitingMessage="بانتظار صاحب الغرفة لبدء مسابقة جديدة أو العودة للغرفة"
           onPlayAgain={() => void onRestartGame()}

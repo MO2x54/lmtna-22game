@@ -25,16 +25,13 @@ import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { sound } from '../../lib/sound';
-import type { AiEvaluateRoundRequest } from '../../lib/aiQuizGenerator';
 import type {
-  AiRoundEvaluation,
   Player,
   RoomState,
   RoyalRumbleGameState,
   RoyalRumbleJudgeAction,
   RoyalRumbleRoundEntry,
 } from '../../types/game';
-import { AiReviewBanner } from '../AiReviewBanner';
 import { WinnerPodium } from '../WinnerPodium';
 
 interface RoyalRumbleGameProps {
@@ -43,15 +40,6 @@ interface RoyalRumbleGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
-  isGeneratingQuestions?: boolean;
-  isEvaluatingAi?: boolean;
-  aiEvalError?: string | null;
-  onClearAiEvalError?: () => void;
-  onEvaluateRoundWithAi?: (
-    request: AiEvaluateRoundRequest,
-    applyRulings?: boolean,
-    options?: { silentOnUnavailable?: boolean; allowRetry?: boolean },
-  ) => Promise<AiRoundEvaluation | null>;
   onSubmitAnswer: (text: string) => Promise<void> | void;
   onRevealRound: () => Promise<void> | void;
   onJudgeRound: (action: RoyalRumbleJudgeAction) => Promise<void> | void;
@@ -72,11 +60,6 @@ export function RoyalRumbleGame({
   players,
   currentPlayerId,
   isHost,
-  isGeneratingQuestions = false,
-  isEvaluatingAi = false,
-  aiEvalError = null,
-  onClearAiEvalError,
-  onEvaluateRoundWithAi,
   onSubmitAnswer,
   onRevealRound,
   onJudgeRound,
@@ -93,7 +76,6 @@ export function RoyalRumbleGame({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const autoRevealRoundRef = useRef<number | null>(null);
   const revealSoundRoundRef = useRef<number | null>(null);
-  const autoAiEvalKeyRef = useRef<string | null>(null);
 
   const playerMap = useMemo(() => {
     const map: Record<string, Player> = {};
@@ -171,52 +153,6 @@ export function RoyalRumbleGame({
     autoRevealRoundRef.current = game.roundNumber;
     void onRevealRound();
   }, [isHost, game.phase, game.writingEndsAt, game.roundNumber, remainingMs, onRevealRound]);
-
-  // Auto-evaluate open answers via AI as soon as writing ends & review starts (host driven)
-  useEffect(() => {
-    if (!isHost || game.phase !== 'review' || !onEvaluateRoundWithAi) return;
-    const summaryData = game.roundSummary;
-    if (!summaryData) return;
-    const roundEvalKey = `${game.roundNumber}:${game.currentPrompt.id}`;
-    if (game.aiReview?.roundKey === roundEvalKey) return;
-    if (autoAiEvalKeyRef.current === roundEvalKey) return;
-
-    const entries = summaryData.entries
-      .filter((e) => e.rawText.trim().length > 0)
-      .map((e) => ({
-        entryId: e.playerId,
-        playerId: e.playerId,
-        playerName: playerMap[e.playerId]?.name,
-        text: e.rawText,
-      }));
-    if (entries.length === 0) return;
-
-    autoAiEvalKeyRef.current = roundEvalKey;
-    void onEvaluateRoundWithAi(
-      {
-        gameId: 'royal-rumble',
-        roundKey: roundEvalKey,
-        roundContext: {
-          prompt: game.currentPrompt.prompt,
-          category: game.currentPrompt.categoryLabel,
-        },
-        entries,
-      },
-      true,
-      { silentOnUnavailable: true },
-    );
-  }, [
-    isHost,
-    game.phase,
-    game.roundNumber,
-    game.currentPrompt.id,
-    game.currentPrompt.prompt,
-    game.currentPrompt.categoryLabel,
-    game.aiReview,
-    game.roundSummary,
-    playerMap,
-    onEvaluateRoundWithAi,
-  ]);
 
   const leaderboard = useMemo(() => {
     return [...players].sort((a, b) => {
@@ -306,8 +242,7 @@ export function RoyalRumbleGame({
         scoreUnit="نقطة"
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        isBusy={isGeneratingQuestions}
-        playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'جولة جديدة'}
+        playAgainLabel="جولة جديدة"
         onPlayAgain={() => void onRestartGame()}
         onReturnToLobby={onReturnToLobby}
       />
@@ -326,19 +261,6 @@ export function RoyalRumbleGame({
       (e) => Boolean(e.hostOverride) || Boolean(e.mergedWithGroupKey),
     ),
   );
-  const evalRoundKey = `${game.roundNumber}:${prompt.id}`;
-  const isCurrentAiReview = Boolean(
-    game.aiReview && game.aiReview.roundKey === evalRoundKey,
-  );
-  const aiEvalEntries =
-    summary?.entries
-      .filter((e) => e.rawText.trim().length > 0)
-      .map((e) => ({
-        entryId: e.playerId,
-        playerId: e.playerId,
-        playerName: playerMap[e.playerId]?.name,
-        text: e.rawText,
-      })) ?? [];
 
   return (
     <div className="w-full max-w-4xl mx-auto space-y-5" dir="rtl">
@@ -663,33 +585,6 @@ export function RoyalRumbleGame({
             )}
           </AnimatePresence>
 
-          {/* AI Evaluation Banner */}
-          <AiReviewBanner
-            isHost={isHost}
-            isEvaluating={isEvaluatingAi}
-            hasEntries={aiEvalEntries.length > 0 && Boolean(onEvaluateRoundWithAi)}
-            review={game.aiReview}
-            isReviewForCurrentRound={isCurrentAiReview}
-            error={aiEvalError}
-            onDismissError={onClearAiEvalError}
-            onTriggerEvaluate={() => {
-              if (!onEvaluateRoundWithAi || aiEvalEntries.length === 0) return;
-              void onEvaluateRoundWithAi(
-                {
-                  gameId: 'royal-rumble',
-                  roundKey: evalRoundKey,
-                  roundContext: {
-                    prompt: prompt.prompt,
-                    category: prompt.categoryLabel,
-                  },
-                  entries: aiEvalEntries,
-                },
-                true,
-                { allowRetry: true },
-              );
-            }}
-          />
-
           {/* Revealed Player Answer Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {summary.entries.map((entry, idx) => {
@@ -818,23 +713,6 @@ export function RoyalRumbleGame({
                       <p className="text-[11px] font-semibold text-slate-400">
                         تم استبعادها بقرار الهوست
                       </p>
-                    )}
-                    {isCurrentAiReview && game.aiReview?.verdicts?.[p.id] && (
-                      <div className="pt-1.5 mt-1.5 border-t border-white/[0.06] flex items-start justify-between gap-2 text-[11px]">
-                        <span
-                          className={`leading-snug ${
-                            game.aiReview.verdicts[p.id].isValid
-                              ? 'text-violet-200'
-                              : 'text-rose-300'
-                          }`}
-                        >
-                          {game.aiReview.verdicts[p.id].comment}
-                        </span>
-                        <span className="font-mono font-bold px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-400/30 text-violet-200 shrink-0 tabular-nums">
-                          {game.aiReview.verdicts[p.id].score}/
-                          {game.aiReview.verdicts[p.id].maxScore}
-                        </span>
-                      </div>
                     )}
                   </div>
 

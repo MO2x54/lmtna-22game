@@ -26,15 +26,12 @@ import {
   MAZAD_WIN_BASE_POINTS,
   MAZAD_WIN_PER_ANSWER_POINTS,
 } from '../../lib/mazadEngine';
-import type { AiEvaluateRoundRequest } from '../../lib/aiQuizGenerator';
 import { sound } from '../../lib/sound';
 import type {
-  AiRoundEvaluation,
   MazadGameState,
   Player,
   RoomState,
 } from '../../types/game';
-import { AiReviewBanner } from '../AiReviewBanner';
 import { WinnerPodium } from '../WinnerPodium';
 
 interface MazadGameProps {
@@ -43,15 +40,6 @@ interface MazadGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
-  isGeneratingQuestions?: boolean;
-  isEvaluatingAi?: boolean;
-  aiEvalError?: string | null;
-  onClearAiEvalError?: () => void;
-  onEvaluateRoundWithAi?: (
-    request: AiEvaluateRoundRequest,
-    applyRulings?: boolean,
-    options?: { silentOnUnavailable?: boolean; allowRetry?: boolean },
-  ) => Promise<AiRoundEvaluation | null>;
   onPlaceBid: (amount: number) => Promise<void> | void;
   onPassBid: () => Promise<void> | void;
   onLockBidding: () => Promise<void> | void;
@@ -79,11 +67,6 @@ export function MazadGame({
   players,
   currentPlayerId,
   isHost,
-  isGeneratingQuestions = false,
-  isEvaluatingAi = false,
-  aiEvalError = null,
-  onClearAiEvalError,
-  onEvaluateRoundWithAi,
   onPlaceBid,
   onPassBid,
   onLockBidding,
@@ -106,7 +89,6 @@ export function MazadGame({
 
   const answerInputRef = useRef<HTMLInputElement | null>(null);
   const autoActionKeyRef = useRef<string | null>(null);
-  const autoAiEvalKeyRef = useRef<string | null>(null);
 
   const playersMap = useMemo(() => {
     const map: Record<string, Player> = {};
@@ -156,8 +138,7 @@ export function MazadGame({
   } = useAutoAdvance({
     active:
       game.phase === 'round-results' &&
-      Boolean(game.roundSummary) &&
-      !isEvaluatingAi,
+      Boolean(game.roundSummary),
     isHost,
     roundKey: game.roundNumber,
     autoAdvanceSec: game.autoAdvanceSec,
@@ -214,7 +195,6 @@ export function MazadGame({
   // Auto-advance timers driven by Host (with bidder backup on proving timeout)
   useEffect(() => {
     if (!activeEndsAt) return;
-    if (game.phase === 'review' && isEvaluatingAi) return;
     const canDriveTimer =
       isHost || (game.phase === 'proving' && game.highestBidderId === currentPlayerId);
     if (!canDriveTimer) return;
@@ -248,54 +228,10 @@ export function MazadGame({
     game.highestBidderId,
     game.phase,
     game.roundNumber,
-    isEvaluatingAi,
     isHost,
     onFinalizeReview,
     onFinishProving,
     onLockBidding,
-  ]);
-
-  // Auto-evaluate Mazad bidder answers with AI when entering review phase (host driven)
-  useEffect(() => {
-    if (!isHost || game.phase !== 'review' || !onEvaluateRoundWithAi) return;
-    if (game.answers.length === 0) return;
-    const evalKey = `${game.roundNumber}:${game.currentPrompt.id}`;
-    if (game.aiReview?.roundKey === evalKey) return;
-    if (autoAiEvalKeyRef.current === evalKey) return;
-
-    autoAiEvalKeyRef.current = evalKey;
-    void onEvaluateRoundWithAi(
-      {
-        gameId: 'mazad',
-        roundKey: evalKey,
-        roundContext: {
-          prompt: game.currentPrompt.title,
-          hint: game.currentPrompt.hint,
-          category: getSharedQuizCategoryLabel(game.currentPrompt.category),
-        },
-        entries: game.answers.map((ans) => ({
-          entryId: ans.id,
-          playerId: game.highestBidderId ?? undefined,
-          playerName: bidderPlayer?.name,
-          text: ans.text,
-        })),
-      },
-      true,
-      { silentOnUnavailable: true },
-    );
-  }, [
-    isHost,
-    game.phase,
-    game.roundNumber,
-    game.currentPrompt.id,
-    game.currentPrompt.title,
-    game.currentPrompt.hint,
-    game.currentPrompt.category,
-    game.answers,
-    game.highestBidderId,
-    game.aiReview,
-    bidderPlayer?.name,
-    onEvaluateRoundWithAi,
   ]);
 
   const leaderboard = useMemo(() => {
@@ -1041,53 +977,8 @@ export function MazadGame({
               </div>
             </div>
 
-            <AiReviewBanner
-              isHost={isHost}
-              isEvaluating={isEvaluatingAi}
-              hasEntries={game.answers.length > 0 && Boolean(onEvaluateRoundWithAi)}
-              review={game.aiReview}
-              isReviewForCurrentRound={Boolean(
-                game.aiReview &&
-                  game.aiReview.roundKey === `${game.roundNumber}:${game.currentPrompt.id}`,
-              )}
-              error={aiEvalError}
-              onDismissError={onClearAiEvalError}
-              onTriggerEvaluate={() => {
-                if (!onEvaluateRoundWithAi || game.answers.length === 0) return;
-                void onEvaluateRoundWithAi(
-                  {
-                    gameId: 'mazad',
-                    roundKey: `${game.roundNumber}:${game.currentPrompt.id}`,
-                    roundContext: {
-                      prompt: game.currentPrompt.title,
-                      hint: game.currentPrompt.hint,
-                      category: getSharedQuizCategoryLabel(game.currentPrompt.category),
-                    },
-                    entries: game.answers.map((ans) => ({
-                      entryId: ans.id,
-                      playerId: game.highestBidderId ?? undefined,
-                      playerName: bidderPlayer?.name,
-                      text: ans.text,
-                    })),
-                  },
-                  true,
-                  { allowRetry: true },
-                );
-              }}
-            />
-
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {game.answers.map((ans, idx) => {
-                const isCurrentAiReview = Boolean(
-                  game.aiReview &&
-                    game.aiReview.roundKey ===
-                      `${game.roundNumber}:${game.currentPrompt.id}`,
-                );
-                const aiVerdict = isCurrentAiReview
-                  ? game.aiReview?.verdicts?.[ans.id]
-                  : undefined;
-
-                return (
+              {game.answers.map((ans, idx) => (
                   <button
                     key={ans.id}
                     type="button"
@@ -1123,15 +1014,6 @@ export function MazadGame({
                               ? 'إجابة مخصصة — اضغط للرفض إن كانت خاطئة'
                               : 'بانتظار مراجعة اللاعبين'}
                       </p>
-                      {aiVerdict && (
-                        <p
-                          className={`text-[11px] font-semibold leading-snug ${
-                            aiVerdict.isValid ? 'text-violet-300' : 'text-rose-300'
-                          }`}
-                        >
-                          {aiVerdict.comment} ({aiVerdict.score}/{aiVerdict.maxScore})
-                        </p>
-                      )}
                     </div>
 
                     {ans.rejected ? (
@@ -1140,8 +1022,7 @@ export function MazadGame({
                       <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
                     )}
                   </button>
-                );
-              })}
+              ))}
             </div>
 
             <div className="pt-4 border-t border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1243,16 +1124,7 @@ export function MazadGame({
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {game.roundSummary.answers.map((ans, idx) => {
-                      const isCurrentAiReview = Boolean(
-                        game.aiReview &&
-                          game.aiReview.roundKey ===
-                            `${game.roundNumber}:${game.currentPrompt.id}`,
-                      );
-                      const aiVerdict = isCurrentAiReview
-                        ? game.aiReview?.verdicts?.[ans.id]
-                        : undefined;
-                      return (
+                    {game.roundSummary.answers.map((ans, idx) => (
                         <div
                           key={ans.id}
                           className={`flex items-start justify-between gap-2 px-3.5 py-2.5 rounded-2xl border text-sm ${
@@ -1272,11 +1144,6 @@ export function MazadGame({
                               </span>
                               {ans.text}
                             </span>
-                            {aiVerdict && (
-                              <span className="block text-[11px] text-violet-300/90 leading-snug">
-                                {aiVerdict.comment}
-                              </span>
-                            )}
                           </div>
                           {ans.rejected ? (
                             <XCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
@@ -1284,25 +1151,10 @@ export function MazadGame({
                             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                           )}
                         </div>
-                      );
-                    })}
+                    ))}
                   </div>
                 )}
               </div>
-
-              <AiReviewBanner
-                isHost={false}
-                isEvaluating={false}
-                hasEntries={false}
-                review={game.aiReview}
-                isReviewForCurrentRound={Boolean(
-                  game.aiReview &&
-                    game.aiReview.roundKey ===
-                      `${game.roundNumber}:${game.currentPrompt.id}`,
-                )}
-                error={null}
-                onTriggerEvaluate={() => {}}
-              />
 
               {/* Next Round CTA */}
               <div className="pt-4 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
@@ -1424,8 +1276,7 @@ export function MazadGame({
             }))}
             currentPlayerId={currentPlayerId}
             isHost={isHost}
-            isBusy={isGeneratingQuestions}
-            playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'العب مرة أخرى'}
+            playAgainLabel="العب مرة أخرى"
             lobbyLabel="تغيير اللعبة"
             waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للغرفة..."
             onPlayAgain={() => void onRestartGame()}

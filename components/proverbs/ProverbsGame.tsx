@@ -21,15 +21,12 @@ import { useAutoAdvance } from '../../hooks/useAutoAdvance';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { getBotDifficultyLabel } from '../../lib/botEngine';
 import { stripParentheticalExtras } from '../../lib/quizOptionSanitizer';
-import type { AiEvaluateRoundRequest } from '../../lib/aiQuizGenerator';
 import { sound } from '../../lib/sound';
 import type {
-  AiRoundEvaluation,
   Player,
   ProverbsGameState,
   RoomState,
 } from '../../types/game';
-import { AiReviewBanner } from '../AiReviewBanner';
 import { OptionVoterBadges } from '../OptionVoterBadges';
 import { WinnerPodium } from '../WinnerPodium';
 
@@ -39,15 +36,6 @@ interface ProverbsGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
-  isGeneratingQuestions?: boolean;
-  isEvaluatingAi?: boolean;
-  aiEvalError?: string | null;
-  onClearAiEvalError?: () => void;
-  onEvaluateRoundWithAi?: (
-    request: AiEvaluateRoundRequest,
-    applyRulings?: boolean,
-    options?: { silentOnUnavailable?: boolean; allowRetry?: boolean },
-  ) => Promise<AiRoundEvaluation | null>;
   onSubmitAnswer: (payload: {
     optionIndex?: number | null;
     text?: string;
@@ -64,23 +52,12 @@ interface ProverbsGameProps {
 
 const OPTION_LETTERS = ['أ', 'ب', 'ج', 'د'] as const;
 
-function getDifficultyLabel(d: 'easy' | 'medium' | 'hard'): string {
-  if (d === 'easy') return 'سهل';
-  if (d === 'hard') return 'صعب';
-  return 'متوسط';
-}
-
 export function ProverbsGame({
   room,
   game,
   players,
   currentPlayerId,
   isHost,
-  isGeneratingQuestions = false,
-  isEvaluatingAi = false,
-  aiEvalError = null,
-  onClearAiEvalError,
-  onEvaluateRoundWithAi,
   onSubmitAnswer,
   onRevealRound,
   onAdjustScore,
@@ -92,7 +69,6 @@ export function ProverbsGame({
   const [typedCompletion, setTypedCompletion] = useState('');
   const autoRevealRoundRef = useRef<number | null>(null);
   const roundResultsSoundRef = useRef<string | null>(null);
-  const autoAiEvalRoundRef = useRef<string | null>(null);
   const typingInputRef = useRef<HTMLInputElement | null>(null);
 
   const playerMap = useMemo(() => {
@@ -216,79 +192,17 @@ export function ProverbsGame({
     return buckets;
   }, [isResults, summary, isTypingRound, playerMap]);
 
-  const typedSummaryEntries = useMemo(
-    () =>
-      isResults && summary?.roundMode === 'typing'
-        ? summary.entries.filter((e) => Boolean(e.text?.trim()))
-        : [],
-    [isResults, summary],
-  );
-  const evalRoundKey = `${game.roundNumber}:${question.id}`;
-  const isCurrentAiReview = Boolean(
-    game.aiReview && game.aiReview.roundKey === evalRoundKey,
-  );
-
   const {
     autoAdvanceSec,
     remainingSec: autoAdvanceRemainingSec,
     cancelAutoAdvance,
   } = useAutoAdvance({
-    active: isResults && !isEvaluatingAi,
+    active: isResults,
     isHost,
     roundKey: game.roundNumber,
     autoAdvanceSec: game.autoAdvanceSec,
     onAdvance: onNextRound,
   });
-
-  // Auto-evaluate typed proverbs answers when writing ends and results open
-  useEffect(() => {
-    if (
-      !isHost ||
-      !isResults ||
-      !summary ||
-      summary.roundMode !== 'typing' ||
-      typedSummaryEntries.length === 0 ||
-      !onEvaluateRoundWithAi
-    ) {
-      return;
-    }
-    if (isCurrentAiReview) return;
-    if (autoAiEvalRoundRef.current === evalRoundKey) return;
-
-    autoAiEvalRoundRef.current = evalRoundKey;
-    void onEvaluateRoundWithAi(
-      {
-        gameId: 'proverbs',
-        roundKey: evalRoundKey,
-        roundContext: {
-          prompt: `${question.promptPart} ...`,
-          expectedAnswer: summary.missingPart,
-          acceptedAnswers: question.acceptedAnswers,
-          category: question.category,
-        },
-        entries: typedSummaryEntries.map((e) => ({
-          entryId: e.playerId,
-          playerId: e.playerId,
-          playerName: playerMap[e.playerId]?.name,
-          text: e.text?.trim() ?? '',
-        })),
-      },
-      true,
-      { silentOnUnavailable: true },
-    );
-  }, [
-    isHost,
-    isResults,
-    summary,
-    typedSummaryEntries,
-    isCurrentAiReview,
-    evalRoundKey,
-    question.promptPart,
-    question.acceptedAnswers,
-    question.category,
-    playerMap,
-    onEvaluateRoundWithAi,
-  ]);
 
   useEffect(() => {
     if (!isResults) return;
@@ -329,8 +243,7 @@ export function ProverbsGame({
           })}
           currentPlayerId={currentPlayerId}
           isHost={isHost}
-          isBusy={isGeneratingQuestions}
-          playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'العب مرة أخرى'}
+          playAgainLabel="العب مرة أخرى"
           lobbyLabel="رجوع للغرفة"
           waitingMessage="بانتظار صاحب الغرفة لبدء مسابقة جديدة أو العودة للغرفة"
           onPlayAgain={() => void onRestartGame()}
@@ -365,8 +278,6 @@ export function ProverbsGame({
           </span>
           <span aria-hidden="true" className="text-slate-600">·</span>
           <span>{question.category}</span>
-          <span aria-hidden="true" className="text-slate-600">·</span>
-          <span className="text-slate-400">{getDifficultyLabel(question.difficulty)}</span>
         </div>
 
         {myStreak >= 2 && (
@@ -647,42 +558,6 @@ export function ProverbsGame({
                   </div>
                 )}
 
-                {/* AI Evaluation Banner for Typing Rounds */}
-                {summary.roundMode === 'typing' && typedSummaryEntries.length > 0 && (
-                  <AiReviewBanner
-                    isHost={isHost}
-                    isEvaluating={isEvaluatingAi}
-                    hasEntries={Boolean(onEvaluateRoundWithAi)}
-                    review={game.aiReview}
-                    isReviewForCurrentRound={isCurrentAiReview}
-                    error={aiEvalError}
-                    onDismissError={onClearAiEvalError}
-                    onTriggerEvaluate={() => {
-                      if (!onEvaluateRoundWithAi || typedSummaryEntries.length === 0) return;
-                      void onEvaluateRoundWithAi(
-                        {
-                          gameId: 'proverbs',
-                          roundKey: evalRoundKey,
-                          roundContext: {
-                            prompt: `${question.promptPart} ...`,
-                            expectedAnswer: summary.missingPart,
-                            acceptedAnswers: question.acceptedAnswers,
-                            category: question.category,
-                          },
-                          entries: typedSummaryEntries.map((e) => ({
-                            entryId: e.playerId,
-                            playerId: e.playerId,
-                            playerName: playerMap[e.playerId]?.name,
-                            text: e.text?.trim() ?? '',
-                          })),
-                        },
-                        true,
-                        { allowRetry: true },
-                      );
-                    }}
-                  />
-                )}
-
                 {/* Round Answers Breakdown */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs text-slate-400 tabular-nums">
@@ -791,26 +666,6 @@ export function ProverbsGame({
                           )}
 
                           {/* Typing round + Host ONLY: direct side-by-side comparison & review */}
-                          {isTypingSummary &&
-                            isCurrentAiReview &&
-                            game.aiReview?.verdicts?.[entry.playerId] && (
-                              <div className="rounded-lg bg-violet-500/10 border border-violet-400/25 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
-                                <span
-                                  className={`leading-snug ${
-                                    game.aiReview.verdicts[entry.playerId].isValid
-                                      ? 'text-violet-200'
-                                      : 'text-rose-200'
-                                  }`}
-                                >
-                                  {game.aiReview.verdicts[entry.playerId].comment}
-                                </span>
-                                <span className="font-mono font-bold text-violet-200 shrink-0 tabular-nums">
-                                  {game.aiReview.verdicts[entry.playerId].score}/
-                                  {game.aiReview.verdicts[entry.playerId].maxScore}
-                                </span>
-                              </div>
-                            )}
-
                           {isTypingSummary && isHost && (
                             <>
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">

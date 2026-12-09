@@ -1,11 +1,19 @@
 import {
   DEFAULT_MEEN_ELAQRAB_SETTINGS,
+  getClosestAnswerEntry,
   MEEN_ELAQRAB_QUESTIONS,
   pickMeenElaqrabDeck,
 } from '../data/meenElaqrabQuestions';
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
-import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
+import {
+  mergeQuizPromptHistory,
+  normalizeQuizPromptText,
+  readLocalUsedClosestIdsForRoom,
+  readLocalUsedClosestPromptsForRoom,
+  writeLocalUsedClosestIdsForRoom,
+  writeLocalUsedClosestPromptsForRoom,
+} from './quizDedupe';
 import type {
   BotDifficulty,
   MeenElaqrabEntry,
@@ -85,10 +93,7 @@ export function haveAllActiveMeenElaqrabPlayersGuessed(
   );
 }
 
-export function createMeenElaqrabGamePatch(
-  room: RoomState,
-  aiDeckOverride?: MeenElaqrabQuestion[],
-): {
+export function createMeenElaqrabGamePatch(room: RoomState): {
   meenElaqrabSettings: MeenElaqrabSettings;
   meenElaqrabGame: MeenElaqrabGameState;
   usedMeenElaqrabQuestionIds: string[];
@@ -116,35 +121,48 @@ export function createMeenElaqrabGamePatch(
     autoAdvanceSec,
   };
 
-  const priorPrompts = room.usedQuizPrompts?.['meen-elaqrab'] ?? [];
-  const freshAi = Array.isArray(aiDeckOverride)
-    ? filterFreshQuizItems(aiDeckOverride, priorPrompts, (q) => q.prompt)
-    : [];
+  const combinedUsedIds = Array.from(
+    new Set([
+      ...(room.usedMeenElaqrabQuestionIds ?? []),
+      ...readLocalUsedClosestIdsForRoom(room.code),
+    ]),
+  );
+  const priorPrompts = Array.from(
+    new Set([
+      ...(room.usedQuizPrompts?.['meen-elaqrab'] ?? []),
+      ...readLocalUsedClosestPromptsForRoom(room.code),
+    ]),
+  );
 
-  let questionDeck: MeenElaqrabQuestion[];
-  let nextUsedIds: string[];
-  if (freshAi.length >= settings.totalRounds) {
-    questionDeck = freshAi.slice(0, settings.totalRounds);
-    nextUsedIds = room.usedMeenElaqrabQuestionIds ?? [];
-  } else if (freshAi.length > 0) {
-    const picked = pickMeenElaqrabDeck(
-      settings.totalRounds - freshAi.length,
-      room.usedMeenElaqrabQuestionIds ?? [],
-      settings.category,
-      [...priorPrompts, ...freshAi.map((q) => q.prompt)],
-    );
-    questionDeck = [...freshAi, ...picked.deck].slice(0, settings.totalRounds);
-    nextUsedIds = picked.nextUsedIds;
-  } else {
-    const picked = pickMeenElaqrabDeck(
-      settings.totalRounds,
-      room.usedMeenElaqrabQuestionIds ?? [],
-      settings.category,
-      priorPrompts,
-    );
-    questionDeck = picked.deck;
-    nextUsedIds = picked.nextUsedIds;
-  }
+  const picked = pickMeenElaqrabDeck(
+    settings.category,
+    settings.totalRounds,
+    combinedUsedIds,
+    priorPrompts,
+  );
+  const questionDeck =
+    picked.selected.length > 0 ? picked.selected : [MEEN_ELAQRAB_QUESTIONS[0]];
+  const nextUsedIds = picked.nextUsedIds;
+  writeLocalUsedClosestIdsForRoom(room.code, nextUsedIds);
+
+  const pruneSet = new Set(
+    (picked.recycledPrompts ?? []).map(normalizeQuizPromptText).filter(Boolean),
+  );
+  const retainedPriorPrompts = priorPrompts.filter(
+    (p) => !pruneSet.has(normalizeQuizPromptText(p)),
+  );
+  const nextClosestPrompts = mergeQuizPromptHistory(
+    retainedPriorPrompts,
+    questionDeck.map((q) => q.prompt),
+    1500,
+  );
+  writeLocalUsedClosestPromptsForRoom(room.code, nextClosestPrompts);
+
+  const usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>> = {
+    ...(room.usedQuizPrompts ?? {}),
+    'meen-elaqrab': nextClosestPrompts,
+  };
+
   const currentQuestion = questionDeck[0] ?? MEEN_ELAQRAB_QUESTIONS[0];
 
   const scores: Record<string, number> = { ...(room.scores ?? {}) };
@@ -178,11 +196,7 @@ export function createMeenElaqrabGamePatch(
       startedAt: now,
     },
     usedMeenElaqrabQuestionIds: nextUsedIds,
-    usedQuizPrompts: mergeUsedQuizPromptsMap(
-      room.usedQuizPrompts,
-      'meen-elaqrab',
-      questionDeck.map((q) => q.prompt),
-    ),
+    usedQuizPrompts,
     scores,
   };
 }
@@ -199,7 +213,8 @@ export function resolveMeenElaqrabRound(
   }
 
   const players = room.players ?? {};
-  const correctAnswer = game.currentQuestion.answer;
+  const answerEntry = getClosestAnswerEntry(game.currentQuestion.id);
+  const correctAnswer = answerEntry ? answerEntry.answer : 0;
 
   const rawEntries: { playerId: string; guess: number; diff: number }[] = [];
   for (const pid of Object.keys(players)) {
@@ -273,6 +288,7 @@ export function resolveMeenElaqrabRound(
     roundNumber: game.roundNumber,
     correctAnswer,
     unit: game.currentQuestion.unit,
+    ...(answerEntry?.funFact ? { fact: answerEntry.funFact } : {}),
     entries,
     winnerIds,
     exactHitIds,
@@ -372,7 +388,8 @@ export function chooseMeenElaqrabBotGuess(
   question: MeenElaqrabQuestion,
   difficulty: BotDifficulty,
 ): number {
-  const ans = question.answer;
+  const answerEntry = getClosestAnswerEntry(question.id);
+  const ans = answerEntry ? answerEntry.answer : 0;
   const absAns = Math.max(Math.abs(ans), 1);
 
   // Calibrate relative error band by difficulty
@@ -390,7 +407,7 @@ export function chooseMeenElaqrabBotGuess(
   }
 
   // Keep year questions reasonably close to plausible eras
-  if (question.unit === 'سنة') {
+  if (question.unit === 'سنة' || question.unit === 'سنة ميلادية') {
     const spread = difficulty === 'hard' ? 6 : difficulty === 'medium' ? 18 : 45;
     const offset = Math.round((Math.random() * 2 - 1) * spread);
     return Math.min(2026, ans + offset);

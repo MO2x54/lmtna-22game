@@ -35,7 +35,6 @@ interface WhoAmIGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
-  isGeneratingQuestions?: boolean;
   onRevealHint: (forceManual?: boolean) => Promise<void> | void;
   onSubmitGuess: (
     guessText: string,
@@ -55,7 +54,6 @@ export function WhoAmIGame({
   players,
   currentPlayerId,
   isHost,
-  isGeneratingQuestions = false,
   onRevealHint,
   onSubmitGuess,
   onSendChatMessage,
@@ -240,7 +238,7 @@ export function WhoAmIGame({
       if (outcome === 'sent') {
         setChatInput('');
       } else if (outcome === 'blocked-spoiler') {
-        setChatWarning('ممنوع كتابة اسم الشخصية السرية أو تلميح يكشفها في الدردشة!');
+        setChatWarning('ممنوع كتابة الإجابة السرية أو تلميح يكشفها في الدردشة!');
       }
     } finally {
       setIsChatBusy(false);
@@ -273,7 +271,7 @@ export function WhoAmIGame({
         avatarId: p.avatarId,
         isBot: p.isBot,
         score: game.matchScores[p.id] ?? 0,
-        subtitle: `عرف ${game.solvedCountByPlayer[p.id] ?? 0} شخصية`,
+        subtitle: `عرف ${game.solvedCountByPlayer[p.id] ?? 0} إجابة`,
       }));
 
     return (
@@ -284,8 +282,7 @@ export function WhoAmIGame({
           entries={podiumEntries}
           currentPlayerId={currentPlayerId}
           isHost={isHost}
-          isBusy={isGeneratingQuestions}
-          playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الشخصيات...' : 'لعب مرة أخرى'}
+          playAgainLabel="لعب مرة أخرى"
           lobbyLabel="العودة للوبي"
           waitingMessage="في انتظار صاحب الغرفة لبدء مباراة جديدة أو العودة للوبي..."
           onPlayAgain={() => void onRestartGame()}
@@ -320,7 +317,7 @@ export function WhoAmIGame({
 
           <div className="space-y-2">
             <p className="text-xs uppercase tracking-wider text-slate-400">
-              الشخصية السرية كانت
+              الإجابة السرية كانت
             </p>
             <h2 className="font-display font-extrabold text-3xl sm:text-4xl text-white">
               {summary.characterName}
@@ -359,19 +356,19 @@ export function WhoAmIGame({
               <XCircle className="w-5 h-5 text-rose-400 shrink-0" />
               <span>
                 {summary.reason === 'out-of-guesses'
-                  ? 'نفدت محاولات جميع اللاعبين دون معرفة الشخصية!'
+                  ? 'نفدت محاولات جميع اللاعبين دون معرفة الإجابة!'
                   : summary.reason === 'timeout'
-                    ? 'انتهى الوقت ولم يتمكن أحد من معرفة الشخصية!'
-                    : 'تم تخطي هذه الجولة وكشف الشخصية.'}
+                    ? 'انتهى الوقت ولم يتمكن أحد من معرفة الإجابة!'
+                    : 'تم تخطي هذه الجولة وكشف الإجابة.'}
               </span>
             </div>
           )}
 
-          {/* All 5 hints review */}
+          {/* All 4 hints review */}
           <div className="text-right space-y-2 pt-2">
-            <p className="text-xs font-semibold text-slate-400">تلميحات الشخصية:</p>
+            <p className="text-xs font-semibold text-slate-400">تلميحات الجولة:</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {game.currentCharacter.hints.map((hint, idx) => (
+              {game.currentCharacter.hints.slice(0, WHO_AM_I_MAX_HINTS).map((hint, idx) => (
                 <div
                   key={idx}
                   className="rounded-xl bg-[#0F1117] border border-white/[0.07] px-3.5 py-2.5 text-xs text-slate-200 flex items-start gap-2"
@@ -494,7 +491,7 @@ export function WhoAmIGame({
         </div>
 
         <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3">
-          {/* Descending Points Tiers (500 -> 400 -> 300 -> 200 -> 100) */}
+          {/* Descending Points Tiers (400 -> 300 -> 200 -> 100) */}
           <div
             className="flex items-center gap-1.5 bg-[#0F1117] border border-white/[0.06] rounded-xl px-2.5 py-1.5"
             aria-label="سلم النقاط التنازلي حسب التلميح"
@@ -544,10 +541,10 @@ export function WhoAmIGame({
             </div>
             <div>
               <h2 className="font-display font-extrabold text-lg sm:text-xl text-white">
-                من هذه الشخصية السرية؟
+                من أنا؟ خمن الإجابة السرية
               </h2>
               <p className="text-xs sm:text-sm text-slate-400">
-                يظهر تلميح جديد تلقائياً كل بضع ثوانٍ — أول من يكتب الاسم الصحيح يفوز!
+                يظهر تلميح جديد تلقائياً كل بضع ثوانٍ — أول من يكتب الإجابة الصحيحة يفوز!
               </p>
             </div>
           </div>
@@ -566,7 +563,9 @@ export function WhoAmIGame({
                 className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Lightbulb className="w-3.5 h-3.5" />
-                <span>كشف التلميح التالي ({revealedCount + 1}/٥)</span>
+                <span>
+                  كشف التلميح التالي ({revealedCount + 1}/{WHO_AM_I_MAX_HINTS})
+                </span>
               </button>
             )}
             {isHost && (
@@ -582,11 +581,12 @@ export function WhoAmIGame({
           </div>
         </div>
 
-        {/* 5 Hint Slots */}
+        {/* 4 Progressive Hint Slots (only revealed clues exist in game state) */}
         <div className="space-y-2.5">
-          {game.currentCharacter.hints.map((hintText, idx) => {
+          {Array.from({ length: WHO_AM_I_MAX_HINTS }, (_, idx) => {
             const hintNum = idx + 1;
-            const isRevealed = hintNum <= revealedCount;
+            const hintText = game.currentCharacter.hints[idx];
+            const isRevealed = hintNum <= revealedCount && Boolean(hintText);
             const tierPts = WHO_AM_I_HINT_POINTS[idx];
             return (
               <motion.div
@@ -684,7 +684,7 @@ export function WhoAmIGame({
               onFocus={(e) => handleInputFocusScroll(e.currentTarget)}
               placeholder={
                 myRemainingGuesses > 0
-                  ? 'اكتب اسم الشخصية السرية...'
+                  ? 'اكتب الإجابة السرية...'
                   : 'استنفدت تخميناتك الثلاثة لهذه الجولة'
               }
               className="flex-1 min-h-[48px] px-4 py-3 rounded-2xl bg-[#0F1117] border border-white/15 focus:border-red-500 focus:outline-none text-white placeholder:text-slate-500 text-base disabled:opacity-50"

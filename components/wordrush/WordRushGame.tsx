@@ -29,15 +29,12 @@ import {
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { sound } from '../../lib/sound';
 import { validateWordRushSubmission } from '../../lib/wordRushEngine';
-import type { AiEvaluateRoundRequest } from '../../lib/aiQuizGenerator';
 import type {
-  AiRoundEvaluation,
   Player,
   RoomState,
   WordRushGameState,
   WordRushWordItem,
 } from '../../types/game';
-import { AiReviewBanner } from '../AiReviewBanner';
 import { WinnerPodium } from '../WinnerPodium';
 
 interface WordRushGameProps {
@@ -46,14 +43,6 @@ interface WordRushGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
-  isEvaluatingAi?: boolean;
-  aiEvalError?: string | null;
-  onClearAiEvalError?: () => void;
-  onEvaluateRoundWithAi?: (
-    request: AiEvaluateRoundRequest,
-    applyRulings?: boolean,
-    options?: { silentOnUnavailable?: boolean; allowRetry?: boolean },
-  ) => Promise<AiRoundEvaluation | null>;
   onStartLetterRound: (letter: string, durationSec?: number) => Promise<void> | void;
   onAddWord: (text: string) => Promise<void> | void;
   onRemoveWord: (wordId: string) => Promise<void> | void;
@@ -84,10 +73,6 @@ export function WordRushGame({
   players,
   currentPlayerId,
   isHost,
-  isEvaluatingAi = false,
-  aiEvalError = null,
-  onClearAiEvalError,
-  onEvaluateRoundWithAi,
   onStartLetterRound,
   onAddWord,
   onRemoveWord,
@@ -116,7 +101,6 @@ export function WordRushGame({
   usedLettersRef.current = game.usedLetters ?? [];
   const lastWritingRoundKeyRef = useRef<string | null>(null);
   const autoEndRoundKeyRef = useRef<string | null>(null);
-  const autoAiEvalKeyRef = useRef<string | null>(null);
   const phaseSoundRef = useRef<string>('');
 
   const playerMap = useMemo(() => {
@@ -234,49 +218,6 @@ export function WordRushGame({
     autoEndRoundKeyRef.current = roundKey;
     void onEndWriting();
   }, [isHost, game.phase, game.roundNumber, game.startedAt, remainingMs, onEndWriting]);
-
-  // Auto-evaluate player words via AI when review starts (host driven)
-  useEffect(() => {
-    if (!isHost || game.phase !== 'review' || !onEvaluateRoundWithAi) return;
-    const evalRoundKey = `${game.startedAt}:${game.roundNumber}:${game.currentLetter}`;
-    if (game.aiReview?.roundKey === evalRoundKey) return;
-    if (autoAiEvalKeyRef.current === evalRoundKey) return;
-
-    const entries = players.flatMap((player) => {
-      const words = Array.isArray(game.wordsByPlayer?.[player.id])
-        ? game.wordsByPlayer[player.id]
-        : [];
-      return words.map((w) => ({
-        entryId: w.id,
-        playerId: player.id,
-        playerName: player.name,
-        text: w.text,
-      }));
-    });
-    if (entries.length === 0) return;
-
-    autoAiEvalKeyRef.current = evalRoundKey;
-    void onEvaluateRoundWithAi(
-      {
-        gameId: 'word-rush',
-        roundKey: evalRoundKey,
-        roundContext: { letter: game.currentLetter },
-        entries,
-      },
-      true,
-      { silentOnUnavailable: true },
-    );
-  }, [
-    isHost,
-    game.phase,
-    game.startedAt,
-    game.roundNumber,
-    game.currentLetter,
-    game.aiReview,
-    game.wordsByPlayer,
-    players,
-    onEvaluateRoundWithAi,
-  ]);
 
   // Auto-clear gentle validation feedback after 3s
   useEffect(() => {
@@ -883,46 +824,6 @@ export function WordRushGame({
             </div>
           </div>
 
-          {/* AI Evaluation Banner */}
-          <AiReviewBanner
-            isHost={isHost}
-            isEvaluating={isEvaluatingAi}
-            hasEntries={
-              Boolean(onEvaluateRoundWithAi) &&
-              reviewProjection.rows.some((r) => r.words.length > 0)
-            }
-            review={game.aiReview}
-            isReviewForCurrentRound={Boolean(
-              game.aiReview &&
-                game.aiReview.roundKey ===
-                  `${game.startedAt}:${game.roundNumber}:${game.currentLetter}`,
-            )}
-            error={aiEvalError}
-            onDismissError={onClearAiEvalError}
-            onTriggerEvaluate={() => {
-              if (!onEvaluateRoundWithAi) return;
-              const entries = reviewProjection.rows.flatMap(({ player, words }) =>
-                words.map((w) => ({
-                  entryId: w.id,
-                  playerId: player.id,
-                  playerName: player.name,
-                  text: w.text,
-                })),
-              );
-              if (entries.length === 0) return;
-              void onEvaluateRoundWithAi(
-                {
-                  gameId: 'word-rush',
-                  roundKey: `${game.startedAt}:${game.roundNumber}:${game.currentLetter}`,
-                  roundContext: { letter: game.currentLetter },
-                  entries,
-                },
-                true,
-                { allowRetry: true },
-              );
-            }}
-          />
-
           {/* Player Word Review Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {reviewProjection.rows.map(
@@ -1014,15 +915,7 @@ export function WordRushGame({
                       <div className="flex flex-wrap gap-2">
                         {words.map((w) => {
                           const approved = w.approved;
-                          const isCurrentAiReview = Boolean(
-                            game.aiReview &&
-                              game.aiReview.roundKey ===
-                                `${game.startedAt}:${game.roundNumber}:${game.currentLetter}`,
-                          );
-                          const aiVerdict = isCurrentAiReview
-                            ? game.aiReview?.verdicts?.[w.id]
-                            : undefined;
-                          const subComment = aiVerdict?.comment || w.autoFlagReason;
+                          const subComment = w.autoFlagReason;
                           return (
                             <button
                               key={w.id}
@@ -1055,16 +948,11 @@ export function WordRushGame({
                                   <span
                                     className={`text-[10px] font-bold mt-0.5 ${
                                       approved
-                                        ? aiVerdict
-                                          ? 'text-violet-300/90'
-                                          : 'text-amber-300/90'
+                                        ? 'text-amber-300/90'
                                         : 'text-rose-300/90'
                                     }`}
                                   >
                                     {subComment}
-                                    {aiVerdict
-                                      ? ` (${aiVerdict.score}/${aiVerdict.maxScore})`
-                                      : ''}
                                   </span>
                                 )}
                               </div>
@@ -1149,20 +1037,6 @@ export function WordRushGame({
               </>
             )}
           </div>
-
-          <AiReviewBanner
-            isHost={false}
-            isEvaluating={false}
-            hasEntries={false}
-            review={game.aiReview}
-            isReviewForCurrentRound={Boolean(
-              game.aiReview &&
-                game.aiReview.roundKey ===
-                  `${game.startedAt}:${game.roundNumber}:${game.currentLetter}`,
-            )}
-            error={null}
-            onTriggerEvaluate={() => {}}
-          />
 
           {/* Detailed Round Breakdown & Overall Leaderboard */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

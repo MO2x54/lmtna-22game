@@ -3,10 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
-import {
-  handleQuizEvaluateRequest,
-  handleQuizGenerateRequest,
-} from './server/quizAi';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,14 +13,6 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '256kb' }));
-
-  app.post('/api/quiz/generate', async (req: Request, res: Response) => {
-    await handleQuizGenerateRequest(req, res);
-  });
-
-  app.post('/api/quiz/evaluate', async (req: Request, res: Response) => {
-    await handleQuizEvaluateRequest(req, res);
-  });
 
   if (!IS_PROD) {
     const vite = await createViteServer({

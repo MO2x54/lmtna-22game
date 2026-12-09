@@ -21,15 +21,12 @@ import { useAutoAdvance } from '../../hooks/useAutoAdvance';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { getBotDifficultyLabel } from '../../lib/botEngine';
 import { stripParentheticalExtras } from '../../lib/quizOptionSanitizer';
-import type { AiEvaluateRoundRequest } from '../../lib/aiQuizGenerator';
 import { sound } from '../../lib/sound';
 import type {
-  AiRoundEvaluation,
   FlagsGameState,
   Player,
   RoomState,
 } from '../../types/game';
-import { AiReviewBanner } from '../AiReviewBanner';
 import { OptionVoterBadges } from '../OptionVoterBadges';
 import { WinnerPodium } from '../WinnerPodium';
 import { FlagVisual } from './FlagVisual';
@@ -40,15 +37,6 @@ interface FlagsGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
-  isGeneratingQuestions?: boolean;
-  isEvaluatingAi?: boolean;
-  aiEvalError?: string | null;
-  onClearAiEvalError?: () => void;
-  onEvaluateRoundWithAi?: (
-    request: AiEvaluateRoundRequest,
-    applyRulings?: boolean,
-    options?: { silentOnUnavailable?: boolean; allowRetry?: boolean },
-  ) => Promise<AiRoundEvaluation | null>;
   onSubmitAnswer: (payload: {
     optionIndex?: number | null;
     text?: string;
@@ -77,11 +65,6 @@ export function FlagsGame({
   players,
   currentPlayerId,
   isHost,
-  isGeneratingQuestions = false,
-  isEvaluatingAi = false,
-  aiEvalError = null,
-  onClearAiEvalError,
-  onEvaluateRoundWithAi,
   onSubmitAnswer,
   onRevealRound,
   onAdjustScore,
@@ -93,7 +76,6 @@ export function FlagsGame({
   const [typedCountry, setTypedCountry] = useState('');
   const autoRevealRoundRef = useRef<number | null>(null);
   const roundResultsSoundRef = useRef<string | null>(null);
-  const autoAiEvalRoundRef = useRef<string | null>(null);
   const typingInputRef = useRef<HTMLInputElement | null>(null);
 
   const playerMap = useMemo(() => {
@@ -218,79 +200,17 @@ export function FlagsGame({
     return buckets;
   }, [isResults, summary, isTypingRound, playerMap]);
 
-  const typedSummaryEntries = useMemo(
-    () =>
-      isResults && summary?.roundMode === 'typing'
-        ? summary.entries.filter((e) => Boolean(e.text?.trim()))
-        : [],
-    [isResults, summary],
-  );
-  const evalRoundKey = `${game.roundNumber}:${question.id}`;
-  const isCurrentAiReview = Boolean(
-    game.aiReview && game.aiReview.roundKey === evalRoundKey,
-  );
-
   const {
     autoAdvanceSec,
     remainingSec: autoAdvanceRemainingSec,
     cancelAutoAdvance,
   } = useAutoAdvance({
-    active: isResults && !isEvaluatingAi,
+    active: isResults,
     isHost,
     roundKey: game.roundNumber,
     autoAdvanceSec: game.autoAdvanceSec,
     onAdvance: onNextRound,
   });
-
-  // Auto-evaluate typed country answers when writing ends and results open
-  useEffect(() => {
-    if (
-      !isHost ||
-      !isResults ||
-      !summary ||
-      summary.roundMode !== 'typing' ||
-      typedSummaryEntries.length === 0 ||
-      !onEvaluateRoundWithAi
-    ) {
-      return;
-    }
-    if (isCurrentAiReview) return;
-    if (autoAiEvalRoundRef.current === evalRoundKey) return;
-
-    autoAiEvalRoundRef.current = evalRoundKey;
-    void onEvaluateRoundWithAi(
-      {
-        gameId: 'flags',
-        roundKey: evalRoundKey,
-        roundContext: {
-          prompt: `ما الدولة صاحبة هذا العلم؟ (القارة: ${question.continent}، العاصمة: ${question.capital})`,
-          expectedAnswer: summary.correctName,
-          acceptedAnswers: question.acceptedAliases,
-          category: question.continent,
-        },
-        entries: typedSummaryEntries.map((e) => ({
-          entryId: e.playerId,
-          playerId: e.playerId,
-          playerName: playerMap[e.playerId]?.name,
-          text: e.text?.trim() ?? '',
-        })),
-      },
-      true,
-      { silentOnUnavailable: true },
-    );
-  }, [
-    isHost,
-    isResults,
-    summary,
-    typedSummaryEntries,
-    isCurrentAiReview,
-    evalRoundKey,
-    question.continent,
-    question.capital,
-    question.acceptedAliases,
-    playerMap,
-    onEvaluateRoundWithAi,
-  ]);
 
   useEffect(() => {
     if (!isResults) return;
@@ -331,8 +251,7 @@ export function FlagsGame({
           })}
           currentPlayerId={currentPlayerId}
           isHost={isHost}
-          isBusy={isGeneratingQuestions}
-          playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'العب مرة أخرى'}
+          playAgainLabel="العب مرة أخرى"
           lobbyLabel="رجوع للغرفة"
           waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو العودة للغرفة"
           onPlayAgain={() => void onRestartGame()}
@@ -658,42 +577,6 @@ export function FlagsGame({
               </div>
             )}
 
-            {/* AI Evaluation Banner for Typing Rounds */}
-            {summary.roundMode === 'typing' && typedSummaryEntries.length > 0 && (
-              <AiReviewBanner
-                isHost={isHost}
-                isEvaluating={isEvaluatingAi}
-                hasEntries={Boolean(onEvaluateRoundWithAi)}
-                review={game.aiReview}
-                isReviewForCurrentRound={isCurrentAiReview}
-                error={aiEvalError}
-                onDismissError={onClearAiEvalError}
-                onTriggerEvaluate={() => {
-                  if (!onEvaluateRoundWithAi || typedSummaryEntries.length === 0) return;
-                  void onEvaluateRoundWithAi(
-                    {
-                      gameId: 'flags',
-                      roundKey: evalRoundKey,
-                      roundContext: {
-                        prompt: `ما الدولة صاحبة هذا العلم؟ (القارة: ${question.continent}، العاصمة: ${question.capital})`,
-                        expectedAnswer: summary.correctName,
-                        acceptedAnswers: question.acceptedAliases,
-                        category: question.continent,
-                      },
-                      entries: typedSummaryEntries.map((e) => ({
-                        entryId: e.playerId,
-                        playerId: e.playerId,
-                        playerName: playerMap[e.playerId]?.name,
-                        text: e.text?.trim() ?? '',
-                      })),
-                    },
-                    true,
-                    { allowRetry: true },
-                  );
-                }}
-              />
-            )}
-
             {/* Round Answers Breakdown */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-400 tabular-nums">
@@ -802,26 +685,6 @@ export function FlagsGame({
                       )}
 
                       {/* Typing round + Host ONLY: direct side-by-side comparison & review */}
-                      {isTypingSummary &&
-                        isCurrentAiReview &&
-                        game.aiReview?.verdicts?.[entry.playerId] && (
-                          <div className="rounded-lg bg-violet-500/10 border border-violet-400/25 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
-                            <span
-                              className={`leading-snug ${
-                                game.aiReview.verdicts[entry.playerId].isValid
-                                  ? 'text-violet-200'
-                                  : 'text-rose-200'
-                              }`}
-                            >
-                              {game.aiReview.verdicts[entry.playerId].comment}
-                            </span>
-                            <span className="font-mono font-bold text-violet-200 shrink-0 tabular-nums">
-                              {game.aiReview.verdicts[entry.playerId].score}/
-                              {game.aiReview.verdicts[entry.playerId].maxScore}
-                            </span>
-                          </div>
-                        )}
-
                       {isTypingSummary && isHost && (
                         <>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">

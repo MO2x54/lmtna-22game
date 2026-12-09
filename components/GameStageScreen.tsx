@@ -18,9 +18,7 @@ import { getAvatarById } from '../data/avatars';
 import { getGameById } from '../data/games';
 import { sound } from '../lib/sound';
 import { isPlayerOffline } from '../services/roomService';
-import type { AiEvaluateRoundRequest } from '../lib/aiQuizGenerator';
 import type {
-  AiRoundEvaluation,
   CodenamesRole,
   CodenamesSettings,
   CodenamesTeam,
@@ -65,15 +63,6 @@ interface GameStageScreenProps {
   currentPlayerId: string;
   isHost: boolean;
   mode: ConnectionMode;
-  isGeneratingQuestions?: boolean;
-  isEvaluatingAi?: boolean;
-  aiEvalError?: string | null;
-  onClearAiEvalError?: () => void;
-  onEvaluateRoundWithAi?: (
-    request: AiEvaluateRoundRequest,
-    applyRulings?: boolean,
-    options?: { silentOnUnavailable?: boolean; allowRetry?: boolean },
-  ) => Promise<AiRoundEvaluation | null>;
   error: string | null;
   onMarkBaraReady: () => void;
   onBeginBaraDiscussion: () => void;
@@ -286,11 +275,6 @@ export function GameStageScreen({
   currentPlayerId,
   isHost,
   mode,
-  isGeneratingQuestions = false,
-  isEvaluatingAi = false,
-  aiEvalError = null,
-  onClearAiEvalError,
-  onEvaluateRoundWithAi,
   error,
   onMarkBaraReady,
   onBeginBaraDiscussion,
@@ -706,7 +690,6 @@ export function GameStageScreen({
         currentPlayerId={currentPlayerId}
         isHost={isHost}
         mode={mode}
-        isGeneratingQuestions={isGeneratingQuestions}
         onCastVote={onCastMeenVote}
         onRevealRound={onRevealMeenRound}
         onNextRound={onNextMeenRound}
@@ -795,7 +778,6 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        isGeneratingQuestions={isGeneratingQuestions}
         onCastVote={onCastWyrVote}
         onRevealRound={onRevealWyrRound}
         onNextRound={onNextWyrRound}
@@ -811,10 +793,6 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        isEvaluatingAi={isEvaluatingAi}
-        aiEvalError={aiEvalError}
-        onClearAiEvalError={onClearAiEvalError}
-        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onSubmitAnswers={onSubmitLetterAnswers}
         onEndWriting={onEndLetterWriting}
         onStopBus={onStopLetterBus}
@@ -930,7 +908,6 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        isGeneratingQuestions={isGeneratingQuestions}
         onSubmitBluff={onSubmitIkhdaahomBluff}
         onAdvanceToVoting={onAdvanceIkhdaahomToVoting}
         onCastVote={onCastIkhdaahomVote}
@@ -965,7 +942,6 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        isGeneratingQuestions={isGeneratingQuestions}
         onSubmitGuess={onSubmitMeenElaqrabGuess}
         onRevealRound={onRevealMeenElaqrabRound}
         onNextRound={onNextMeenElaqrabRound}
@@ -981,7 +957,6 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        isGeneratingQuestions={isGeneratingQuestions}
         onRevealHint={onRevealWhoAmIHint}
         onSubmitGuess={onSubmitWhoAmIGuess}
         onSendChatMessage={onSendWhoAmIChatMessage}
@@ -999,11 +974,6 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        isGeneratingQuestions={isGeneratingQuestions}
-        isEvaluatingAi={isEvaluatingAi}
-        aiEvalError={aiEvalError}
-        onClearAiEvalError={onClearAiEvalError}
-        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onPlaceBid={onPlaceMazadBid}
         onPassBid={onPassMazadBid}
         onLockBidding={onLockMazadBidding}
@@ -1024,7 +994,6 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        isGeneratingQuestions={isGeneratingQuestions}
         onSubmitAnswer={onSubmitTriviaAnswer}
         onRevealRound={onRevealTriviaRound}
         onNextRound={onNextTriviaRound}
@@ -1040,11 +1009,6 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        isGeneratingQuestions={isGeneratingQuestions}
-        isEvaluatingAi={isEvaluatingAi}
-        aiEvalError={aiEvalError}
-        onClearAiEvalError={onClearAiEvalError}
-        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onPressBuzzer={onPressBuzzer}
         onSubmitAnswer={onSubmitBuzzerAnswer}
         onResolveTimeout={onResolveBuzzerTimeout}
@@ -1062,11 +1026,6 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        isGeneratingQuestions={isGeneratingQuestions}
-        isEvaluatingAi={isEvaluatingAi}
-        aiEvalError={aiEvalError}
-        onClearAiEvalError={onClearAiEvalError}
-        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onSubmitAnswer={onSubmitFlagsAnswer}
         onRevealRound={onRevealFlagsRound}
         onAdjustScore={onAdjustFlagsScore}
@@ -1083,11 +1042,6 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        isGeneratingQuestions={isGeneratingQuestions}
-        isEvaluatingAi={isEvaluatingAi}
-        aiEvalError={aiEvalError}
-        onClearAiEvalError={onClearAiEvalError}
-        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onSubmitAnswer={onSubmitProverbsAnswer}
         onRevealRound={onRevealProverbsRound}
         onAdjustScore={onAdjustProverbsScore}
@@ -1104,11 +1058,6 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        isGeneratingQuestions={isGeneratingQuestions}
-        isEvaluatingAi={isEvaluatingAi}
-        aiEvalError={aiEvalError}
-        onClearAiEvalError={onClearAiEvalError}
-        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onSubmitAnswer={onSubmitRoyalRumbleAnswer}
         onRevealRound={onRevealRoyalRumbleRound}
         onJudgeRound={onJudgeRoyalRumbleRound}
@@ -1125,10 +1074,6 @@ export function GameStageScreen({
         players={players}
         currentPlayerId={currentPlayerId}
         isHost={isHost}
-        isEvaluatingAi={isEvaluatingAi}
-        aiEvalError={aiEvalError}
-        onClearAiEvalError={onClearAiEvalError}
-        onEvaluateRoundWithAi={onEvaluateRoundWithAi}
         onStartLetterRound={onStartWordRushLetterRound}
         onAddWord={onAddWordRushWord}
         onRemoveWord={onRemoveWordRushWord}

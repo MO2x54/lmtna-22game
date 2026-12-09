@@ -34,7 +34,6 @@ interface IkhdaahomGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
-  isGeneratingQuestions?: boolean;
   onSubmitBluff: (bluffText: string) => Promise<void>;
   onAdvanceToVoting: () => Promise<void> | void;
   onCastVote: (optionId: string) => Promise<void>;
@@ -87,7 +86,6 @@ export function IkhdaahomGame({
   players,
   currentPlayerId,
   isHost,
-  isGeneratingQuestions = false,
   onSubmitBluff,
   onAdvanceToVoting,
   onCastVote,
@@ -877,8 +875,7 @@ export function IkhdaahomGame({
             })}
             currentPlayerId={currentPlayerId}
             isHost={isHost}
-            isBusy={isGeneratingQuestions}
-            playAgainLabel={isGeneratingQuestions ? 'جاري تحضير الأسئلة...' : 'العب مرة أخرى'}
+            playAgainLabel="العب مرة أخرى"
             lobbyLabel="الرجوع للوبي"
             waitingMessage="بانتظار صاحب الغرفة لبدء جولة جديدة أو الرجوع للوبي..."
             onPlayAgain={() => void onRestartGame()}

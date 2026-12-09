@@ -1,9 +1,20 @@
 import {
+  buildWyrQuestionDeck,
   DEFAULT_WYR_SETTINGS,
-  pickWyrQuestionDeck,
+  formatWyrPromptKey,
+  normalizeWyrCategoryId,
+  WYR_QUESTIONS,
 } from '../data/wyrQuestions';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
-import { filterFreshQuizItems, mergeUsedQuizPromptsMap } from './quizDedupe';
+import {
+  mergeQuizPromptHistory,
+  mergeUsedQuizPromptsMap,
+  normalizeQuizPromptText,
+  readLocalUsedWyrIdsForRoom,
+  readLocalUsedWyrPromptsForRoom,
+  writeLocalUsedWyrIdsForRoom,
+  writeLocalUsedWyrPromptsForRoom,
+} from './quizDedupe';
 import type {
   Player,
   RoomState,
@@ -37,7 +48,7 @@ export function getEffectiveWyrSettings(room: RoomState): WyrSettings {
     totalRounds,
     votingDurationSec,
     speedBonus,
-    category: raw?.category ?? DEFAULT_WYR_SETTINGS.category,
+    category: normalizeWyrCategoryId(raw?.category ?? DEFAULT_WYR_SETTINGS.category),
     autoAdvanceSec: normalizeAutoAdvanceSec(raw?.autoAdvanceSec),
   };
 }
@@ -54,10 +65,7 @@ export function haveAllActiveWyrPlayersVoted(
   return ids.every((id) => votes[id] === 'A' || votes[id] === 'B');
 }
 
-export function createWyrGamePatch(
-  room: RoomState,
-  aiDeckOverride?: WyrQuestion[],
-): {
+export function createWyrGamePatch(room: RoomState): {
   wyrGame: WyrGameState;
   usedWyrQuestionIds: string[];
   usedQuizPrompts: Partial<Record<import('../types/game').GameId, string[]>>;
@@ -70,36 +78,43 @@ export function createWyrGamePatch(
 
   const settings = getEffectiveWyrSettings(room);
   const customList = room.customWyrQuestions ?? [];
-  const priorPrompts = room.usedQuizPrompts?.['would-you-rather'] ?? [];
-  const freshAi = Array.isArray(aiDeckOverride)
-    ? filterFreshQuizItems(
-        aiDeckOverride,
-        priorPrompts,
-        (q) => `${q.optionA} | ${q.optionB}`,
-      )
-    : [];
+  const combinedUsedIds = Array.from(
+    new Set([
+      ...(room.usedWyrQuestionIds ?? []),
+      ...readLocalUsedWyrIdsForRoom(room.code),
+    ]),
+  );
+  const priorPrompts = Array.from(
+    new Set([
+      ...(room.usedQuizPrompts?.['would-you-rather'] ?? []),
+      ...readLocalUsedWyrPromptsForRoom(room.code),
+    ]),
+  );
 
-  let deck: WyrQuestion[];
-  if (freshAi.length >= settings.totalRounds) {
-    deck = freshAi.slice(0, settings.totalRounds);
-  } else if (freshAi.length > 0) {
-    const backfill = pickWyrQuestionDeck(
-      settings.category,
-      settings.totalRounds - freshAi.length,
-      room.usedWyrQuestionIds ?? [],
-      customList,
-      [...priorPrompts, ...freshAi.map((q) => `${q.optionA} | ${q.optionB}`)],
-    );
-    deck = [...freshAi, ...backfill].slice(0, settings.totalRounds);
-  } else {
-    deck = pickWyrQuestionDeck(
-      settings.category,
-      settings.totalRounds,
-      room.usedWyrQuestionIds ?? [],
-      customList,
-      priorPrompts,
-    );
-  }
+  const picked = buildWyrQuestionDeck(
+    settings.category,
+    settings.totalRounds,
+    combinedUsedIds,
+    customList,
+    priorPrompts,
+  );
+  const deck = picked.deck.length > 0 ? picked.deck : [WYR_QUESTIONS[0]];
+  const nextUsedIds = picked.nextUsedIds;
+  writeLocalUsedWyrIdsForRoom(room.code, nextUsedIds);
+
+  const pruneSet = new Set(
+    (picked.recycledPrompts ?? []).map(normalizeQuizPromptText).filter(Boolean),
+  );
+  const retainedPriorPrompts = priorPrompts.filter(
+    (p) => !pruneSet.has(normalizeQuizPromptText(p)),
+  );
+  const deckPromptKeys = deck.map(formatWyrPromptKey);
+  const nextWyrPrompts = mergeQuizPromptHistory(
+    retainedPriorPrompts,
+    deckPromptKeys,
+    1500,
+  );
+  writeLocalUsedWyrPromptsForRoom(room.code, nextWyrPrompts);
 
   const matchScores: Record<string, number> = {};
   const majorityMatches: Record<string, number> = {};
@@ -135,17 +150,15 @@ export function createWyrGamePatch(
     majorityMatches,
   };
 
-  const nextUsedIds = Array.from(
-    new Set([...(room.usedWyrQuestionIds ?? []), ...deck.map((q) => q.id)]),
-  ).slice(-250);
-
   return {
     wyrGame,
     usedWyrQuestionIds: nextUsedIds,
     usedQuizPrompts: mergeUsedQuizPromptsMap(
       room.usedQuizPrompts,
       'would-you-rather',
-      deck.map((q) => `${q.optionA} | ${q.optionB}`),
+      deckPromptKeys,
+      1500,
+      picked.recycledPrompts,
     ),
     scores: roomScores,
   };

@@ -111,7 +111,10 @@ import {
   MAFIA_MIN_PLAYERS,
   MAFIA_NIGHT_DURATION_OPTIONS,
 } from '../lib/mafiaEngine';
-import { DEFAULT_MEEN_ELAQRAB_SETTINGS } from '../data/meenElaqrabQuestions';
+import {
+  DEFAULT_MEEN_ELAQRAB_SETTINGS,
+  MEEN_ELAQRAB_CATEGORIES,
+} from '../data/meenElaqrabQuestions';
 import {
   MEEN_ELAQRAB_MAX_PLAYERS,
   MEEN_ELAQRAB_MIN_PLAYERS,
@@ -131,7 +134,9 @@ import {
   DEFAULT_BUZZER_SETTINGS,
   DEFAULT_TRIVIA_SETTINGS,
   getBuzzerAnswerModeLabel,
+  TRIVIA_GENERAL_INFO_CATEGORIES,
 } from '../data/triviaQuestions';
+import { BUZZER_BELL_CATEGORIES } from '../data/bellQuestions';
 import {
   DEFAULT_FLAGS_SETTINGS,
   FLAGS_ANSWER_MODES,
@@ -167,7 +172,6 @@ import { TRIVIA_MIN_PLAYERS } from '../lib/triviaEngine';
 import { WHO_AM_I_MIN_PLAYERS } from '../lib/whoAmIEngine';
 import { TELEPHONE_MIN_PLAYERS } from '../lib/telephoneEngine';
 import { WYR_MIN_PLAYERS } from '../lib/wyrEngine';
-import { AI_SUPPORTED_GAME_IDS } from '../lib/aiQuizGenerator';
 import {
   AUTO_ADVANCE_OPTIONS,
   formatAutoAdvanceSummary,
@@ -178,7 +182,6 @@ import { sound } from '../lib/sound';
 import { isPlayerOffline, PRESENCE_GRACE_PERIOD_MS } from '../services/roomService';
 import { QuizRoundSettingsPanel } from './QuizRoundSettingsPanel';
 import type {
-  AiQuizDifficulty,
   BankMaxTurnsOption,
   BankSettings,
   BankStartingCashOption,
@@ -322,13 +325,10 @@ interface LobbyScreenProps {
   onUpdateWordRushSettings: (settings: WordRushSettings) => void;
   onAddCustomWyrQuestion: (optionA: string, optionB: string) => Promise<boolean>;
   onStartGame: () => void;
-  isGeneratingQuestions?: boolean;
   onKickPlayer: (targetPlayerId: string) => void;
   onBanPlayer: (targetPlayerId: string) => void;
   onUpdatePlayerAvatar: (avatarId: string) => Promise<void> | void;
   onUpdateTimerEnabled: (enabled: boolean) => void;
-  onToggleUseAiQuestions: (enabled: boolean) => void;
-  onUpdateAiDifficulty: (difficulty: AiQuizDifficulty) => void;
   onResetScores: () => Promise<void> | void;
   onAddBot: (difficulty: BotDifficulty) => Promise<void> | void;
 }
@@ -389,13 +389,10 @@ export function LobbyScreen({
   onUpdateWordRushSettings,
   onAddCustomWyrQuestion,
   onStartGame,
-  isGeneratingQuestions = false,
   onKickPlayer,
   onBanPlayer,
   onUpdatePlayerAvatar,
   onUpdateTimerEnabled,
-  onToggleUseAiQuestions,
-  onUpdateAiDifficulty,
   onResetScores,
   onAddBot,
 }: LobbyScreenProps) {
@@ -444,9 +441,6 @@ export function LobbyScreen({
   }, [players, pendingModeration]);
 
   const timerEnabled = room.timerEnabled !== false;
-  const supportsAiQuestions = AI_SUPPORTED_GAME_IDS.has(room.selectedGameId);
-  const useAiQuestions = Boolean(room.useAiQuestions);
-  const aiDifficulty: AiQuizDifficulty = room.aiDifficulty ?? 'mixed';
   const hasAnyScore = Object.values(room.scores ?? {}).some((s) => s > 0);
   const currentPlayerAvatarId = room.players?.[currentPlayerId]?.avatarId ?? '';
 
@@ -2093,6 +2087,8 @@ export function LobbyScreen({
                             aria-checked={active}
                             onClick={() => handleMeenCategoryChange(cat.id)}
                             className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-right transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
+                              cat.id === 'mixed' ? 'col-span-2' : ''
+                            } ${
                               active
                                 ? 'bg-[#C81E2B]/20 border border-[#E12D39] text-red-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0F1117] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -2549,6 +2545,8 @@ export function LobbyScreen({
                             aria-checked={active}
                             onClick={() => handleWyrCategoryChange(cat.id)}
                             className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-right transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
+                              cat.id === 'mixed' ? 'col-span-2' : ''
+                            } ${
                               active
                                 ? 'bg-[#C81E2B]/20 border border-[#E12D39] text-red-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0F1117] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -3478,7 +3476,7 @@ export function LobbyScreen({
                       role="radiogroup"
                       aria-label="فئة أسئلة مين الأقرب"
                     >
-                      {SHARED_QUIZ_CATEGORIES.map((cat) => {
+                      {MEEN_ELAQRAB_CATEGORIES.map((cat) => {
                         const active = meenElaqrabSettings.category === cat.id;
                         return (
                           <button
@@ -3561,13 +3559,13 @@ export function LobbyScreen({
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                     <Sparkles className="w-4 h-4 text-red-400" />
-                    <span>تصنيف الشخصيات</span>
+                    <span>تصنيف الأسئلة</span>
                   </div>
                   {isHost ? (
                     <div
                       className="grid grid-cols-2 gap-2"
                       role="radiogroup"
-                      aria-label="تصنيف شخصيات من أنا؟"
+                      aria-label="تصنيف لعبة من أنا؟"
                     >
                       {WHO_AM_I_CATEGORIES.map((cat) => {
                         const active = whoAmISettings.category === cat.id;
@@ -3624,7 +3622,7 @@ export function LobbyScreen({
                 />
 
                 <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
-                  تبدأ الجولة بالتلميح الأول وتتوالى التلميحات حتى ٥ تلميحات (٥٠٠←١٠٠ نقطة)، ولكل لاعب ٣ تخمينات فقط مع إشارة «قريب جداً!» ومنع كشف الإجابة في الدردشة.
+                  تبدأ الجولة بالتلميح الأول وتتوالى التلميحات حتى ٤ تلميحات (٤٠٠←١٠٠ نقطة)، ولكل لاعب ٣ تخمينات فقط مع إشارة «قريب جداً!» ومنع كشف الإجابة في الدردشة.
                 </p>
               </motion.div>
             )}
@@ -3756,7 +3754,7 @@ export function LobbyScreen({
                       role="radiogroup"
                       aria-label="فئة أسئلة معلومات عامة"
                     >
-                      {SHARED_QUIZ_CATEGORIES.map((cat) => {
+                      {TRIVIA_GENERAL_INFO_CATEGORIES.map((cat) => {
                         const active = triviaSettings.category === cat.id;
                         return (
                           <button
@@ -3811,7 +3809,7 @@ export function LobbyScreen({
                 />
 
                 <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
-                  أجب بدقة لتتصدر الترتيب مع مضاعفة السلسلة، وكشف الإجابة الصحيحة وشرح موجز بعد كل سؤال!
+                  أجب بدقة لتتصدر الترتيب مع مضاعفة السلسلة، واكتشف الإجابة الصحيحة وترتيب السرعة بعد كل سؤال!
                 </p>
               </motion.div>
             )}
@@ -3847,7 +3845,7 @@ export function LobbyScreen({
                       role="radiogroup"
                       aria-label="فئة أسئلة لعبة الجرس"
                     >
-                      {SHARED_QUIZ_CATEGORIES.map((cat) => {
+                      {BUZZER_BELL_CATEGORIES.map((cat) => {
                         const active = buzzerSettings.category === cat.id;
                         return (
                           <button
@@ -4129,7 +4127,7 @@ export function LobbyScreen({
                             aria-checked={active}
                             onClick={() => handleProverbsCategoryChange(cat.id)}
                             className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
-                              cat.id === 'mixed' ? 'col-span-2' : ''
+                              cat.id === 'mixed' || cat.id === 'life' ? 'col-span-2' : ''
                             } ${
                               active
                                 ? 'bg-[#C81E2B]/20 border border-[#E12D39] text-red-200 font-bold shadow-sm shadow-amber-500/10'
@@ -4625,112 +4623,11 @@ export function LobbyScreen({
             )}
           </AnimatePresence>
 
-            {/* General Room Toggles (AI Questions + Timer) */}
+            {/* General Room Toggle (Timer) */}
             <div className="pt-3.5 border-t border-white/[0.08] space-y-2.5">
               <p className="text-xs font-bold text-slate-300">خيارات الغرفة والمؤقت</p>
 
               <div className="grid grid-cols-1 gap-2.5">
-                {supportsAiQuestions && (
-                  <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] px-3.5 py-3 space-y-3">
-                    <div className="flex items-center justify-between gap-3.5">
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <Sparkles className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                        <div className="min-w-0 space-y-0.5">
-                          <span className="text-xs sm:text-[13px] font-bold text-white block leading-snug">
-                            أسئلة الذكاء الاصطناعي
-                          </span>
-                          <span className="text-[11px] text-slate-400 block leading-snug">
-                            {useAiQuestions ? 'توليد متجدد + احتياطي محلي' : 'البنك المحلي فقط'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {isHost ? (
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={useAiQuestions}
-                          onClick={() => onToggleUseAiQuestions(!useAiQuestions)}
-                          className={`min-h-[34px] min-w-[74px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
-                            useAiQuestions
-                              ? 'bg-[#C81E2B]/20 border-[#E12D39]/60 text-red-200'
-                              : 'bg-[#15171E] border-white/10 text-slate-300 hover:border-white/25'
-                          }`}
-                        >
-                          <span>{useAiQuestions ? 'مفعّل' : 'إيقاف'}</span>
-                        </button>
-                      ) : (
-                        <span
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
-                            useAiQuestions
-                              ? 'bg-[#C81E2B]/18 text-red-300'
-                              : 'bg-white/[0.06] text-slate-400'
-                          }`}
-                        >
-                          {useAiQuestions ? 'مفعّل' : 'إيقاف'}
-                        </span>
-                      )}
-                    </div>
-
-                    {useAiQuestions && (
-                      <div className="pt-2.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-slate-400">
-                          مستوى صعوبة الأسئلة:
-                        </span>
-
-                        {isHost ? (
-                          <div className="grid grid-cols-4 gap-1.5 w-full sm:w-auto">
-                            {(
-                              [
-                                { id: 'mixed', label: 'متنوع' },
-                                { id: 'easy', label: 'سهل' },
-                                { id: 'medium', label: 'متوسط' },
-                                { id: 'hard', label: 'صعب' },
-                              ] as const
-                            ).map((opt) => {
-                              const active = aiDifficulty === opt.id;
-                              return (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  onClick={() => {
-                                    sound.click();
-                                    onUpdateAiDifficulty(opt.id);
-                                  }}
-                                  className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
-                                    active
-                                      ? 'bg-[#C81E2B]/25 border-[#E12D39]/70 text-white'
-                                      : 'bg-[#15171E] border-white/[0.08] text-slate-300 hover:border-white/20'
-                                  }`}
-                                >
-                                  {opt.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <span className="px-2.5 py-1 rounded-lg bg-[#15171E] border border-white/[0.08] text-[11px] font-bold text-slate-200">
-                            {aiDifficulty === 'easy'
-                              ? 'سهل'
-                              : aiDifficulty === 'medium'
-                                ? 'متوسط'
-                                : aiDifficulty === 'hard'
-                                  ? 'صعب'
-                                  : 'متنوع'}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {useAiQuestions && isGeneratingQuestions && (
-                      <div className="flex items-center gap-1.5 text-[11px] text-amber-200/90 pt-1">
-                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                        <span>جاري تحضير حزمة أسئلة متجددة في الخلفية...</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
                 <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] px-3.5 py-3 flex items-center justify-between gap-3.5">
                   <div className="flex items-start gap-2.5 min-w-0">
                     <Timer className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
@@ -4806,22 +4703,13 @@ export function LobbyScreen({
             {isHost ? (
               <motion.button
                 type="button"
-                whileTap={isGeneratingQuestions ? undefined : { scale: 0.97 }}
-                disabled={needsMorePlayers || isGeneratingQuestions}
+                whileTap={{ scale: 0.97 }}
+                disabled={needsMorePlayers}
                 onClick={onStartGame}
                 className="w-full min-h-[46px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] active:bg-[#B01723] disabled:bg-zinc-800 disabled:text-zinc-400 text-white font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-[#C81E2B]/30 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
               >
-                {isGeneratingQuestions ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    <span>جاري تحضير الأسئلة...</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-5 h-5 fill-current" />
-                    <span>ابدأ اللعبة</span>
-                  </>
-                )}
+                <Play className="w-5 h-5 fill-current" />
+                <span>ابدأ اللعبة</span>
               </motion.button>
             ) : (
               <div className="rounded-2xl bg-[#0F1117] border border-white/[0.07] px-4 py-2.5 text-center text-xs text-zinc-300">

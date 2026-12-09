@@ -29,10 +29,8 @@ import {
   LETTER_UNIQUE_POINTS,
   type LetterAnswerStatus,
 } from '../../lib/letterEngine';
-import type { AiEvaluateRoundRequest } from '../../lib/aiQuizGenerator';
 import { sound } from '../../lib/sound';
-import type { AiRoundEvaluation, Player, RoomState } from '../../types/game';
-import { AiReviewBanner } from '../AiReviewBanner';
+import type { Player, RoomState } from '../../types/game';
 import { WinnerPodium } from '../WinnerPodium';
 
 interface LetterChallengeGameProps {
@@ -40,14 +38,6 @@ interface LetterChallengeGameProps {
   players: Player[];
   currentPlayerId: string;
   isHost: boolean;
-  isEvaluatingAi?: boolean;
-  aiEvalError?: string | null;
-  onClearAiEvalError?: () => void;
-  onEvaluateRoundWithAi?: (
-    request: AiEvaluateRoundRequest,
-    applyRulings?: boolean,
-    options?: { silentOnUnavailable?: boolean; allowRetry?: boolean },
-  ) => Promise<AiRoundEvaluation | null>;
   onSubmitAnswers: (answers: Record<string, string>, lockFinal: boolean) => Promise<void> | void;
   onEndWriting: () => Promise<void> | void;
   onStopBus: (answers: Record<string, string>) => Promise<void> | void;
@@ -113,10 +103,6 @@ export function LetterChallengeGame({
   players,
   currentPlayerId,
   isHost,
-  isEvaluatingAi = false,
-  aiEvalError = null,
-  onClearAiEvalError,
-  onEvaluateRoundWithAi,
   onSubmitAnswers,
   onEndWriting,
   onStopBus,
@@ -142,7 +128,6 @@ export function LetterChallengeGame({
   const lastSyncedDraftJsonRef = useRef<string>('');
   const autoSavedRoundRef = useRef<string | null>(null);
   const hostAutoEndedRoundRef = useRef<string | null>(null);
-  const autoAiEvalRoundRef = useRef<string | null>(null);
   const phaseSoundRef = useRef<string | null>(null);
 
   draftsRef.current = drafts;
@@ -252,54 +237,6 @@ export function LetterChallengeGame({
     remainingMs,
     roundKey,
     onEndWriting,
-  ]);
-
-  // Host: auto-evaluate all categories together via AI as soon as writing ends & review begins
-  useEffect(() => {
-    if (!isHost || !game || game.phase !== 'review' || !onEvaluateRoundWithAi) return;
-    if (game.aiReview?.roundKey?.startsWith(`${game.roundNumber}:`)) return;
-    const batchKey = `${game.roundNumber}:all`;
-    if (autoAiEvalRoundRef.current === batchKey) return;
-
-    const entries = game.categories.flatMap((cat) =>
-      players
-        .map((p) => {
-          const text = (game.submissions?.[p.id]?.[cat.id] ?? '').trim();
-          return {
-            entryId: `${cat.id}:${p.id}`,
-            playerId: p.id,
-            playerName: p.name,
-            category: cat.label,
-            text,
-          };
-        })
-        .filter(
-          (item) =>
-            item.text.length > 0 &&
-            doesAnswerMatchLetter(item.text, game.currentLetter),
-        ),
-    );
-    if (entries.length === 0) return;
-
-    autoAiEvalRoundRef.current = batchKey;
-    void onEvaluateRoundWithAi(
-      {
-        gameId: 'letter-challenge',
-        roundKey: batchKey,
-        roundContext: {
-          letter: game.currentLetter,
-          category: game.categories.map((c) => c.label).join('، '),
-        },
-        entries,
-      },
-      true,
-      { silentOnUnavailable: true },
-    );
-  }, [
-    isHost,
-    game,
-    players,
-    onEvaluateRoundWithAi,
   ]);
 
   const activePlayerIds = useMemo(() => players.map((p) => p.id), [players]);
@@ -865,53 +802,6 @@ export function LetterChallengeGame({
                 </div>
               </div>
 
-              <AiReviewBanner
-                isHost={isHost}
-                isEvaluating={isEvaluatingAi}
-                hasEntries={
-                  Boolean(onEvaluateRoundWithAi) &&
-                  players.some(
-                    (p) => (activeCategoryEvals[p.id]?.answer ?? '').trim().length > 0,
-                  )
-                }
-                review={game.aiReview}
-                isReviewForCurrentRound={Boolean(
-                  game.aiReview &&
-                    game.aiReview.roundKey.startsWith(`${game.roundNumber}:`),
-                )}
-                error={aiEvalError}
-                onDismissError={onClearAiEvalError}
-                buttonLabel={`تقييم فئة «${activeReviewCategory.label}» بالـ AI`}
-                onTriggerEvaluate={() => {
-                  if (!onEvaluateRoundWithAi) return;
-                  const entries = players
-                    .map((p) => {
-                      const ans = (activeCategoryEvals[p.id]?.answer ?? '').trim();
-                      return {
-                        entryId: `${activeReviewCategory.id}:${p.id}`,
-                        playerId: p.id,
-                        playerName: p.name,
-                        text: ans,
-                      };
-                    })
-                    .filter((e) => e.text.length > 0);
-                  if (entries.length === 0) return;
-                  void onEvaluateRoundWithAi(
-                    {
-                      gameId: 'letter-challenge',
-                      roundKey: `${game.roundNumber}:${activeReviewCategory.id}`,
-                      roundContext: {
-                        letter: game.currentLetter,
-                        category: activeReviewCategory.label,
-                      },
-                      entries,
-                    },
-                    true,
-                    { allowRetry: true },
-                  );
-                }}
-              />
-
               <div className="divide-y divide-white/[0.06]">
                 {players.map((player) => {
                   const avatar = getAvatarById(player.avatarId);
@@ -978,20 +868,6 @@ export function LetterChallengeGame({
                           >
                             {hasText ? evalItem.answer : '— بدون إجابة —'}
                           </p>
-                          {game.aiReview?.roundKey?.startsWith(`${game.roundNumber}:`) &&
-                            game.aiReview.verdicts?.[key] && (
-                              <p
-                                className={`text-[11px] font-semibold mt-0.5 ${
-                                  game.aiReview.verdicts[key].isValid
-                                    ? 'text-violet-300'
-                                    : 'text-rose-300'
-                                }`}
-                              >
-                                {game.aiReview.verdicts[key].comment} (
-                                {game.aiReview.verdicts[key].score}/
-                                {game.aiReview.verdicts[key].maxScore})
-                              </p>
-                            )}
                         </div>
                       </div>
 
@@ -1180,19 +1056,6 @@ export function LetterChallengeGame({
                   ترتيب النقاط بعد الجولة
                 </h2>
               </div>
-
-              <AiReviewBanner
-                isHost={false}
-                isEvaluating={false}
-                hasEntries={false}
-                review={game.aiReview}
-                isReviewForCurrentRound={Boolean(
-                  game.aiReview &&
-                    game.aiReview.roundKey.startsWith(`${game.roundNumber}:`),
-                )}
-                error={null}
-                onTriggerEvaluate={() => {}}
-              />
 
               <div className="space-y-2.5 max-w-2xl mx-auto">
                 {rankedPlayers.map((player, index) => {
