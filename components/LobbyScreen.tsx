@@ -223,6 +223,7 @@ import type {
   MeenElaqrabSettings,
   MeenRoundsOption,
   MeenSettings,
+  QuizDifficulty,
   Player,
   ProverbsAnswerMode,
   ProverbsCategoryId,
@@ -327,6 +328,7 @@ interface LobbyScreenProps {
   onStartGame: () => void;
   onKickPlayer: (targetPlayerId: string) => void;
   onBanPlayer: (targetPlayerId: string) => void;
+  onTransferHost: (targetPlayerId: string) => void;
   onUpdatePlayerAvatar: (avatarId: string) => Promise<void> | void;
   onUpdateTimerEnabled: (enabled: boolean) => void;
   onResetScores: () => Promise<void> | void;
@@ -391,6 +393,7 @@ export function LobbyScreen({
   onStartGame,
   onKickPlayer,
   onBanPlayer,
+  onTransferHost,
   onUpdatePlayerAvatar,
   onUpdateTimerEnabled,
   onResetScores,
@@ -409,7 +412,7 @@ export function LobbyScreen({
   const [confirmResetScores, setConfirmResetScores] = useState(false);
   const [pendingModeration, setPendingModeration] = useState<{
     playerId: string;
-    mode: 'kick' | 'ban';
+    mode: 'kick' | 'ban' | 'transfer-host';
   } | null>(null);
   const [presenceNowMs, setPresenceNowMs] = useState(() => Date.now());
 
@@ -554,6 +557,7 @@ export function LobbyScreen({
                                                 : isWordRushSelected
                                                   ? WORD_RUSH_MIN_PLAYERS
                                                   : 1;
+  const readyPlayersCount = Math.max(0, players.length - offlineHumanCount);
   const needsMorePlayers =
     (isBaraSelected ||
       isMeenSelected ||
@@ -579,7 +583,7 @@ export function LobbyScreen({
       isProverbsSelected ||
       isRoyalRumbleSelected ||
       isWordRushSelected) &&
-    players.length < requiredMinPlayers;
+    readyPlayersCount < requiredMinPlayers;
 
   const handleCopyCode = async () => {
     const ok = await copyToClipboard(room.code);
@@ -858,6 +862,11 @@ export function LobbyScreen({
     onUpdateMeenElaqrabSettings({ ...meenElaqrabSettings, category });
   };
 
+  const handleMeenElaqrabDifficultyChange = (difficulty: QuizDifficulty) => {
+    if (!isHost) return;
+    onUpdateMeenElaqrabSettings({ ...meenElaqrabSettings, difficulty });
+  };
+
   const handleMeenElaqrabRoundsChange = (totalRounds: MeenElaqrabRoundsOption) => {
     if (!isHost) return;
     onUpdateMeenElaqrabSettings({ ...meenElaqrabSettings, totalRounds });
@@ -886,6 +895,11 @@ export function LobbyScreen({
   const handleWhoAmICategoryChange = (category: WhoAmICategoryId) => {
     if (!isHost) return;
     onUpdateWhoAmISettings({ ...whoAmISettings, category });
+  };
+
+  const handleWhoAmIDifficultyChange = (difficulty: QuizDifficulty) => {
+    if (!isHost) return;
+    onUpdateWhoAmISettings({ ...whoAmISettings, difficulty });
   };
 
   const handleWhoAmIRoundsChange = (roundsPerPlayer: WhoAmIRoundsOption) => {
@@ -939,6 +953,11 @@ export function LobbyScreen({
     onUpdateTriviaSettings({ ...triviaSettings, category });
   };
 
+  const handleTriviaDifficultyChange = (difficulty: QuizDifficulty) => {
+    if (!isHost) return;
+    onUpdateTriviaSettings({ ...triviaSettings, difficulty });
+  };
+
   const handleTriviaRoundsChange = (totalRounds: TriviaRoundsOption) => {
     if (!isHost) return;
     onUpdateTriviaSettings({ ...triviaSettings, totalRounds });
@@ -965,6 +984,11 @@ export function LobbyScreen({
   const handleBuzzerCategoryChange = (category: SharedQuizCategoryId) => {
     if (!isHost) return;
     onUpdateBuzzerSettings({ ...buzzerSettings, category });
+  };
+
+  const handleBuzzerDifficultyChange = (difficulty: QuizDifficulty) => {
+    if (!isHost) return;
+    onUpdateBuzzerSettings({ ...buzzerSettings, difficulty });
   };
 
   const handleBuzzerRoundsChange = (totalRounds: BuzzerRoundsOption) => {
@@ -1002,6 +1026,11 @@ export function LobbyScreen({
     onUpdateFlagsSettings({ ...flagsSettings, category });
   };
 
+  const handleFlagsDifficultyChange = (difficulty: QuizDifficulty) => {
+    if (!isHost) return;
+    onUpdateFlagsSettings({ ...flagsSettings, difficulty });
+  };
+
   const handleFlagsAnswerModeChange = (answerMode: FlagsAnswerMode) => {
     if (!isHost) return;
     onUpdateFlagsSettings({ ...flagsSettings, answerMode });
@@ -1033,6 +1062,11 @@ export function LobbyScreen({
   const handleProverbsCategoryChange = (category: ProverbsCategoryId) => {
     if (!isHost) return;
     onUpdateProverbsSettings({ ...proverbsSettings, category });
+  };
+
+  const handleProverbsDifficultyChange = (difficulty: QuizDifficulty) => {
+    if (!isHost) return;
+    onUpdateProverbsSettings({ ...proverbsSettings, difficulty });
   };
 
   const handleProverbsAnswerModeChange = (answerMode: ProverbsAnswerMode) => {
@@ -1169,7 +1203,7 @@ export function LobbyScreen({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="max-w-[1400px] mx-auto px-3.5 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5"
+      className="max-w-[1440px] mx-auto px-3.5 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5"
     >
       {/* Compact Top Room Code & Invite Strip */}
       <section
@@ -1238,7 +1272,7 @@ export function LobbyScreen({
       {/* Main 2-Column Lobby Workspace: Sticky Right Settings/Launch Panel (order-1) + Left Catalog/Players (order-2) */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5 items-start">
         {/* Left Main Workspace in RTL (order-2): Compact Players Bar + Compact Filtered Games Grid */}
-        <div className="order-2 md:col-span-6 lg:col-span-7 space-y-4 sm:space-y-5 min-w-0">
+        <div className="order-2 md:col-span-7 lg:col-span-8 space-y-4 sm:space-y-5 min-w-0">
           {/* Compact Players + Quick Bot Adder */}
           <section
             aria-label="اللاعبون في الغرفة"
@@ -1434,7 +1468,7 @@ export function LobbyScreen({
               )}
             </AnimatePresence>
 
-            <ul className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-2.5">
+            <ul className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
               {players.map((player) => {
                 const avatar = getAvatarById(player.avatarId);
                 const playerIsHost = player.id === room.hostId;
@@ -1576,6 +1610,29 @@ export function LobbyScreen({
                           </button>
                         ) : (
                           <div className="flex items-center gap-1 shrink-0">
+                            {!isOfflineHuman && !isTempBot && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  sound.click();
+                                  setPendingModeration((prev) =>
+                                    prev?.playerId === player.id &&
+                                    prev.mode === 'transfer-host'
+                                      ? null
+                                      : { playerId: player.id, mode: 'transfer-host' },
+                                  );
+                                }}
+                                aria-label={`نقل الهوست إلى ${player.name}`}
+                                title="نقل صلاحية الهوست لهذا اللاعب"
+                                className={`min-h-[30px] min-w-[30px] rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                                  confirmMode === 'transfer-host'
+                                    ? 'bg-amber-400/25 text-amber-200 border border-amber-400/50'
+                                    : 'text-zinc-400 hover:text-amber-300 hover:bg-amber-500/12'
+                                }`}
+                              >
+                                <Crown className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -1631,31 +1688,43 @@ export function LobbyScreen({
                       >
                         <span
                           className={`text-[11px] font-bold leading-snug ${
-                            confirmMode === 'ban' ? 'text-rose-200' : 'text-amber-200'
+                            confirmMode === 'ban'
+                              ? 'text-rose-200'
+                              : confirmMode === 'transfer-host'
+                                ? 'text-amber-300'
+                                : 'text-amber-200'
                           }`}
                         >
-                          {confirmMode === 'ban'
-                            ? 'حظر نهائي من الغرفة؟'
-                            : 'طرد مؤقت (60 ثانية)؟'}
+                          {confirmMode === 'transfer-host'
+                            ? `نقل الهوست إلى ${player.name}؟`
+                            : confirmMode === 'ban'
+                              ? 'حظر نهائي من الغرفة؟'
+                              : 'طرد مؤقت (60 ثانية)؟'}
                         </span>
                         <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
                             onClick={() => {
                               setPendingModeration(null);
-                              if (confirmMode === 'ban') {
+                              if (confirmMode === 'transfer-host') {
+                                onTransferHost(player.id);
+                              } else if (confirmMode === 'ban') {
                                 onBanPlayer(player.id);
                               } else {
                                 onKickPlayer(player.id);
                               }
                             }}
-                            className={`min-h-[26px] px-2.5 rounded-lg text-[11px] font-bold text-white cursor-pointer transition-colors ${
+                            className={`min-h-[26px] px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
                               confirmMode === 'ban'
-                                ? 'bg-rose-600 hover:bg-rose-500'
+                                ? 'bg-rose-600 hover:bg-rose-500 text-white'
                                 : 'bg-amber-500 hover:bg-amber-400 text-[#0B0C10]'
                             }`}
                           >
-                            {confirmMode === 'ban' ? 'تأكيد الحظر' : 'تأكيد الطرد'}
+                            {confirmMode === 'transfer-host'
+                              ? 'تأكيد النقل'
+                              : confirmMode === 'ban'
+                                ? 'تأكيد الحظر'
+                                : 'تأكيد الطرد'}
                           </button>
                           <button
                             type="button"
@@ -1799,7 +1868,7 @@ export function LobbyScreen({
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-3.5">
                 {filteredGames.map((game) => {
                   const isSelected = game.id === room.selectedGameId;
 
@@ -1886,13 +1955,13 @@ export function LobbyScreen({
           </section>
         </div>
 
-        {/* Right-Side Settings & Launch Panel in RTL (order-1): Natural Vertical Flow */}
+        {/* Right-Side Settings & Launch Panel in RTL (order-1): Sticky Scrollable Workspace */}
         <aside
           aria-label="إعدادات اللعبة المختارة وبدء اللعب"
-          className="order-1 md:col-span-6 lg:col-span-5 min-w-0 rounded-3xl bg-[#15171E] border border-white/[0.08] overflow-hidden flex flex-col shadow-xl shadow-black/25"
+          className="order-1 md:col-span-5 lg:col-span-4 md:sticky md:top-20 md:max-h-[calc(100svh-6rem)] min-w-0 rounded-3xl bg-[#15171E] border border-white/[0.08] overflow-hidden flex flex-col shadow-xl shadow-black/25"
         >
           {/* Settings Header */}
-          <div className="px-4 py-3.5 sm:px-5 border-b border-white/[0.08] flex items-center justify-between gap-3 bg-[#181B24]">
+          <div className="px-4 py-3.5 sm:px-5 border-b border-white/[0.08] flex items-center justify-between gap-3 bg-[#181B24] shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl overflow-hidden bg-[#0F1117] border border-white/10 shrink-0">
                 <GameArtwork
@@ -1923,8 +1992,8 @@ export function LobbyScreen({
             </button>
           </div>
 
-          {/* Natural Stacked Settings Body */}
-          <div className="px-4 py-4 sm:px-5 sm:py-5 flex flex-col gap-4 min-w-0">
+          {/* Scrollable Settings Body on Desktop */}
+          <div className="px-4 py-4 sm:px-5 sm:py-5 flex flex-col gap-4 min-w-0 md:flex-1 md:min-h-0 md:overflow-y-auto">
             {isCodenamesSelected && (
               <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 space-y-2">
                 <p className="font-display font-bold text-sm text-white">
@@ -3524,6 +3593,10 @@ export function LobbyScreen({
                   onDurationChange={handleMeenElaqrabDurationChange}
                   speedBonus={meenElaqrabSettings.speedBonus !== false}
                   onSpeedBonusChange={handleMeenElaqrabSpeedBonusChange}
+                  difficulty={{
+                    value: meenElaqrabSettings.difficulty,
+                    onChange: handleMeenElaqrabDifficultyChange,
+                  }}
                   autoAdvance={{
                     value: meenElaqrabSettings.autoAdvanceSec,
                     onChange: handleMeenElaqrabAutoAdvanceChange,
@@ -3614,6 +3687,10 @@ export function LobbyScreen({
                   onDurationChange={handleWhoAmIDurationChange}
                   speedBonus={whoAmISettings.speedBonus !== false}
                   onSpeedBonusChange={handleWhoAmISpeedBonusChange}
+                  difficulty={{
+                    value: whoAmISettings.difficulty,
+                    onChange: handleWhoAmIDifficultyChange,
+                  }}
                   autoAdvance={{
                     value: whoAmISettings.autoAdvanceSec,
                     label: 'الانتقال للجولة التالية',
@@ -3802,6 +3879,10 @@ export function LobbyScreen({
                   onDurationChange={handleTriviaDurationChange}
                   speedBonus={triviaSettings.speedBonus !== false}
                   onSpeedBonusChange={handleTriviaSpeedBonusChange}
+                  difficulty={{
+                    value: triviaSettings.difficulty,
+                    onChange: handleTriviaDifficultyChange,
+                  }}
                   autoAdvance={{
                     value: triviaSettings.autoAdvanceSec,
                     onChange: handleTriviaAutoAdvanceChange,
@@ -3939,6 +4020,10 @@ export function LobbyScreen({
                   onDurationChange={handleBuzzerDurationChange}
                   speedBonus={buzzerSettings.speedBonus !== false}
                   onSpeedBonusChange={handleBuzzerSpeedBonusChange}
+                  difficulty={{
+                    value: buzzerSettings.difficulty,
+                    onChange: handleBuzzerDifficultyChange,
+                  }}
                   autoAdvance={{
                     value: buzzerSettings.autoAdvanceSec,
                     onChange: handleBuzzerAutoAdvanceChange,
@@ -3993,6 +4078,8 @@ export function LobbyScreen({
                             aria-checked={active}
                             onClick={() => handleFlagsCategoryChange(cat.id)}
                             className={`w-full min-w-0 min-h-[38px] px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors flex items-center justify-between gap-2 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
+                              cat.id === 'all' ? 'col-span-2' : ''
+                            } ${
                               active
                                 ? 'bg-[#C81E2B]/20 border border-[#E12D39] text-red-200 font-bold shadow-sm shadow-amber-500/10'
                                 : 'bg-[#0F1117] border border-white/[0.08] text-slate-200 hover:border-white/25'
@@ -4072,6 +4159,10 @@ export function LobbyScreen({
                   onDurationChange={handleFlagsDurationChange}
                   speedBonus={flagsSettings.speedBonus !== false}
                   onSpeedBonusChange={handleFlagsSpeedBonusChange}
+                  difficulty={{
+                    value: flagsSettings.difficulty,
+                    onChange: handleFlagsDifficultyChange,
+                  }}
                   autoAdvance={{
                     value: flagsSettings.autoAdvanceSec,
                     label: 'الانتقال للعلم التالي',
@@ -4208,6 +4299,10 @@ export function LobbyScreen({
                   onDurationChange={handleProverbsDurationChange}
                   speedBonus={proverbsSettings.speedBonus !== false}
                   onSpeedBonusChange={handleProverbsSpeedBonusChange}
+                  difficulty={{
+                    value: proverbsSettings.difficulty,
+                    onChange: handleProverbsDifficultyChange,
+                  }}
                   autoAdvance={{
                     value: proverbsSettings.autoAdvanceSec,
                     label: 'الانتقال للمثل التالي',
@@ -4672,7 +4767,7 @@ export function LobbyScreen({
           </div>
 
           {/* Bottom Launch Bar: Alerts + Primary Start Game CTA */}
-          <div className="px-4 py-3.5 sm:px-5 sm:py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-white/[0.08] bg-[#101218] flex flex-col gap-3">
+          <div className="px-4 py-3.5 sm:px-5 sm:py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-white/[0.08] bg-[#101218] flex flex-col gap-3 shrink-0">
             {(error || (isHost && needsMorePlayers)) && (
               <div
                 role="alert"
@@ -4682,7 +4777,9 @@ export function LobbyScreen({
                   <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <span className="leading-relaxed">
                     {error ??
-                      `تحتاج لعبة ${selectedGame.title} إلى ${requiredMinPlayers} لاعبين على الأقل (يوجد حالياً ${players.length}).`}
+                      (offlineHumanCount > 0
+                        ? `تحتاج لعبة ${selectedGame.title} إلى ${requiredMinPlayers} لاعبين متصلين على الأقل (المتصلون حالياً ${readyPlayersCount}، و${offlineHumanCount} غير متصل).`
+                        : `تحتاج لعبة ${selectedGame.title} إلى ${requiredMinPlayers} لاعبين على الأقل (يوجد حالياً ${players.length}).`)}
                   </span>
                 </div>
 
@@ -4697,6 +4794,15 @@ export function LobbyScreen({
                     <span>أضف بوتات للبدء فوراً</span>
                   </button>
                 )}
+              </div>
+            )}
+
+            {isHost && offlineHumanCount > 0 && !needsMorePlayers && !error && (
+              <div className="rounded-2xl bg-rose-500/10 border border-rose-400/25 px-3 py-2 flex items-start gap-2 text-[11px] text-rose-200 leading-relaxed">
+                <WifiOff className="w-3.5 h-3.5 text-rose-300 shrink-0 mt-0.5" />
+                <span>
+                  يوجد {offlineHumanCount} غير متصل حالياً (مهلة العودة دقيقة واحدة) — لن يدخل غير المتصلين في الجولة إذا بدأت الآن.
+                </span>
               </div>
             )}
 

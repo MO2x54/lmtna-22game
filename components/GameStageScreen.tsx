@@ -264,6 +264,7 @@ interface GameStageScreenProps {
   onLeaveRoom?: () => void;
   onKickPlayer: (targetPlayerId: string) => Promise<void> | void;
   onBanPlayer: (targetPlayerId: string) => Promise<void> | void;
+  onTransferHost: (targetPlayerId: string) => Promise<void> | void;
   onUpdatePlayerAvatar?: (avatarId: string) => void;
   onUpdatePlayerName?: (name: string) => void;
   onOpenGameGuide?: (gameId: GameId) => void;
@@ -428,6 +429,7 @@ export function GameStageScreen({
   onLeaveRoom,
   onKickPlayer,
   onBanPlayer,
+  onTransferHost,
   onUpdatePlayerAvatar,
   onUpdatePlayerName,
   onOpenGameGuide,
@@ -435,7 +437,7 @@ export function GameStageScreen({
   const [kickModalOpen, setKickModalOpen] = useState(false);
   const [confirmModAction, setConfirmModAction] = useState<{
     playerId: string;
-    mode: 'kick' | 'ban';
+    mode: 'kick' | 'ban' | 'transfer-host';
   } | null>(null);
   const [confirmReturnLobby, setConfirmReturnLobby] = useState(false);
   const [isReturningToLobby, setIsReturningToLobby] = useState(false);
@@ -1255,7 +1257,7 @@ export function GameStageScreen({
       </AnimatePresence>
 
       {isHost && !(room.selectedGameId === 'codenames' && room.codenamesGame) && (
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-3 flex flex-wrap items-center justify-between gap-2.5">
           {confirmReturnLobby ? (
             <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-[#15171E] border border-amber-400/45 p-1 shadow-md">
               <span className="text-[11px] font-bold text-amber-200 px-2">
@@ -1355,7 +1357,7 @@ export function GameStageScreen({
                   </button>
                 </div>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
-                  الطرد يخرج اللاعب مع منع مؤقت 60 ثانية، بينما الحظر يمنع دخوله الغرفة نهائياً.
+                  يمكنك نقل صلاحية الهوست لأي لاعب متصل، أو الطرد المؤقت (60 ثانية)، أو الحظر النهائي.
                 </p>
               </div>
 
@@ -1443,7 +1445,23 @@ export function GameStageScreen({
                               <span>إزالة</span>
                             </button>
                           ) : (
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                              {!isOfflineHuman && !player.isTemporaryBot && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmModAction({
+                                      playerId: player.id,
+                                      mode: 'transfer-host',
+                                    })
+                                  }
+                                  title="نقل صلاحية الهوست لهذا اللاعب"
+                                  className="min-h-[32px] px-2.5 rounded-xl bg-amber-400/15 border border-amber-400/40 hover:bg-amber-400/25 text-amber-200 text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                                >
+                                  <Crown className="w-3.5 h-3.5" />
+                                  <span>نقل الهوست</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1475,19 +1493,31 @@ export function GameStageScreen({
                         <div className="pt-2 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
                           <span
                             className={`text-[11px] font-bold ${
-                              confirmMode === 'ban' ? 'text-rose-200' : 'text-amber-200'
+                              confirmMode === 'ban'
+                                ? 'text-rose-200'
+                                : confirmMode === 'transfer-host'
+                                  ? 'text-amber-300'
+                                  : 'text-amber-200'
                             }`}
                           >
                             {isPermanentBot
                               ? 'إزالة البوت من الغرفة؟'
-                              : confirmMode === 'ban'
-                                ? 'حظر نهائي طوال عمر الغرفة؟'
-                                : 'طرد مؤقت (يمكنه العودة بعد 60ث)؟'}
+                              : confirmMode === 'transfer-host'
+                                ? `نقل صلاحية صاحب الغرفة (الهوست) إلى ${player.name}؟`
+                                : confirmMode === 'ban'
+                                  ? 'حظر نهائي طوال عمر الغرفة؟'
+                                  : 'طرد مؤقت (يمكنه العودة بعد 60ث)؟'}
                           </span>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
                               onClick={async () => {
+                                if (confirmMode === 'transfer-host') {
+                                  await onTransferHost(player.id);
+                                  setConfirmModAction(null);
+                                  setKickModalOpen(false);
+                                  return;
+                                }
                                 if (confirmMode === 'ban') {
                                   await onBanPlayer(player.id);
                                 } else {
@@ -1496,16 +1526,20 @@ export function GameStageScreen({
                                 setConfirmModAction(null);
                               }}
                               className={`min-h-[30px] px-3 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
-                                confirmMode === 'ban'
-                                  ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                                  : 'bg-[#C81E2B] hover:bg-[#DC2626] text-white'
+                                confirmMode === 'transfer-host'
+                                  ? 'bg-amber-500 hover:bg-amber-400 text-[#0B0C10]'
+                                  : confirmMode === 'ban'
+                                    ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                                    : 'bg-[#C81E2B] hover:bg-[#DC2626] text-white'
                               }`}
                             >
                               {isPermanentBot
                                 ? 'تأكيد الإزالة'
-                                : confirmMode === 'ban'
-                                  ? 'تأكيد الحظر'
-                                  : 'تأكيد الطرد'}
+                                : confirmMode === 'transfer-host'
+                                  ? 'تأكيد النقل'
+                                  : confirmMode === 'ban'
+                                    ? 'تأكيد الحظر'
+                                    : 'تأكيد الطرد'}
                             </button>
                             <button
                               type="button"

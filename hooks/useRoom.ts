@@ -350,9 +350,12 @@ export function useRoom() {
   const lastSeenHostTransferIdRef = useRef<string | null>(null);
   const profileRef = useRef(profile);
   profileRef.current = profile;
+  const connectionStatusRef = useRef(connectionStatus);
+  connectionStatusRef.current = connectionStatus;
 
   useEffect(() => {
     const unsubscribe = subscribeToFirebaseConnection((status) => {
+      connectionStatusRef.current = status;
       setConnectionStatus(status);
     });
     return () => unsubscribe();
@@ -561,23 +564,90 @@ export function useRoom() {
       return;
     }
 
+    let unsubscribed = false;
+    let pendingVerifyTimer: number | null = null;
+
+    const clearPendingVerify = () => {
+      if (pendingVerifyTimer !== null) {
+        window.clearTimeout(pendingVerifyTimer);
+        pendingVerifyTimer = null;
+      }
+    };
+
+    const finalizeRoomClosed = (msg: string, tone: RoomNotice['tone'] = 'info') => {
+      clearPendingVerify();
+      void service.cancelPresence?.(activeRoomCode, profile.id);
+      clearSavedRoomSession(activeRoomCode);
+      setRoom(null);
+      setActiveRoomCode(null);
+      persistTabActiveRoomCode(null);
+      syncRoomParamInUrl(null);
+      setInviteCode('');
+      if (!intentionallyLeavingRef.current) {
+        setError(msg);
+        setRoomNotice({ message: msg, tone });
+      }
+    };
+
+    const scheduleVerifiedExit = (
+      reason: 'room-missing' | 'seat-missing',
+      msg: string,
+    ) => {
+      if (intentionallyLeavingRef.current) {
+        finalizeRoomClosed(msg, 'info');
+        return;
+      }
+      if (pendingVerifyTimer !== null) return;
+
+      const isCurrentlyOffline =
+        connectionStatusRef.current !== 'connected' ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false);
+      const delayMs = isCurrentlyOffline ? 3500 : 1800;
+
+      pendingVerifyTimer = window.setTimeout(() => {
+        pendingVerifyTimer = null;
+        if (unsubscribed || intentionallyLeavingRef.current) return;
+
+        // If browser is still offline/reconnecting, wait and re-check instead of throwing a false room-closed error
+        if (
+          connectionStatusRef.current !== 'connected' ||
+          (typeof navigator !== 'undefined' && navigator.onLine === false)
+        ) {
+          scheduleVerifiedExit(reason, msg);
+          return;
+        }
+
+        void (async () => {
+          try {
+            const verified = await service.getRoomSnapshot(activeRoomCode);
+            if (unsubscribed || intentionallyLeavingRef.current) return;
+            if (!verified) {
+              finalizeRoomClosed('تم إغلاق الغرفة أو انتهت الجلسة.', 'info');
+              return;
+            }
+            const verifiedSeat = verified.players?.[profile.id];
+            if (!verifiedSeat) {
+              finalizeRoomClosed(
+                'انتهت جلستك في الغرفة بسبب انتهاء مهلة الاتصال، يمكنك الانضمام مجدداً.',
+                'info',
+              );
+              return;
+            }
+            // Room and seat are still alive — transient glitch recovered cleanly!
+            setRoom(verified);
+          } catch {
+            // Network read error during verification — keep session alive and let Firebase reconnect
+          }
+        })();
+      }, delayMs);
+    };
+
     const unsubscribe = service.subscribeToRoom(
       activeRoomCode,
       (updatedRoom) => {
         setIsRestoringSession(false);
         if (!updatedRoom) {
-          void service.cancelPresence?.(activeRoomCode, profile.id);
-          clearSavedRoomSession(activeRoomCode);
-          setRoom(null);
-          setActiveRoomCode(null);
-          persistTabActiveRoomCode(null);
-          syncRoomParamInUrl(null);
-          setInviteCode('');
-          if (!intentionallyLeavingRef.current) {
-            const msg = 'تم إغلاق الغرفة أو انتهت الجلسة.';
-            setError(msg);
-            setRoomNotice({ message: msg, tone: 'info' });
-          }
+          scheduleVerifiedExit('room-missing', 'تم إغلاق الغرفة أو انتهت الجلسة.');
           return;
         }
 
@@ -588,33 +658,31 @@ export function useRoom() {
           deviceId,
         );
         const mySeat = updatedRoom.players?.[profile.id];
-        if (!mySeat || wasBanned || kickCooldownSec > 0) {
-          void service.cancelPresence?.(activeRoomCode, profile.id);
-          clearSavedRoomSession(activeRoomCode);
-          setRoom(null);
-          setActiveRoomCode(null);
-          persistTabActiveRoomCode(null);
-          syncRoomParamInUrl(null);
-          setInviteCode('');
-          if (!intentionallyLeavingRef.current) {
-            if (wasBanned) {
-              const banMsg =
-                'تم حظرك من هذه الغرفة بواسطة صاحب الغرفة ولا يمكنك دخولها مجدداً.';
-              setError(banMsg);
-              setRoomNotice({ message: banMsg, tone: 'banned' });
-            } else if (kickCooldownSec > 0) {
-              const kickMsg = `تم طردك من الغرفة بواسطة صاحب الغرفة. يمكنك الانضمام مجدداً بعد ${kickCooldownSec} ثانية.`;
-              setError(kickMsg);
-              setRoomNotice({ message: kickMsg, tone: 'kicked' });
-            } else {
-              const endedMsg =
-                'انتهت جلستك في الغرفة بسبب انتهاء مهلة الاتصال، يمكنك الانضمام مجدداً.';
-              setError(endedMsg);
-              setRoomNotice({ message: endedMsg, tone: 'info' });
-            }
+        if (wasBanned || kickCooldownSec > 0) {
+          if (wasBanned) {
+            finalizeRoomClosed(
+              'تم حظرك من هذه الغرفة بواسطة صاحب الغرفة ولا يمكنك دخولها مجدداً.',
+              'banned',
+            );
+          } else {
+            finalizeRoomClosed(
+              `تم طردك من الغرفة بواسطة صاحب الغرفة. يمكنك الانضمام مجدداً بعد ${kickCooldownSec} ثانية.`,
+              'kicked',
+            );
           }
           return;
         }
+
+        if (!mySeat) {
+          scheduleVerifiedExit(
+            'seat-missing',
+            'انتهت جلستك في الغرفة بسبب انتهاء مهلة الاتصال، يمكنك الانضمام مجدداً.',
+          );
+          return;
+        }
+
+        // Valid live room + seat received: cancel any pending transient-null verification
+        clearPendingVerify();
 
         // Track whether this tab's sessionId has been confirmed live in the room
         if (mySeat.sessionId === tabSessionId) {
@@ -684,6 +752,8 @@ export function useRoom() {
     );
 
     return () => {
+      unsubscribed = true;
+      clearPendingVerify();
       unsubscribe();
     };
   }, [activeRoomCode, deviceId, profile.id, service, tabSessionId]);
@@ -749,6 +819,8 @@ export function useRoom() {
       void service.heartbeatPresence?.(activeRoomCode, profile.id, tabSessionId);
     };
 
+    // Immediately refresh presence & room activity upon joining/reconnecting/host-change
+    sendHeartbeat();
     const intervalId = window.setInterval(sendHeartbeat, PRESENCE_HEARTBEAT_INTERVAL_MS);
 
     const handleVisibilityOrFocus = () => {
@@ -766,13 +838,14 @@ export function useRoom() {
       window.removeEventListener('online', sendHeartbeat);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
-  }, [activeRoomCode, room?.code, connectionStatus, profile.id, service, tabSessionId]);
+  }, [activeRoomCode, room?.code, room?.hostId, connectionStatus, profile.id, service, tabSessionId]);
 
-  // Automatic 10-second host failover watchdog when the room host disconnects or drops out
+  // Automatic host failover watchdog when the room host disconnects or drops out
   useEffect(() => {
     if (!activeRoomCode || !room || !service.transferHostIfTimedOut) return;
+    const now = service.getServerNow ? service.getServerNow() : Date.now();
     const mySeat = room.players?.[profile.id];
-    if (!mySeat || isPlayerOffline(mySeat)) {
+    if (!mySeat || isPlayerOffline(mySeat, now)) {
       return;
     }
 
@@ -785,12 +858,12 @@ export function useRoom() {
       return;
     }
 
-    if (hostPlayer.id !== profile.id && isPlayerOffline(hostPlayer)) {
+    if (hostPlayer.id !== profile.id && isPlayerOffline(hostPlayer, now)) {
       const elapsed =
         typeof hostPlayer.disconnectedAt === 'number'
-          ? Math.max(0, Date.now() - hostPlayer.disconnectedAt)
+          ? Math.max(0, now - hostPlayer.disconnectedAt)
           : HOST_DISCONNECT_TIMEOUT_MS;
-      const delayMs = Math.max(150, HOST_DISCONNECT_TIMEOUT_MS - elapsed + 200);
+      const delayMs = Math.max(200, HOST_DISCONNECT_TIMEOUT_MS - elapsed + 250);
       const timerId = window.setTimeout(() => {
         void service.transferHostIfTimedOut?.(activeRoomCode);
       }, delayMs);
@@ -798,29 +871,33 @@ export function useRoom() {
     }
   }, [activeRoomCode, room, profile.id, service]);
 
-  // Grace-period sweeper: removes disconnected humans once their 12s grace period (or stale heartbeat) expires
+  // Grace-period sweeper: removes genuinely disconnected humans after grace period expires (never sweeps self)
   useEffect(() => {
     if (!activeRoomCode || !room || !service.sweepDisconnectedPlayers) return;
+    if (connectionStatus !== 'connected') return;
+    const now = service.getServerNow ? service.getServerNow() : Date.now();
     const mySeat = room.players?.[profile.id];
-    if (!mySeat || isPlayerOffline(mySeat)) return;
+    if (!mySeat || isPlayerOffline(mySeat, now)) return;
 
-    const now = Date.now();
     let earliestDelayMs: number | null = null;
 
     for (const player of Object.values(room.players ?? {})) {
       if (player.id === profile.id) continue;
       if (player.isBot && !player.isTemporaryBot) continue;
+      if (player.isTemporaryBot && room.status === 'playing') continue;
 
       if (typeof player.disconnectedAt === 'number') {
         const remaining =
           PRESENCE_GRACE_PERIOD_MS - Math.max(0, now - player.disconnectedAt);
-        const candidateDelay = Math.max(250, remaining + 300);
+        const candidateDelay = Math.max(300, remaining + 400);
         earliestDelayMs =
           earliestDelayMs === null
             ? candidateDelay
             : Math.min(earliestDelayMs, candidateDelay);
-      } else if (player.isOnline === false) {
-        const candidateDelay = 300;
+      } else if (player.isOnline === false && typeof player.lastSeen === 'number') {
+        const remaining =
+          PRESENCE_GRACE_PERIOD_MS - Math.max(0, now - player.lastSeen);
+        const candidateDelay = Math.max(300, remaining + 400);
         earliestDelayMs =
           earliestDelayMs === null
             ? candidateDelay
@@ -828,7 +905,7 @@ export function useRoom() {
       } else if (typeof player.lastSeen === 'number') {
         const remainingUntilStale =
           PRESENCE_STALE_HEARTBEAT_MS - Math.max(0, now - player.lastSeen);
-        const candidateDelay = Math.max(500, remainingUntilStale + 500);
+        const candidateDelay = Math.max(1000, remainingUntilStale + 1000);
         earliestDelayMs =
           earliestDelayMs === null
             ? candidateDelay
@@ -839,11 +916,11 @@ export function useRoom() {
     if (earliestDelayMs === null) return;
 
     const timerId = window.setTimeout(() => {
-      void service.sweepDisconnectedPlayers?.(activeRoomCode);
+      void service.sweepDisconnectedPlayers?.(activeRoomCode, profile.id);
     }, earliestDelayMs);
 
     return () => window.clearTimeout(timerId);
-  }, [activeRoomCode, room, profile.id, service]);
+  }, [activeRoomCode, room, connectionStatus, profile.id, service]);
 
   // Surface a clear in-room notification whenever host authority transfers to another player
   useEffect(() => {
@@ -857,12 +934,16 @@ export function useRoom() {
 
     const message =
       evt.newHostId === profile.id
-        ? evt.reason === 'timeout'
-          ? `أصبحت الآن صاحب الغرفة (الهوست) بعد انقطاع اتصال ${evt.previousHostName} لأكثر من ١٠ ثوانٍ.`
-          : `أصبحت الآن صاحب الغرفة (الهوست) بعد مغادرة ${evt.previousHostName}.`
-        : evt.reason === 'timeout'
-          ? `تم نقل صلاحية الهوست تلقائياً إلى ${evt.newHostName} بعد انقطاع اتصال ${evt.previousHostName} لأكثر من ١٠ ثوانٍ.`
-          : `تم نقل صلاحية الهوست إلى ${evt.newHostName} بعد مغادرة ${evt.previousHostName}.`;
+        ? evt.reason === 'manual'
+          ? `قام ${evt.previousHostName} بنقل صلاحية صاحب الغرفة (الهوست) إليك.`
+          : evt.reason === 'timeout'
+            ? `أصبحت الآن صاحب الغرفة (الهوست) بعد انقطاع اتصال ${evt.previousHostName}.`
+            : `أصبحت الآن صاحب الغرفة (الهوست) بعد مغادرة ${evt.previousHostName}.`
+        : evt.reason === 'manual'
+          ? `تم نقل صلاحية الهوست يدوياً من ${evt.previousHostName} إلى ${evt.newHostName}.`
+          : evt.reason === 'timeout'
+            ? `تم نقل صلاحية الهوست تلقائياً إلى ${evt.newHostName} بعد انقطاع اتصال ${evt.previousHostName}.`
+            : `تم نقل صلاحية الهوست إلى ${evt.newHostName} بعد مغادرة ${evt.previousHostName}.`;
 
     sound.reveal();
     setRoomNotice({ message, tone: 'host' });
@@ -2670,6 +2751,34 @@ export function useRoom() {
     [activeRoomCode, profile.id, service],
   );
 
+  const transferHost = useCallback(
+    async (targetPlayerId: string) => {
+      if (!activeRoomCode || !service.transferHost) return;
+      setError(null);
+      try {
+        sound.click();
+        await service.transferHost(activeRoomCode, profile.id, targetPlayerId);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'تعذر نقل صلاحية الهوست.');
+      }
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const sendChatMessage = useCallback(
+    async (text: string) => {
+      if (!activeRoomCode || !service.sendChatMessage) return;
+      const clean = text.trim();
+      if (!clean) return;
+      try {
+        await service.sendChatMessage(activeRoomCode, profile.id, clean);
+      } catch {
+        // Ignore transient chat write errors
+      }
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
   const updatePlayerAvatar = useCallback(
     async (avatarId: string) => {
       if (!activeRoomCode || !service.updatePlayerAvatar) return;
@@ -3088,6 +3197,8 @@ export function useRoom() {
     returnToLobby,
     kickPlayer,
     banPlayer,
+    transferHost,
+    sendChatMessage,
     updatePlayerAvatar,
     updatePlayerName,
     updateTimerEnabled,

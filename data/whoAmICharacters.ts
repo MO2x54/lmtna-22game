@@ -1,5 +1,12 @@
 import minAnaJson from './minAna.json';
+import {
+  filterPoolByQuizDifficulty,
+  inferBalancedQuizDifficulty,
+  normalizeConcreteDifficulty,
+} from '../lib/quizDifficulty';
 import type {
+  QuizConcreteDifficulty,
+  QuizDifficulty,
   WhoAmICategoryId,
   WhoAmICharacter,
   WhoAmIConcreteCategoryId,
@@ -13,6 +20,7 @@ export const DEFAULT_WHO_AM_I_SETTINGS: WhoAmISettings = {
   roundsPerPlayer: 5,
   turnDurationSec: 60,
   category: 'all',
+  difficulty: 'random',
   speedBonus: true,
   autoAdvanceSec: 0,
 };
@@ -158,6 +166,24 @@ export const MIN_ANA_ENTRIES: WhoAmIDataEntry[] = (
     : [String(entry.answer ?? '').trim()].filter(Boolean),
 }));
 
+function resolveWhoAmIDifficulty(entry: WhoAmIDataEntry): QuizConcreteDifficulty {
+  const explicit = normalizeConcreteDifficulty(
+    (entry as { difficulty?: unknown }).difficulty,
+  );
+  if (explicit) return explicit;
+  const answerWords = entry.answer.trim().split(/\s+/).filter(Boolean).length;
+  const avgClueLen =
+    entry.clues.length > 0
+      ? entry.clues.reduce((sum, c) => sum + c.length, 0) / entry.clues.length
+      : 45;
+  let score = 48;
+  if (answerWords === 1 && entry.answer.length <= 10) score -= 12;
+  else if (answerWords >= 3) score += 14;
+  if (avgClueLen > 65) score += 8;
+  else if (avgClueLen < 38) score -= 6;
+  return inferBalancedQuizDifficulty(entry.id, score);
+}
+
 export const WHO_AM_I_CHARACTERS: WhoAmICharacter[] = MIN_ANA_ENTRIES.map(
   (entry) => ({
     id: entry.id,
@@ -165,6 +191,7 @@ export const WHO_AM_I_CHARACTERS: WhoAmICharacter[] = MIN_ANA_ENTRIES.map(
     aliases: entry.acceptedAnswers,
     category: normalizeWhoAmIConcreteCategoryId(entry.category),
     hints: entry.clues,
+    difficulty: resolveWhoAmIDifficulty(entry),
   }),
 );
 
@@ -181,9 +208,19 @@ export function getWhoAmICharacterById(
 
 export function getWhoAmICharacterPool(
   category: string | null | undefined,
+  difficulty: QuizDifficulty = 'random',
 ): WhoAmICharacter[] {
   const norm = normalizeWhoAmICategoryId(category);
-  if (norm === 'all') return WHO_AM_I_CHARACTERS;
-  const filtered = WHO_AM_I_CHARACTERS.filter((c) => c.category === norm);
-  return filtered.length > 0 ? filtered : WHO_AM_I_CHARACTERS;
+  const categoryPool =
+    norm === 'all'
+      ? WHO_AM_I_CHARACTERS
+      : WHO_AM_I_CHARACTERS.filter((c) => c.category === norm);
+  const safeCategoryPool =
+    categoryPool.length > 0 ? categoryPool : WHO_AM_I_CHARACTERS;
+  return filterPoolByQuizDifficulty(
+    safeCategoryPool,
+    difficulty,
+    (c) => c.difficulty,
+    1,
+  );
 }

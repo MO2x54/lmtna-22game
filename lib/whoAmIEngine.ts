@@ -6,6 +6,7 @@ import {
   WHO_AM_I_CHARACTERS,
 } from '../data/whoAmICharacters';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { normalizeQuizDifficulty } from './quizDifficulty';
 import {
   filterFreshQuizItems,
   mergeQuizPromptHistory,
@@ -334,13 +335,14 @@ export function pickRandomWhoAmICharacter(
   category: WhoAmICategoryId,
   usedIds: string[],
   excludePrompts?: string[],
+  difficulty: import('../types/game').QuizDifficulty = 'random',
 ): {
   character: WhoAmICharacter;
   nextUsedIds: string[];
   recycledPool: boolean;
   recycledPrompts: string[];
 } {
-  const pool = getWhoAmICharacterPool(category);
+  const pool = getWhoAmICharacterPool(category, difficulty);
   const safePool = pool.length > 0 ? pool : WHO_AM_I_CHARACTERS;
   const usedSet = new Set(usedIds);
   const unusedById = safePool.filter((c) => !usedSet.has(c.id));
@@ -483,6 +485,7 @@ export function createWhoAmIGamePatch(
       DEFAULT_WHO_AM_I_SETTINGS.turnDurationSec,
     ),
     category: normalizeWhoAmICategoryId(rawSettings.category),
+    difficulty: normalizeQuizDifficulty(rawSettings.difficulty),
     speedBonus:
       typeof rawSettings.speedBonus === 'boolean' ? rawSettings.speedBonus : true,
     autoAdvanceSec: normalizeAutoAdvanceSec(rawSettings.autoAdvanceSec),
@@ -500,6 +503,7 @@ export function createWhoAmIGamePatch(
     settings.category,
     combinedUsedIds,
     combinedUsedPrompts,
+    settings.difficulty,
   );
   const nextUsedQuizPrompts = persistRoomWhoAmIAntiRepeat(
     room,
@@ -526,6 +530,7 @@ export function createWhoAmIGamePatch(
     roundsPerPlayer: settings.roundsPerPlayer,
     turnDurationSec: settings.turnDurationSec,
     category: settings.category,
+    difficulty: settings.difficulty,
     speedBonus: settings.speedBonus,
     autoAdvanceSec: settings.autoAdvanceSec,
     turnOrder,
@@ -568,12 +573,14 @@ export function applyWhoAmIRevealHint(
 
   const now = Date.now();
   const isHost = room.hostId === actorId;
+  const timerActive = game.turnEndsAt !== null && room.timerEnabled !== false;
   const dueAuto =
     typeof game.nextHintAt === 'number' && now >= game.nextHintAt;
 
   if (forceManual) {
-    if (!isHost) return game;
-  } else if (!dueAuto && !isHost) {
+    // Only permit manual hint reveal when timer is off (no mid-timer host advantage)
+    if (!isHost || timerActive) return game;
+  } else if (!dueAuto && (!isHost || timerActive)) {
     return game;
   }
 
@@ -582,7 +589,6 @@ export function applyWhoAmIRevealHint(
     Math.max(1, game.revealedHintsCount) + 1,
   );
   const intervalSec = computeWhoAmIHintIntervalSec(game.turnDurationSec);
-  const timerActive = game.turnEndsAt !== null && room.timerEnabled !== false;
   const nextHintAt =
     nextCount < WHO_AM_I_MAX_HINTS && timerActive
       ? now + intervalSec * 1000
@@ -858,6 +864,7 @@ export function advanceWhoAmITurn(
     game.category,
     combinedUsedIds,
     combinedUsedPrompts,
+    game.difficulty,
   );
   const nextUsedQuizPrompts = persistRoomWhoAmIAntiRepeat(
     room,

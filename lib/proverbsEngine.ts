@@ -9,6 +9,7 @@ import {
   PROVERBS_BANK,
 } from '../data/proverbsData';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { normalizeQuizDifficulty } from './quizDifficulty';
 import {
   mergeQuizPromptHistory,
   normalizeQuizPromptText,
@@ -259,12 +260,14 @@ export function createProverbsGamePatch(room: RoomState): {
   const autoAdvanceSec = normalizeAutoAdvanceSec(raw.autoAdvanceSec);
   const category = normalizeProverbsCategoryId(raw.category);
   const answerMode = normalizeProverbsAnswerMode(raw.answerMode);
+  const difficulty = normalizeQuizDifficulty(raw.difficulty);
 
   const settings: ProverbsSettings = {
     totalRounds,
     questionDurationSec,
     category,
     answerMode,
+    difficulty,
     speedBonus,
     autoAdvanceSec,
   };
@@ -288,6 +291,7 @@ export function createProverbsGamePatch(room: RoomState): {
     answerMode,
     combinedUsedIds,
     priorPrompts,
+    difficulty,
   );
   const deck = picked.deck;
   const nextUsedIds = picked.nextUsedIds;
@@ -733,6 +737,14 @@ export function applyProverbsHostAdjustEntry(
   );
 
   const nextCorrectCount = nextEntries.filter((e) => e.isCorrect).length;
+  const fastestCorrectEntry =
+    nextEntries
+      .filter((e) => e.isCorrect)
+      .sort(
+        (a, b) =>
+          (a.responseMs ?? Number.MAX_SAFE_INTEGER) -
+          (b.responseMs ?? Number.MAX_SAFE_INTEGER),
+      )[0] ?? null;
 
   return {
     proverbsGame: {
@@ -741,6 +753,7 @@ export function applyProverbsHostAdjustEntry(
         ...summary,
         entries: nextEntries,
         correctCount: nextCorrectCount,
+        fastestCorrectId: fastestCorrectEntry?.playerId ?? null,
       },
       matchScores: nextMatchScores,
       correctCounts: nextCorrectCounts,
