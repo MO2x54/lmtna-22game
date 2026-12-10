@@ -2005,6 +2005,8 @@ export interface ReversedWordsGameState {
   letterIntervalMs: number;
   revealDurationMs: number;
   inputUnlockAt: number;
+  typingPhaseMs?: number;
+  submitUnlockAt?: number;
   timerEnabled?: boolean;
   roundEndsAt: number | null;
   lastWrongAttemptByPlayer?: Record<string, ReversedWordsAttempt>;

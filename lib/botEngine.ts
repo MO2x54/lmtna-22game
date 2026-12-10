@@ -139,6 +139,7 @@ import {
 import {
   applyReversedWordsGuess,
   chooseReversedWordsBotGuess,
+  getReversedWordsSubmitUnlockAt,
 } from './reversedWordsEngine';
 import {
   applyBilliardsShotCommit,
@@ -2503,8 +2504,8 @@ export function applySingleBotTick(room: RoomState): {
     const game = room.reversedWordsGame;
     if (game.phase !== 'playing') return { changed: false, nextRoom: room };
     const nowMs = getServerNow();
-    // Strict fairness lock: bots NEVER guess before all letters finish revealing
-    if (nowMs < game.inputUnlockAt) {
+    // Strict fairness lock: bots NEVER guess before letters finish revealing AND typing grace ends
+    if (nowMs < getReversedWordsSubmitUnlockAt(game)) {
       return { changed: false, nextRoom: room };
     }
 

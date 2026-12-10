@@ -7,9 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
-  AlertTriangle,
   Ban,
-  CheckCircle2,
   Clock,
   Crosshair,
   Hand,
@@ -267,7 +265,6 @@ export function BilliardsGame({
   );
   const [isSubmittingShot, setIsSubmittingShot] = useState<boolean>(false);
   const [nowMs, setNowMs] = useState<number>(() => getServerNow());
-  const [visibleSummaryId, setVisibleSummaryId] = useState<string | null>(null);
 
   // Pointer-aim session refs (supports tap/drag rotation & cue-lever rotation without jumping)
   const aimDragSessionRef = useRef<{
@@ -389,10 +386,6 @@ export function BilliardsGame({
   const safePlayerShots = game?.playerShots ?? {};
   const safePlayerPottedCount = game?.playerPottedCount ?? {};
   const safePlayerStreaks = game?.playerStreaks ?? {};
-  const safeLastShotSummary = game?.lastShotSummary ?? null;
-  const safeLastShotPocketed = Array.isArray(safeLastShotSummary?.pocketedNumbers)
-    ? safeLastShotSummary.pocketedNumbers
-    : [];
 
   const playersMap = useMemo(() => {
     const map: Record<string, Player> = {};
@@ -521,20 +514,6 @@ export function BilliardsGame({
     currentPlayerId,
     onFinishSpeedTimer,
   ]);
-
-  // Auto-fade transient shot summary / foul banner after 3.4s to keep viewport clean
-  useEffect(() => {
-    const id = safeLastShotSummary?.id ?? null;
-    if (!id) {
-      setVisibleSummaryId(null);
-      return;
-    }
-    setVisibleSummaryId(id);
-    const timer = window.setTimeout(() => {
-      setVisibleSummaryId((curr) => (curr === id ? null : curr));
-    }, 3400);
-    return () => window.clearTimeout(timer);
-  }, [safeLastShotSummary?.id]);
 
   // Last 5-second countdown tick sound (respects global mute inside SoundManager)
   const lastTickSecondKeyRef = useRef<string | null>(null);
@@ -2300,9 +2279,6 @@ export function BilliardsGame({
     );
   };
 
-  const showTransientSummary =
-    Boolean(safeLastShotSummary) && visibleSummaryId === safeLastShotSummary?.id;
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -2541,90 +2517,6 @@ export function BilliardsGame({
           </div>
         )}
       </section>
-
-      {/* 2) Compact Auto-Dismissing Notice / Ball-in-Hand Strip (Low height, non-intrusive) */}
-      {game.phase === 'playing' &&
-        ((game.ballInHand && isMyTurn) || showTransientSummary) && (
-          <div
-            role="status"
-            className={`rounded-xl border px-2.5 py-1 sm:px-3.5 sm:py-1.5 flex items-center justify-between gap-2 text-[11px] sm:text-xs ${
-              game.ballInHand && isMyTurn
-                ? 'bg-emerald-950/45 border-emerald-400/50 text-emerald-100'
-                : safeLastShotSummary?.foul
-                  ? 'bg-rose-950/40 border-rose-500/45 text-rose-100'
-                  : 'bg-[#15171E] border-white/[0.08] text-slate-200'
-            }`}
-          >
-            <div className="flex items-center gap-1.5 min-w-0 flex-1">
-              {game.ballInHand && isMyTurn ? (
-                <>
-                  <Hand className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                  <span className="font-bold truncate">
-                    كرة حرة: حرّك البيضاء للمكان المناسب ثم صوّب
-                  </span>
-                </>
-              ) : safeLastShotSummary?.foul ? (
-                <>
-                  <AlertTriangle className="w-3.5 h-3.5 text-rose-300 shrink-0" />
-                  <span className="truncate">
-                    <strong className="font-bold">
-                      {safeLastShotSummary.shooterName ?? 'لاعب'}:
-                    </strong>{' '}
-                    {safeLastShotSummary.foulReason ?? 'فاول'}
-                  </span>
-                </>
-              ) : safeLastShotSummary ? (
-                <>
-                  <CheckCircle2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span className="truncate">
-                    <strong className="font-bold">
-                      {safeLastShotSummary.shooterName ?? 'لاعب'}
-                    </strong>{' '}
-                    {safeLastShotPocketed.length > 0
-                      ? `أسقط الكرة ${safeLastShotPocketed.join('، ')}`
-                      : 'نفّذ ضربة'}
-                    {safeLastShotSummary.assignedGroup
-                      ? ` — ${
-                          safeLastShotSummary.assignedGroup === 'solids'
-                            ? 'الكاملة'
-                            : 'المخططة'
-                        }`
-                      : ''}
-                  </span>
-                </>
-              ) : null}
-            </div>
-
-            {game.ballInHand && isMyTurn && !game.activeShot && (
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setBallInHandTool('move')}
-                  className={`min-h-[26px] sm:min-h-[30px] px-2 rounded-lg border text-[10px] sm:text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
-                    ballInHandTool === 'move'
-                      ? 'bg-emerald-500 text-[#0B0C10] border-emerald-400'
-                      : 'bg-[#0F1117] text-slate-200 border-white/10 hover:border-white/25'
-                  }`}
-                >
-                  <Hand className="w-3 h-3" />
-                  <span>تحريك</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBallInHandTool('aim')}
-                  className={`min-h-[26px] sm:min-h-[30px] px-2 rounded-lg border text-[10px] sm:text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
-                    ballInHandTool === 'aim'
-                      ? 'bg-amber-400 text-[#0B0C10] border-amber-300'
-                      : 'bg-[#0F1117] text-slate-200 border-white/10 hover:border-white/25'
-                  }`}
-                >
-                  <Crosshair className="w-3 h-3" />
-                  <span>تصويب</span>
-                </button>
-              </div>
-            )}
-          </div>
-        )}
 
       {/* 3) Main Arena: [Left Vertical Power Bar] — [Maximized Table Canvas] — [Right Spin & Ball Tray] */}
       <section className="rounded-2xl sm:rounded-3xl bg-[#0F1117] border border-white/[0.08] p-1 sm:p-4 space-y-1.5 sm:space-y-2.5 shadow-2xl touch-manipulation">
@@ -2895,7 +2787,37 @@ export function BilliardsGame({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0" dir="ltr">
+                <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                  {game.ballInHand && !game.activeShot && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setBallInHandTool('move')}
+                        className={`min-h-[28px] sm:min-h-[32px] px-2 rounded-lg border text-[10px] sm:text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                          ballInHandTool === 'move'
+                            ? 'bg-emerald-500 text-[#0B0C10] border-emerald-400'
+                            : 'bg-[#0F1117] text-slate-200 border-white/10 hover:border-white/25'
+                        }`}
+                      >
+                        <Hand className="w-3 h-3" />
+                        <span>تحريك</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBallInHandTool('aim')}
+                        className={`min-h-[28px] sm:min-h-[32px] px-2 rounded-lg border text-[10px] sm:text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                          ballInHandTool === 'aim'
+                            ? 'bg-amber-400 text-[#0B0C10] border-amber-300'
+                            : 'bg-[#0F1117] text-slate-200 border-white/10 hover:border-white/25'
+                        }`}
+                      >
+                        <Crosshair className="w-3 h-3" />
+                        <span>تصويب</span>
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-1 shrink-0" dir="ltr">
                   <button
                     type="button"
                     disabled={isAimLocked}
@@ -2932,6 +2854,7 @@ export function BilliardsGame({
                   >
                     +2°
                   </button>
+                </div>
                 </div>
               </>
             ) : (

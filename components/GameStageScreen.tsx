@@ -685,7 +685,9 @@ export function GameStageScreen({
       gid === 'reversed-words' &&
       room.reversedWordsGame?.phase === 'playing' &&
       room.reversedWordsGame.roundEndsAt &&
-      presenceNowMs >= room.reversedWordsGame.inputUnlockAt
+      presenceNowMs >=
+        (room.reversedWordsGame.submitUnlockAt ??
+          room.reversedWordsGame.inputUnlockAt + 5000)
     ) {
       return {
         endsAt: room.reversedWordsGame.roundEndsAt,

@@ -3245,10 +3245,13 @@ export function useRoom() {
       baseDelay = 1600;
       jitterMax = 900;
     } else if (isReversedWords) {
-      const unlockAt = room.reversedWordsGame?.inputUnlockAt ?? 0;
-      const waitForRevealMs = Math.max(0, unlockAt - getServerNow());
-      baseDelay = waitForRevealMs + 1400;
-      jitterMax = 1300;
+      const rwGame = room.reversedWordsGame;
+      const submitUnlockAt = rwGame
+        ? (rwGame.submitUnlockAt ?? rwGame.inputUnlockAt + 5000)
+        : 0;
+      const waitForUnlockMs = Math.max(0, submitUnlockAt - getServerNow());
+      baseDelay = waitForUnlockMs + 1200;
+      jitterMax = 1200;
     } else if (isBilliards) {
       const shot = room.billiardsGame?.activeShot;
       if (shot) {
