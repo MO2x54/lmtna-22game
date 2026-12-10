@@ -8,6 +8,7 @@ import {
   recordToFlagsQuestion,
 } from '../data/flagsData';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { getConnectedOrBotPlayerIds } from './playerPresence';
 import { normalizeQuizDifficulty } from './quizDifficulty';
 import {
   mergeQuizPromptHistory,
@@ -193,7 +194,7 @@ export function haveAllActiveFlagsPlayersAnswered(
   answers: Record<string, FlagsPlayerAnswer>,
   roundMode: 'choices' | 'typing',
 ): boolean {
-  const activeIds = Object.keys(players);
+  const activeIds = getConnectedOrBotPlayerIds(players);
   if (activeIds.length === 0) return false;
   return activeIds.every((id) => isValidPlayerAnswer(answers[id], roundMode));
 }

@@ -1934,6 +1934,8 @@ export interface Player {
   isTemporaryBot?: boolean;
   originalName?: string;
   isOnline?: boolean;
+  isConnected?: boolean;
+  status?: 'connected' | 'disconnected';
   lastSeen?: number;
   disconnectedAt?: number;
   botDifficulty?: BotDifficulty;
@@ -2065,6 +2067,7 @@ export interface RoomService {
   getServerNow?(): number;
   reclaimDisconnectedPlayer?(code: string, player: Player): Promise<void>;
   heartbeatPresence?(code: string, playerId: string, sessionId?: string): Promise<void>;
+  markDisconnected?(code: string, playerId: string, sessionId?: string): Promise<void>;
   sweepDisconnectedPlayers?(code: string, callerPlayerId?: string): Promise<void>;
   cancelPresence?(code: string, playerId: string): Promise<void>;
   transferHostIfTimedOut?(code: string): Promise<void>;

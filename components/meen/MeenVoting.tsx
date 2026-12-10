@@ -12,6 +12,7 @@ import { getAvatarById } from '../../data/avatars';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import { getBotDifficultyLabel } from '../../lib/botEngine';
 import { MEEN_SKIP_VOTE_VALUE } from '../../lib/meenEngine';
+import { isPlayerOffline } from '../../lib/playerPresence';
 import type { ConnectionMode, MeenGameState, Player } from '../../types/game';
 
 interface MeenVotingProps {
@@ -88,11 +89,15 @@ export function MeenVoting({
       : null;
 
   const playerIdSet = useMemo(() => new Set(players.map((p) => p.id)), [players]);
-  const votedCount = players.filter((p) => {
+  const activeVoters = useMemo(() => {
+    const connected = players.filter((p) => p.isBot || !isPlayerOffline(p));
+    return connected.length > 0 ? connected : players;
+  }, [players]);
+  const votedCount = activeVoters.filter((p) => {
     const v = game.votes[p.id];
     return Boolean(v && (v === MEEN_SKIP_VOTE_VALUE || playerIdSet.has(v)));
   }).length;
-  const everyoneVoted = players.length > 0 && votedCount === players.length;
+  const everyoneVoted = activeVoters.length > 0 && votedCount === activeVoters.length;
 
   useEffect(() => {
     if (!isHost || !everyoneVoted || autoRevealedRef.current) return;
@@ -122,7 +127,7 @@ export function MeenVoting({
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs sm:text-sm tabular-nums">
             <span className="text-slate-400">
-              تم التصويت: <strong className="text-white">{votedCount}</strong> / {players.length}
+              تم التصويت: <strong className="text-white">{votedCount}</strong> / {activeVoters.length}
             </span>
             {hasTimer ? (
               <span

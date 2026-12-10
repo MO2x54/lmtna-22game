@@ -16,6 +16,18 @@ import {
   isAvatarTakenInRoom,
   pickUnusedAvatarId,
 } from '../data/avatars';
+import {
+  HOST_DISCONNECT_TIMEOUT_MS,
+  PRESENCE_GRACE_PERIOD_MS,
+  PRESENCE_HEARTBEAT_INTERVAL_MS,
+  PRESENCE_STALE_HEARTBEAT_MS,
+  PRESENCE_TEMP_BOT_TAKEOVER_MS,
+  formatOfflineDurationArabic,
+  getOfflineElapsedSec,
+  getSyncedServerNow,
+  isPlayerOffline,
+  setSyncedServerTimeOffset,
+} from '../lib/playerPresence';
 import { DEFAULT_BARA_SETTINGS } from '../data/baraWords';
 import { DEFAULT_DRAW_SETTINGS, DRAW_WORDS } from '../data/drawWords';
 import { DEFAULT_GAME_ID } from '../data/games';
@@ -421,10 +433,17 @@ export function normalizeRoomCode(raw: string): string {
     .slice(0, 4);
 }
 
-export const HOST_DISCONNECT_TIMEOUT_MS = 15_000;
-export const PRESENCE_GRACE_PERIOD_MS = 60_000;
-export const PRESENCE_HEARTBEAT_INTERVAL_MS = 12_000;
-export const PRESENCE_STALE_HEARTBEAT_MS = 180_000;
+export {
+  HOST_DISCONNECT_TIMEOUT_MS,
+  PRESENCE_GRACE_PERIOD_MS,
+  PRESENCE_HEARTBEAT_INTERVAL_MS,
+  PRESENCE_STALE_HEARTBEAT_MS,
+  PRESENCE_TEMP_BOT_TAKEOVER_MS,
+  formatOfflineDurationArabic,
+  getOfflineElapsedSec,
+  getSyncedServerNow,
+  isPlayerOffline,
+};
 export const KICK_COOLDOWN_MS = 60_000;
 export const MAX_ROOM_CHAT_MESSAGES = 80;
 export const MAX_ROOM_CHAT_LENGTH = 200;
@@ -558,24 +577,6 @@ function normalizeChatMessages(raw: unknown): RoomChatMessage[] {
   return cleaned.slice(-MAX_ROOM_CHAT_MESSAGES);
 }
 
-export function isPlayerOffline(
-  player: Player | undefined,
-  now = Date.now(),
-): boolean {
-  if (!player) return true;
-  if (player.isBot && !player.isTemporaryBot) return false;
-  if (player.isOnline === false) return true;
-  if (typeof player.disconnectedAt === 'number') return true;
-  if (player.isTemporaryBot) return true;
-  if (
-    typeof player.lastSeen === 'number' &&
-    now - player.lastSeen > PRESENCE_STALE_HEARTBEAT_MS
-  ) {
-    return true;
-  }
-  return false;
-}
-
 export function getKickCooldownRemainingSec(
   room: Pick<RoomState, 'kickedPlayerIds' | 'kickedDeviceIds'>,
   playerId?: string,
@@ -671,7 +672,9 @@ function buildTemporaryBotRecord(player: Player, now = Date.now()): Player {
     isTemporaryBot: true,
     botDifficulty: 'medium',
     isOnline: false,
-    disconnectedAt: now,
+    isConnected: false,
+    status: 'disconnected',
+    disconnectedAt: player.disconnectedAt ?? now,
   };
 }
 
@@ -693,6 +696,8 @@ function restorePlayerFromTemporaryBot(
     isBot: false,
     isTemporaryBot: false,
     isOnline: true,
+    isConnected: true,
+    status: 'connected',
     lastSeen: now,
   };
 }
@@ -740,7 +745,12 @@ export function isRoomStale(roomRaw: unknown, now = Date.now()): boolean {
         latestHumanActivity = p.lastSeen;
       }
     }
-    if (p.isOnline !== false && typeof p.disconnectedAt !== 'number') {
+    if (
+      p.isOnline !== false &&
+      p.isConnected !== false &&
+      p.status !== 'disconnected' &&
+      typeof p.disconnectedAt !== 'number'
+    ) {
       hasOnlineHuman = true;
     }
   }
@@ -820,15 +830,18 @@ function validateAndResolveJoinTarget(
     }
   }
 
-  if (!existingSeat && existing.status === 'playing') {
-    const matchingTempBot = Object.values(existing.players).find(
+  if (!existingSeat) {
+    const serverNow = getSyncedServerNow();
+    const matchingOfflineSeat = Object.values(existing.players).find(
       (p) =>
-        p.isTemporaryBot &&
+        !p.isDemo &&
+        (!p.isBot || p.isTemporaryBot) &&
+        isPlayerOffline(p, serverNow) &&
         normalizePlayerName(p.originalName ?? p.name) === normalizedIncoming,
     );
-    if (matchingTempBot) {
-      targetPlayerId = matchingTempBot.id;
-      existingSeat = matchingTempBot;
+    if (matchingOfflineSeat) {
+      targetPlayerId = matchingOfflineSeat.id;
+      existingSeat = matchingOfflineSeat;
     }
   }
 
@@ -3335,6 +3348,7 @@ class FirebaseRoomService implements RoomService {
         const val = snap.val();
         if (typeof val === 'number' && Number.isFinite(val)) {
           this.serverTimeOffsetMs = val;
+          setSyncedServerTimeOffset(val);
         }
       });
     } catch {
@@ -3397,11 +3411,13 @@ class FirebaseRoomService implements RoomService {
         const latest = this.presenceMeta.get(key);
         if (!latest || latest !== meta) return;
         // Mark player immediately offline with server disconnect timestamp in both lobby & playing.
-        // Grace period (12s) lets players seamlessly reload/reconnect before automatic removal;
+        // Seat & score are preserved so the player can seamlessly rejoin via the room link before being kicked;
         // explicit departures via leaveRoom/kickPlayer/banPlayer cancel onDisconnect immediately.
         void onDisconnect(pRef).update(
           stripUndefined({
             isOnline: false,
+            isConnected: false,
+            status: 'disconnected',
             disconnectedAt: serverTimestamp(),
           }),
         );
@@ -3433,6 +3449,10 @@ class FirebaseRoomService implements RoomService {
     const unsub = onValue(connectedRef, (snap) => {
       if (snap.val() === true) {
         this.armOnDisconnectForKey(key);
+        const latest = this.presenceMeta.get(key);
+        if (latest) {
+          void this.heartbeatPresence(latest.code, latest.playerId, latest.sessionId);
+        }
       }
     });
 
@@ -3516,6 +3536,8 @@ class FirebaseRoomService implements RoomService {
             ...player,
             joinedAt: now,
             isOnline: true,
+            isConnected: true,
+            status: 'connected',
             lastSeen: now,
           },
         },
@@ -3672,6 +3694,8 @@ class FirebaseRoomService implements RoomService {
             name: cleanName,
             joinedAt: now,
             isOnline: true,
+            isConnected: true,
+            status: 'connected',
             lastSeen: now,
           };
 
@@ -3771,6 +3795,8 @@ class FirebaseRoomService implements RoomService {
         const now = Date.now() + this.serverTimeOffsetMs;
         const needsOnlineRestore =
           seat.isOnline === false ||
+          seat.isConnected === false ||
+          seat.status === 'disconnected' ||
           typeof seat.disconnectedAt === 'number' ||
           Boolean(seat.isTemporaryBot);
         const needsSessionSync = Boolean(
@@ -3826,6 +3852,8 @@ class FirebaseRoomService implements RoomService {
         return stripUndefined({
           ...rest,
           isOnline: true,
+          isConnected: true,
+          status: 'connected',
           lastSeen: nowServerMs,
         });
       });
@@ -3843,6 +3871,29 @@ class FirebaseRoomService implements RoomService {
     }
   }
 
+  async markDisconnected(
+    code: string,
+    playerId: string,
+    sessionId?: string,
+  ): Promise<void> {
+    try {
+      const nowServerMs = this.getServerNow();
+      await runTransaction(this.playerRef(code, playerId), (cur: Player | null) => {
+        if (!cur || typeof cur !== 'object' || !cur.id || !cur.name) return cur;
+        if (sessionId && cur.sessionId && cur.sessionId !== sessionId) return cur;
+        return stripUndefined({
+          ...cur,
+          isOnline: false,
+          isConnected: false,
+          status: 'disconnected',
+          disconnectedAt: cur.disconnectedAt ?? nowServerMs,
+        });
+      });
+    } catch {
+      // Best-effort immediate disconnect hint on mobile pagehide
+    }
+  }
+
   async sweepDisconnectedPlayers(code: string, callerPlayerId?: string): Promise<void> {
     try {
       await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
@@ -3852,126 +3903,76 @@ class FirebaseRoomService implements RoomService {
         const nowServerMs = this.getServerNow();
         const replaceWithBotInMatch = shouldReplaceLeaverWithBotInActiveGame(room);
 
-        const expiredIds: string[] = [];
+        let mutated = false;
+        const updatedPlayers: Record<string, Player> = { ...players };
+
         for (const p of Object.values(players)) {
-          // Never sweep permanent bots or the active caller running the sweep
+          // Never touch permanent bots or the active caller running the sweep
           if (p.isBot && !p.isTemporaryBot) continue;
-          // In non-droppable active games, keep already-converted temporary bots playing until the match ends
-          if (replaceWithBotInMatch && p.isTemporaryBot) continue;
           if (callerPlayerId && p.id === callerPlayerId) continue;
 
-          const offlineByDisconnect =
-            typeof p.disconnectedAt === 'number' &&
-            nowServerMs - p.disconnectedAt >= PRESENCE_GRACE_PERIOD_MS - 250;
-          const offlineByFlagNoTs =
-            p.isOnline === false &&
-            typeof p.disconnectedAt !== 'number' &&
-            typeof p.lastSeen === 'number' &&
-            nowServerMs - p.lastSeen >= PRESENCE_GRACE_PERIOD_MS;
-          const offlineByStaleHeartbeat =
+          const isStaleHeartbeat =
             typeof p.lastSeen === 'number' &&
             nowServerMs - p.lastSeen >= PRESENCE_STALE_HEARTBEAT_MS;
+          const alreadyMarkedOffline =
+            p.isOnline === false ||
+            p.isConnected === false ||
+            p.status === 'disconnected' ||
+            typeof p.disconnectedAt === 'number';
 
-          if (offlineByDisconnect || offlineByFlagNoTs || offlineByStaleHeartbeat) {
-            expiredIds.push(p.id);
+          // 1) Persist offline status when mobile TCP lagged and heartbeat went stale (>18s)
+          if (
+            (isStaleHeartbeat || alreadyMarkedOffline) &&
+            (p.isOnline !== false ||
+              p.isConnected !== false ||
+              p.status !== 'disconnected' ||
+              typeof p.disconnectedAt !== 'number')
+          ) {
+            const inferredDisconnectedAt =
+              typeof p.disconnectedAt === 'number'
+                ? p.disconnectedAt
+                : typeof p.lastSeen === 'number'
+                  ? Math.min(nowServerMs, p.lastSeen + PRESENCE_STALE_HEARTBEAT_MS)
+                  : nowServerMs;
+            updatedPlayers[p.id] = {
+              ...p,
+              isOnline: false,
+              isConnected: false,
+              status: 'disconnected',
+              disconnectedAt: inferredDisconnectedAt,
+            };
+            mutated = true;
+          }
+
+          // 2) In turn-based / board games, convert offline human to temporary bot after grace delay
+          // so turns NEVER hang, while preserving their exact seat, id, deviceId & scores for rejoin!
+          const curEntry = updatedPlayers[p.id];
+          if (
+            replaceWithBotInMatch &&
+            curEntry &&
+            !curEntry.isTemporaryBot &&
+            typeof curEntry.disconnectedAt === 'number' &&
+            nowServerMs - curEntry.disconnectedAt >= PRESENCE_TEMP_BOT_TAKEOVER_MS - 250
+          ) {
+            updatedPlayers[p.id] = buildReplacedMidgameBot(
+              curEntry,
+              curEntry.disconnectedAt,
+              false,
+            );
+            mutated = true;
           }
         }
 
-        if (expiredIds.length === 0) return currentRaw;
-
-        const remainingPlayers: Record<string, Player> = { ...players };
-        if (replaceWithBotInMatch) {
-          for (const id of expiredIds) {
-            if (remainingPlayers[id]) {
-              remainingPlayers[id] = buildReplacedMidgameBot(
-                remainingPlayers[id],
-                nowServerMs,
-                false,
-              );
-            }
-          }
-        } else {
-          for (const id of expiredIds) {
-            delete remainingPlayers[id];
-          }
-        }
-
-        const nextHostIdCandidate =
-          remainingPlayers[room.hostId] && !isAutomatedPlayer(remainingPlayers[room.hostId])
-            ? room.hostId
-            : getNextConnectedHostId(remainingPlayers, '', nowServerMs) ??
-              (replaceWithBotInMatch
-                ? null
-                : getNextHostId(remainingPlayers, '', nowServerMs));
-
-        if (!nextHostIdCandidate) {
-          // Safety guard: never delete the room if the active caller is still inside
-          if (callerPlayerId && players[callerPlayerId]) {
-            return currentRaw;
-          }
-          // No human players left — clean up truly empty room
-          return null;
-        }
-
-        // Refresh the promoted host's lastSeen so they are protected from immediate follow-up sweeps
-        if (nextHostIdCandidate !== room.hostId && remainingPlayers[nextHostIdCandidate]) {
-          const promoted = remainingPlayers[nextHostIdCandidate];
-          remainingPlayers[nextHostIdCandidate] = {
-            ...promoted,
-            lastSeen: Math.max(promoted.lastSeen ?? 0, nowServerMs),
-          };
-        }
-
-        let workingRoom: RoomState = {
-          ...room,
-          players: remainingPlayers,
-          hostId: nextHostIdCandidate,
-          ...(nextHostIdCandidate !== room.hostId
-            ? {
-                hostTransferEvent: buildHostTransferEvent(
-                  players[room.hostId],
-                  remainingPlayers[nextHostIdCandidate],
-                  nextHostIdCandidate,
-                  'timeout',
-                ),
-              }
-            : {}),
-        };
-
-        if (replaceWithBotInMatch) {
-          return stripUndefined({
-            ...workingRoom,
-            updatedAt: nowServerMs,
-          });
-        }
-
-        const nextScores: Record<string, number> = { ...(room.scores ?? {}) };
-        for (const removedId of expiredIds) {
-          delete nextScores[removedId];
-          const recoveryPatch = sanitizeActiveGamesAfterPlayerRemoval(
-            workingRoom,
-            removedId,
-          );
-          if (recoveryPatch.scores) {
-            for (const [sid, val] of Object.entries(recoveryPatch.scores)) {
-              if (remainingPlayers[sid]) nextScores[sid] = val;
-            }
-          }
-          const { scores: _ignored, ...otherPatch } = recoveryPatch;
-          workingRoom = {
-            ...workingRoom,
-            ...otherPatch,
-          };
-        }
+        if (!mutated) return currentRaw;
 
         return stripUndefined({
-          ...workingRoom,
-          scores: nextScores,
+          ...room,
+          players: updatedPlayers,
           updatedAt: nowServerMs,
         });
       });
     } catch {
-      // Best-effort atomic sweep
+      // Best-effort atomic presence sync
     }
   }
 
@@ -8636,6 +8637,8 @@ class LocalRoomService implements RoomService {
           ...player,
           joinedAt: now,
           isOnline: true,
+          isConnected: true,
+          status: 'connected',
           lastSeen: now,
         },
       },
@@ -8789,6 +8792,8 @@ class LocalRoomService implements RoomService {
           name: cleanName,
           joinedAt: now,
           isOnline: true,
+          isConnected: true,
+          status: 'connected',
           lastSeen: now,
         };
 
@@ -8858,6 +8863,8 @@ class LocalRoomService implements RoomService {
     if (!seat) return;
     const needsOnlineRestore =
       seat.isOnline === false ||
+      seat.isConnected === false ||
+      seat.status === 'disconnected' ||
       typeof seat.disconnectedAt === 'number' ||
       Boolean(seat.isTemporaryBot);
     const needsSessionSync = Boolean(
@@ -8907,7 +8914,38 @@ class LocalRoomService implements RoomService {
         [playerId]: {
           ...rest,
           isOnline: true,
+          isConnected: true,
+          status: 'connected',
           lastSeen: now,
+        },
+      },
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async markDisconnected(
+    code: string,
+    playerId: string,
+    sessionId?: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const seat = existing.players?.[playerId];
+    if (!seat) return;
+    if (sessionId && seat.sessionId && seat.sessionId !== sessionId) return;
+    const now = Date.now();
+    rooms[code] = {
+      ...existing,
+      players: {
+        ...existing.players,
+        [playerId]: {
+          ...seat,
+          isOnline: false,
+          isConnected: false,
+          status: 'disconnected',
+          disconnectedAt: seat.disconnectedAt ?? now,
         },
       },
     };
@@ -8921,113 +8959,68 @@ class LocalRoomService implements RoomService {
     const existing = normalizeRoom(existingRaw);
     const now = Date.now();
     const replaceWithBotInMatch = shouldReplaceLeaverWithBotInActiveGame(existing);
-    const expiredIds = Object.values(existing.players)
-      .filter((p) => {
-        if (p.isBot && !p.isTemporaryBot) return false;
-        if (replaceWithBotInMatch && p.isTemporaryBot) return false;
-        if (callerPlayerId && p.id === callerPlayerId) return false;
-        const offlineByDisconnect =
-          typeof p.disconnectedAt === 'number' &&
-          now - p.disconnectedAt >= PRESENCE_GRACE_PERIOD_MS - 250;
-        const offlineByFlagNoTs =
-          p.isOnline === false &&
-          typeof p.disconnectedAt !== 'number' &&
-          typeof p.lastSeen === 'number' &&
-          now - p.lastSeen >= PRESENCE_GRACE_PERIOD_MS;
-        const offlineByStale =
-          typeof p.lastSeen === 'number' &&
-          now - p.lastSeen >= PRESENCE_STALE_HEARTBEAT_MS;
-        return offlineByDisconnect || offlineByFlagNoTs || offlineByStale;
-      })
-      .map((p) => p.id);
 
-    if (expiredIds.length === 0) return;
+    let mutated = false;
+    const updatedPlayers: Record<string, Player> = { ...existing.players };
 
-    const remainingPlayers: Record<string, Player> = { ...existing.players };
-    if (replaceWithBotInMatch) {
-      for (const id of expiredIds) {
-        if (remainingPlayers[id]) {
-          remainingPlayers[id] = buildReplacedMidgameBot(
-            remainingPlayers[id],
-            now,
-            false,
-          );
-        }
+    for (const p of Object.values(existing.players)) {
+      if (p.isBot && !p.isTemporaryBot) continue;
+      if (callerPlayerId && p.id === callerPlayerId) continue;
+
+      const isStaleHeartbeat =
+        typeof p.lastSeen === 'number' &&
+        now - p.lastSeen >= PRESENCE_STALE_HEARTBEAT_MS;
+      const alreadyMarkedOffline =
+        p.isOnline === false ||
+        p.isConnected === false ||
+        p.status === 'disconnected' ||
+        typeof p.disconnectedAt === 'number';
+
+      if (
+        (isStaleHeartbeat || alreadyMarkedOffline) &&
+        (p.isOnline !== false ||
+          p.isConnected !== false ||
+          p.status !== 'disconnected' ||
+          typeof p.disconnectedAt !== 'number')
+      ) {
+        const inferredDisconnectedAt =
+          typeof p.disconnectedAt === 'number'
+            ? p.disconnectedAt
+            : typeof p.lastSeen === 'number'
+              ? Math.min(now, p.lastSeen + PRESENCE_STALE_HEARTBEAT_MS)
+              : now;
+        updatedPlayers[p.id] = {
+          ...p,
+          isOnline: false,
+          isConnected: false,
+          status: 'disconnected',
+          disconnectedAt: inferredDisconnectedAt,
+        };
+        mutated = true;
       }
-    } else {
-      for (const id of expiredIds) {
-        delete remainingPlayers[id];
+
+      const curEntry = updatedPlayers[p.id];
+      if (
+        replaceWithBotInMatch &&
+        curEntry &&
+        !curEntry.isTemporaryBot &&
+        typeof curEntry.disconnectedAt === 'number' &&
+        now - curEntry.disconnectedAt >= PRESENCE_TEMP_BOT_TAKEOVER_MS - 250
+      ) {
+        updatedPlayers[p.id] = buildReplacedMidgameBot(
+          curEntry,
+          curEntry.disconnectedAt,
+          false,
+        );
+        mutated = true;
       }
     }
 
-    const nextHostId =
-      remainingPlayers[existing.hostId] &&
-      !isAutomatedPlayer(remainingPlayers[existing.hostId])
-        ? existing.hostId
-        : getNextConnectedHostId(remainingPlayers, '', now) ??
-          (replaceWithBotInMatch ? null : getNextHostId(remainingPlayers, '', now));
-
-    if (!nextHostId) {
-      if (callerPlayerId && existing.players[callerPlayerId]) return;
-      delete rooms[code];
-      this.writeAllRooms(rooms, code);
-      return;
-    }
-
-    if (nextHostId !== existing.hostId && remainingPlayers[nextHostId]) {
-      remainingPlayers[nextHostId] = {
-        ...remainingPlayers[nextHostId],
-        lastSeen: Math.max(remainingPlayers[nextHostId].lastSeen ?? 0, now),
-      };
-    }
-
-    let workingRoom: RoomState = {
-      ...existing,
-      players: remainingPlayers,
-      hostId: nextHostId,
-      ...(nextHostId !== existing.hostId
-        ? {
-            hostTransferEvent: buildHostTransferEvent(
-              existing.players[existing.hostId],
-              remainingPlayers[nextHostId],
-              nextHostId,
-              'timeout',
-            ),
-          }
-        : {}),
-    };
-
-    if (replaceWithBotInMatch) {
-      rooms[code] = {
-        ...workingRoom,
-        updatedAt: now,
-      };
-      this.writeAllRooms(rooms, code);
-      return;
-    }
-
-    const nextScores: Record<string, number> = { ...(existing.scores ?? {}) };
-    for (const removedId of expiredIds) {
-      delete nextScores[removedId];
-      const recoveryPatch = sanitizeActiveGamesAfterPlayerRemoval(
-        workingRoom,
-        removedId,
-      );
-      if (recoveryPatch.scores) {
-        for (const [sid, val] of Object.entries(recoveryPatch.scores)) {
-          if (remainingPlayers[sid]) nextScores[sid] = val;
-        }
-      }
-      const { scores: _ignored, ...otherPatch } = recoveryPatch;
-      workingRoom = {
-        ...workingRoom,
-        ...otherPatch,
-      };
-    }
+    if (!mutated) return;
 
     rooms[code] = {
-      ...workingRoom,
-      scores: nextScores,
+      ...existing,
+      players: updatedPlayers,
       updatedAt: now,
     };
     this.writeAllRooms(rooms, code);
@@ -9134,7 +9127,7 @@ class LocalRoomService implements RoomService {
     const hostMissingOrPermanentBot =
       !curHost || (Boolean(curHost.isBot) && !curHost.isTemporaryBot);
     const hostDisconnected = Boolean(
-      curHost && (typeof curHost.disconnectedAt === 'number' || curHost.isTemporaryBot),
+      curHost && isPlayerOffline(curHost, now),
     );
     if (!hostMissingOrPermanentBot && !hostDisconnected) return;
 

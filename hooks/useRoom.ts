@@ -9,9 +9,9 @@ import { normalizePlayerName, stripTempBotSuffix } from '../lib/playerName';
 import { sound } from '../lib/sound';
 import {
   HOST_DISCONNECT_TIMEOUT_MS,
-  PRESENCE_GRACE_PERIOD_MS,
   PRESENCE_HEARTBEAT_INTERVAL_MS,
   PRESENCE_STALE_HEARTBEAT_MS,
+  PRESENCE_TEMP_BOT_TAKEOVER_MS,
   getKickCooldownRemainingSec,
   getRoomService,
   isPlayerBannedFromRoom,
@@ -715,6 +715,8 @@ export function useRoom() {
         if (
           (mySeat.isTemporaryBot ||
             mySeat.isOnline === false ||
+            mySeat.isConnected === false ||
+            mySeat.status === 'disconnected' ||
             typeof mySeat.disconnectedAt === 'number' ||
             needsInitialSessionClaim) &&
           !intentionallyLeavingRef.current &&
@@ -778,6 +780,8 @@ export function useRoom() {
       mySeat &&
       (mySeat.isTemporaryBot ||
         mySeat.isOnline === false ||
+        mySeat.isConnected === false ||
+        mySeat.status === 'disconnected' ||
         typeof mySeat.disconnectedAt === 'number') &&
       (!mySeat.sessionId || mySeat.sessionId === tabSessionId) &&
       !reclaimInFlightRef.current
@@ -798,7 +802,7 @@ export function useRoom() {
     }
   }, [activeRoomCode, room, connectionStatus, deviceId, profile.id, service, tabSessionId]);
 
-  // Lightweight periodic presence heartbeat so live online state & stale-socket detection stay accurate
+  // Lightweight periodic presence heartbeat (5s) + instant mobile pagehide disconnect detection
   useEffect(() => {
     if (
       !activeRoomCode ||
@@ -816,6 +820,7 @@ export function useRoom() {
 
     const sendHeartbeat = () => {
       if (intentionallyLeavingRef.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void service.heartbeatPresence?.(activeRoomCode, profile.id, tabSessionId);
     };
 
@@ -828,19 +833,31 @@ export function useRoom() {
         sendHeartbeat();
       }
     };
+
+    const handlePageHide = () => {
+      if (intentionallyLeavingRef.current) return;
+      void service.markDisconnected?.(activeRoomCode, profile.id, tabSessionId);
+    };
+
     window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('pageshow', sendHeartbeat);
     window.addEventListener('online', sendHeartbeat);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
       window.clearInterval(intervalId);
       window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('pageshow', sendHeartbeat);
       window.removeEventListener('online', sendHeartbeat);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, [activeRoomCode, room?.code, room?.hostId, connectionStatus, profile.id, service, tabSessionId]);
 
-  // Automatic host failover watchdog when the room host disconnects or drops out
+  // Automatic host failover watchdog when the room host disconnects or heartbeat goes stale
   useEffect(() => {
     if (!activeRoomCode || !room || !service.transferHostIfTimedOut) return;
     const now = service.getServerNow ? service.getServerNow() : Date.now();
@@ -858,7 +875,9 @@ export function useRoom() {
       return;
     }
 
-    if (hostPlayer.id !== profile.id && isPlayerOffline(hostPlayer, now)) {
+    if (hostPlayer.id === profile.id) return;
+
+    if (isPlayerOffline(hostPlayer, now)) {
       const elapsed =
         typeof hostPlayer.disconnectedAt === 'number'
           ? Math.max(0, now - hostPlayer.disconnectedAt)
@@ -869,9 +888,19 @@ export function useRoom() {
       }, delayMs);
       return () => window.clearTimeout(timerId);
     }
+
+    if (typeof hostPlayer.lastSeen === 'number') {
+      const msUntilStale =
+        PRESENCE_STALE_HEARTBEAT_MS - Math.max(0, now - hostPlayer.lastSeen);
+      const timerId = window.setTimeout(() => {
+        void service.transferHostIfTimedOut?.(activeRoomCode);
+      }, Math.max(500, msUntilStale + 500));
+      return () => window.clearTimeout(timerId);
+    }
   }, [activeRoomCode, room, profile.id, service]);
 
-  // Grace-period sweeper: removes genuinely disconnected humans after grace period expires (never sweeps self)
+  // Seat-preserving presence sync: persists offline state on stale mobile heartbeats (>18s)
+  // and activates temporary bots in turn-based games (30s) so matches never hang — without deleting seats
   useEffect(() => {
     if (!activeRoomCode || !room || !service.sweepDisconnectedPlayers) return;
     if (connectionStatus !== 'connected') return;
@@ -884,28 +913,35 @@ export function useRoom() {
     for (const player of Object.values(room.players ?? {})) {
       if (player.id === profile.id) continue;
       if (player.isBot && !player.isTemporaryBot) continue;
-      if (player.isTemporaryBot && room.status === 'playing') continue;
+      if (player.isTemporaryBot) continue;
 
-      if (typeof player.disconnectedAt === 'number') {
-        const remaining =
-          PRESENCE_GRACE_PERIOD_MS - Math.max(0, now - player.disconnectedAt);
-        const candidateDelay = Math.max(300, remaining + 400);
-        earliestDelayMs =
-          earliestDelayMs === null
-            ? candidateDelay
-            : Math.min(earliestDelayMs, candidateDelay);
-      } else if (player.isOnline === false && typeof player.lastSeen === 'number') {
-        const remaining =
-          PRESENCE_GRACE_PERIOD_MS - Math.max(0, now - player.lastSeen);
-        const candidateDelay = Math.max(300, remaining + 400);
-        earliestDelayMs =
-          earliestDelayMs === null
-            ? candidateDelay
-            : Math.min(earliestDelayMs, candidateDelay);
+      const isMarkedOfflineInDb =
+        player.isOnline === false &&
+        player.isConnected === false &&
+        player.status === 'disconnected' &&
+        typeof player.disconnectedAt === 'number';
+
+      if (isMarkedOfflineInDb) {
+        if (room.status === 'playing' && typeof player.disconnectedAt === 'number') {
+          const remaining =
+            PRESENCE_TEMP_BOT_TAKEOVER_MS - Math.max(0, now - player.disconnectedAt);
+          const candidateDelay = Math.max(300, remaining + 400);
+          earliestDelayMs =
+            earliestDelayMs === null
+              ? candidateDelay
+              : Math.min(earliestDelayMs, candidateDelay);
+        }
+      } else if (
+        player.isOnline === false ||
+        player.isConnected === false ||
+        player.status === 'disconnected' ||
+        typeof player.disconnectedAt === 'number'
+      ) {
+        earliestDelayMs = earliestDelayMs === null ? 300 : Math.min(earliestDelayMs, 300);
       } else if (typeof player.lastSeen === 'number') {
         const remainingUntilStale =
           PRESENCE_STALE_HEARTBEAT_MS - Math.max(0, now - player.lastSeen);
-        const candidateDelay = Math.max(1000, remainingUntilStale + 1000);
+        const candidateDelay = Math.max(400, remainingUntilStale + 400);
         earliestDelayMs =
           earliestDelayMs === null
             ? candidateDelay
@@ -2990,6 +3026,8 @@ export function useRoom() {
       connectionStatus === 'disconnected' ||
       (connectionStatus === 'connecting' && Boolean(room)) ||
       mySeat?.isOnline === false ||
+      mySeat?.isConnected === false ||
+      mySeat?.status === 'disconnected' ||
       Boolean(mySeat?.disconnectedAt) ||
       Boolean(mySeat?.isTemporaryBot));
 

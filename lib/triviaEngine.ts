@@ -1,5 +1,6 @@
 import { normalizeSharedQuizCategoryId } from '../data/quizCategories';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { getConnectedOrBotPlayerIds } from './playerPresence';
 import { normalizeQuizDifficulty } from './quizDifficulty';
 import {
   mergeQuizPromptHistory,
@@ -49,7 +50,7 @@ export function haveAllActiveTriviaPlayersAnswered(
   players: Record<string, Player>,
   answers: Record<string, TriviaPlayerAnswer>,
 ): boolean {
-  const activeIds = Object.keys(players);
+  const activeIds = getConnectedOrBotPlayerIds(players);
   if (activeIds.length === 0) return false;
   return activeIds.every((id) => {
     const ans = answers[id];

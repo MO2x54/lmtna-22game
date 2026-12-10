@@ -6,6 +6,7 @@ import {
   WHO_AM_I_CHARACTERS,
 } from '../data/whoAmICharacters';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
+import { getConnectedOrBotPlayerIds } from './playerPresence';
 import { normalizeQuizDifficulty } from './quizDifficulty';
 import {
   filterFreshQuizItems,
@@ -608,7 +609,7 @@ export function haveAllActiveWhoAmIPlayersExhaustedGuesses(
   room: RoomState,
   game: WhoAmIGameState,
 ): boolean {
-  const activeIds = Object.keys(room.players ?? {});
+  const activeIds = getConnectedOrBotPlayerIds(room.players ?? {});
   if (activeIds.length === 0) return false;
   return activeIds.every(
     (pid) =>
