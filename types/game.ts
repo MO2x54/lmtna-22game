@@ -1922,6 +1922,8 @@ export interface AvatarOption {
   bgClass: string;
 }
 
+export type PlayerDeviceType = 'mobile' | 'desktop';
+
 export interface Player {
   id: string;
   name: string;
@@ -1929,6 +1931,7 @@ export interface Player {
   joinedAt: number;
   deviceId?: string;
   sessionId?: string;
+  deviceType?: PlayerDeviceType;
   isDemo?: boolean;
   isBot?: boolean;
   isTemporaryBot?: boolean;
@@ -2066,7 +2069,12 @@ export interface RoomService {
   getRoomSnapshot(code: string): Promise<RoomState | null>;
   getServerNow?(): number;
   reclaimDisconnectedPlayer?(code: string, player: Player): Promise<void>;
-  heartbeatPresence?(code: string, playerId: string, sessionId?: string): Promise<void>;
+  heartbeatPresence?(
+    code: string,
+    playerId: string,
+    sessionId?: string,
+    deviceType?: PlayerDeviceType,
+  ): Promise<void>;
   markDisconnected?(code: string, playerId: string, sessionId?: string): Promise<void>;
   sweepDisconnectedPlayers?(code: string, callerPlayerId?: string): Promise<void>;
   cancelPresence?(code: string, playerId: string): Promise<void>;

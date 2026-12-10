@@ -17,13 +17,23 @@ import {
   pickUnusedAvatarId,
 } from '../data/avatars';
 import {
+  DESKTOP_HOST_DISCONNECT_TIMEOUT_MS,
+  DESKTOP_STALE_HEARTBEAT_MS,
   HOST_DISCONNECT_TIMEOUT_MS,
+  MOBILE_GRACE_PERIOD_MS,
+  MOBILE_HOST_DISCONNECT_TIMEOUT_MS,
+  MOBILE_STALE_HEARTBEAT_MS,
   PRESENCE_GRACE_PERIOD_MS,
   PRESENCE_HEARTBEAT_INTERVAL_MS,
   PRESENCE_STALE_HEARTBEAT_MS,
   PRESENCE_TEMP_BOT_TAKEOVER_MS,
+  detectClientDeviceType,
   formatOfflineDurationArabic,
+  getHostDisconnectTimeoutMs,
+  getMobileAwaySinceMs,
   getOfflineElapsedSec,
+  getPlayerDeviceType,
+  getStaleHeartbeatMs,
   getSyncedServerNow,
   isPlayerOffline,
   setSyncedServerTimeOffset,
@@ -373,6 +383,7 @@ import type {
   MeenGameState,
   MeenSettings,
   Player,
+  PlayerDeviceType,
   ProverbsGameState,
   ProverbsQuestion,
   ProverbsRoundEntry,
@@ -434,13 +445,23 @@ export function normalizeRoomCode(raw: string): string {
 }
 
 export {
+  DESKTOP_HOST_DISCONNECT_TIMEOUT_MS,
+  DESKTOP_STALE_HEARTBEAT_MS,
   HOST_DISCONNECT_TIMEOUT_MS,
+  MOBILE_GRACE_PERIOD_MS,
+  MOBILE_HOST_DISCONNECT_TIMEOUT_MS,
+  MOBILE_STALE_HEARTBEAT_MS,
   PRESENCE_GRACE_PERIOD_MS,
   PRESENCE_HEARTBEAT_INTERVAL_MS,
   PRESENCE_STALE_HEARTBEAT_MS,
   PRESENCE_TEMP_BOT_TAKEOVER_MS,
+  detectClientDeviceType,
   formatOfflineDurationArabic,
+  getHostDisconnectTimeoutMs,
+  getMobileAwaySinceMs,
   getOfflineElapsedSec,
+  getPlayerDeviceType,
+  getStaleHeartbeatMs,
   getSyncedServerNow,
   isPlayerOffline,
 };
@@ -693,6 +714,7 @@ function restorePlayerFromTemporaryBot(
     joinedAt: existingPlayer.joinedAt,
     deviceId: incomingPlayer.deviceId ?? existingPlayer.deviceId,
     sessionId: incomingPlayer.sessionId ?? existingPlayer.sessionId,
+    deviceType: incomingPlayer.deviceType ?? existingPlayer.deviceType,
     isBot: false,
     isTemporaryBot: false,
     isOnline: true,
@@ -3450,8 +3472,18 @@ class FirebaseRoomService implements RoomService {
       if (snap.val() === true) {
         this.armOnDisconnectForKey(key);
         const latest = this.presenceMeta.get(key);
-        if (latest) {
-          void this.heartbeatPresence(latest.code, latest.playerId, latest.sessionId);
+        const clientDeviceType = detectClientDeviceType();
+        const isHiddenMobile =
+          clientDeviceType === 'mobile' &&
+          typeof document !== 'undefined' &&
+          document.visibilityState === 'hidden';
+        if (latest && !isHiddenMobile) {
+          void this.heartbeatPresence(
+            latest.code,
+            latest.playerId,
+            latest.sessionId,
+            clientDeviceType,
+          );
         }
       }
     });
@@ -3839,6 +3871,7 @@ class FirebaseRoomService implements RoomService {
     code: string,
     playerId: string,
     sessionId?: string,
+    deviceType?: PlayerDeviceType,
   ): Promise<void> {
     try {
       const nowServerMs = this.getServerNow();
@@ -3851,6 +3884,7 @@ class FirebaseRoomService implements RoomService {
         const { disconnectedAt: _drop, ...rest } = cur;
         return stripUndefined({
           ...rest,
+          deviceType: deviceType ?? cur.deviceType,
           isOnline: true,
           isConnected: true,
           status: 'connected',
@@ -3911,16 +3945,17 @@ class FirebaseRoomService implements RoomService {
           if (p.isBot && !p.isTemporaryBot) continue;
           if (callerPlayerId && p.id === callerPlayerId) continue;
 
+          const playerStaleMs = getStaleHeartbeatMs(p);
           const isStaleHeartbeat =
             typeof p.lastSeen === 'number' &&
-            nowServerMs - p.lastSeen >= PRESENCE_STALE_HEARTBEAT_MS;
+            nowServerMs - p.lastSeen >= playerStaleMs;
           const alreadyMarkedOffline =
             p.isOnline === false ||
             p.isConnected === false ||
             p.status === 'disconnected' ||
             typeof p.disconnectedAt === 'number';
 
-          // 1) Persist offline status when mobile TCP lagged and heartbeat went stale (>18s)
+          // 1) Persist offline status when heartbeat went stale past device threshold
           if (
             (isStaleHeartbeat || alreadyMarkedOffline) &&
             (p.isOnline !== false ||
@@ -3932,7 +3967,7 @@ class FirebaseRoomService implements RoomService {
               typeof p.disconnectedAt === 'number'
                 ? p.disconnectedAt
                 : typeof p.lastSeen === 'number'
-                  ? Math.min(nowServerMs, p.lastSeen + PRESENCE_STALE_HEARTBEAT_MS)
+                  ? Math.min(nowServerMs, p.lastSeen)
                   : nowServerMs;
             updatedPlayers[p.id] = {
               ...p,
@@ -4093,11 +4128,18 @@ class FirebaseRoomService implements RoomService {
         }
 
         if (!hostMissingOrPermanentBot && curHost) {
+          const hostTimeoutMs = getHostDisconnectTimeoutMs(curHost);
+          const awaySince =
+            getPlayerDeviceType(curHost) === 'mobile'
+              ? getMobileAwaySinceMs(curHost)
+              : typeof curHost.disconnectedAt === 'number'
+                ? curHost.disconnectedAt
+                : typeof curHost.lastSeen === 'number'
+                  ? curHost.lastSeen
+                  : null;
           const elapsedMs =
-            typeof curHost.disconnectedAt === 'number'
-              ? Math.max(0, nowServerMs - curHost.disconnectedAt)
-              : HOST_DISCONNECT_TIMEOUT_MS;
-          if (elapsedMs < HOST_DISCONNECT_TIMEOUT_MS - 300) {
+            awaySince !== null ? Math.max(0, nowServerMs - awaySince) : hostTimeoutMs;
+          if (elapsedMs < hostTimeoutMs - 300) {
             return currentRaw;
           }
         }
@@ -8473,11 +8515,18 @@ class FirebaseRoomService implements RoomService {
           }
         } else if (currentHost) {
           if (isPlayerOffline(currentHost, nowServerMs)) {
+            const hostTimeoutMs = getHostDisconnectTimeoutMs(currentHost);
+            const awaySince =
+              getPlayerDeviceType(currentHost) === 'mobile'
+                ? getMobileAwaySinceMs(currentHost)
+                : typeof currentHost.disconnectedAt === 'number'
+                  ? currentHost.disconnectedAt
+                  : typeof currentHost.lastSeen === 'number'
+                    ? currentHost.lastSeen
+                    : null;
             const elapsedMs =
-              typeof currentHost.disconnectedAt === 'number'
-                ? Math.max(0, nowServerMs - currentHost.disconnectedAt)
-                : HOST_DISCONNECT_TIMEOUT_MS;
-            if (elapsedMs >= HOST_DISCONNECT_TIMEOUT_MS) {
+              awaySince !== null ? Math.max(0, nowServerMs - awaySince) : hostTimeoutMs;
+            if (elapsedMs >= hostTimeoutMs) {
               void this.transferHostIfTimedOut(code);
             }
           }
@@ -8896,6 +8945,7 @@ class LocalRoomService implements RoomService {
     code: string,
     playerId: string,
     sessionId?: string,
+    deviceType?: PlayerDeviceType,
   ): Promise<void> {
     const rooms = this.readAllRooms();
     const existingRaw = rooms[code];
@@ -8913,6 +8963,7 @@ class LocalRoomService implements RoomService {
         ...existing.players,
         [playerId]: {
           ...rest,
+          deviceType: deviceType ?? seat.deviceType,
           isOnline: true,
           isConnected: true,
           status: 'connected',
@@ -8967,9 +9018,10 @@ class LocalRoomService implements RoomService {
       if (p.isBot && !p.isTemporaryBot) continue;
       if (callerPlayerId && p.id === callerPlayerId) continue;
 
+      const playerStaleMs = getStaleHeartbeatMs(p);
       const isStaleHeartbeat =
         typeof p.lastSeen === 'number' &&
-        now - p.lastSeen >= PRESENCE_STALE_HEARTBEAT_MS;
+        now - p.lastSeen >= playerStaleMs;
       const alreadyMarkedOffline =
         p.isOnline === false ||
         p.isConnected === false ||
@@ -8987,7 +9039,7 @@ class LocalRoomService implements RoomService {
           typeof p.disconnectedAt === 'number'
             ? p.disconnectedAt
             : typeof p.lastSeen === 'number'
-              ? Math.min(now, p.lastSeen + PRESENCE_STALE_HEARTBEAT_MS)
+              ? Math.min(now, p.lastSeen)
               : now;
         updatedPlayers[p.id] = {
           ...p,
@@ -9132,11 +9184,17 @@ class LocalRoomService implements RoomService {
     if (!hostMissingOrPermanentBot && !hostDisconnected) return;
 
     if (!hostMissingOrPermanentBot && curHost) {
-      const elapsedMs =
-        typeof curHost.disconnectedAt === 'number'
-          ? Math.max(0, now - curHost.disconnectedAt)
-          : HOST_DISCONNECT_TIMEOUT_MS;
-      if (elapsedMs < HOST_DISCONNECT_TIMEOUT_MS - 300) return;
+      const hostTimeoutMs = getHostDisconnectTimeoutMs(curHost);
+      const awaySince =
+        getPlayerDeviceType(curHost) === 'mobile'
+          ? getMobileAwaySinceMs(curHost)
+          : typeof curHost.disconnectedAt === 'number'
+            ? curHost.disconnectedAt
+            : typeof curHost.lastSeen === 'number'
+              ? curHost.lastSeen
+              : null;
+      const elapsedMs = awaySince !== null ? Math.max(0, now - awaySince) : hostTimeoutMs;
+      if (elapsedMs < hostTimeoutMs - 300) return;
     }
 
     const nextHostId =
