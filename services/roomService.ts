@@ -92,6 +92,7 @@ import {
 } from '../data/proverbsData';
 import { DEFAULT_ROYAL_RUMBLE_SETTINGS } from '../data/royalRumbleData';
 import { DEFAULT_WORD_RUSH_SETTINGS } from '../data/wordRushData';
+import { DEFAULT_REVERSED_WORDS_SETTINGS } from '../data/reversedWordsData';
 import { normalizeAutoAdvanceSec } from '../lib/autoAdvance';
 import {
   createNextBaraRoundPatch,
@@ -106,7 +107,6 @@ import {
   buildBalancedAssignments,
   createCodenamesPlayingPatch,
   createCodenamesTeamSetupState,
-  getTeamSpymasterId,
   isTeamSpymaster,
   normalizeCodenamesSettings,
   sanitizeAssignments,
@@ -308,6 +308,69 @@ import {
   normalizeWordRushGame,
   normalizeWordRushSettings,
 } from '../lib/wordRushEngine';
+import {
+  applyNextReversedWordsRound,
+  applyReversedWordsGuess,
+  createReversedWordsGamePatch,
+  normalizeReversedWordsGame,
+  normalizeReversedWordsSettings,
+  resolveReversedWordsRound,
+} from '../lib/reversedWordsEngine';
+import {
+  applyBilliardsCueBallPlacement,
+  applyBilliardsShotCommit,
+  applyBilliardsShotStart,
+  applyBilliardsTeamAssignment,
+  applyBilliardsTurnTimeout,
+  createBilliardsGamePatch,
+  DEFAULT_BILLIARDS_SETTINGS,
+  getBilliardsMaxPlayers,
+  getBilliardsMinPlayers,
+  normalizeBilliardsGame,
+  normalizeBilliardsSettings,
+  resolveBilliardsSpeedTimeout,
+} from '../lib/billiardsEngine';
+
+function getRoomMaxPlayersLimit(
+  room: Pick<RoomState, 'selectedGameId' | 'billiardsSettings'>,
+): number {
+  if (room.selectedGameId === 'billiards') {
+    return getBilliardsMaxPlayers(room.billiardsSettings);
+  }
+  return MEEN_ELAQRAB_MAX_PLAYERS;
+}
+
+function getRoomFullErrorForLimit(
+  room: Pick<RoomState, 'selectedGameId' | 'billiardsSettings'>,
+): string {
+  if (room.selectedGameId === 'billiards') {
+    return room.billiardsSettings?.playFormat === 'teams'
+      ? 'الحد الأقصى في بلياردو التيم (٢ ضد ٢) هو ٤ لاعبين.'
+      : 'الحد الأقصى في البلياردو الفردي (١ ضد ١) هو لاعبان فقط.';
+  }
+  return 'الغرفة ممتلئة حالياً (الحد الأقصى ١٦ لاعباً).';
+}
+
+function assertBilliardsMatchPlayerCount(room: RoomState): void {
+  if (room.selectedGameId !== 'billiards') return;
+  const minP = getBilliardsMinPlayers(room.billiardsSettings);
+  const maxP = getBilliardsMaxPlayers(room.billiardsSettings);
+  const count = Object.keys(room.players ?? {}).length;
+  if (count < minP) {
+    throw new Error(
+      room.billiardsSettings?.playFormat === 'teams'
+        ? 'تحتاج لعبة البلياردو في وضع التيم إلى ٤ لاعبين (٢ ضد ٢).'
+        : 'تحتاج لعبة البلياردو إلى لاعبين اثنين للبدء.',
+    );
+  }
+  if (count > maxP) {
+    throw new Error(
+      room.billiardsSettings?.playFormat === 'teams'
+        ? 'الحد الأقصى في وضع التيم هو ٤ لاعبين فقط.'
+        : 'الحد الأقصى في البلياردو الفردي (١ ضد ١) هو لاعبان فقط.',
+    );
+  }
+}
 import { sanitizeActiveGamesAfterPlayerRemoval } from '../lib/kickRecovery';
 import {
   formatTempBotName,
@@ -321,6 +384,7 @@ import {
   clearLocalUsedFlagsForRoom,
   clearLocalUsedMeenForRoom,
   clearLocalUsedProverbsForRoom,
+  clearLocalUsedReversedWordsForRoom,
   clearLocalUsedTriviaForRoom,
   clearLocalUsedWhoAmIForRoom,
   clearLocalUsedWyrForRoom,
@@ -336,6 +400,8 @@ import type {
   BankTradeOffer,
   BaraGameState,
   BaraSettings,
+  BilliardsSettings,
+  BilliardsTeamId,
   BotDifficulty,
   BuzzerAttemptEntry,
   BuzzerGameState,
@@ -388,6 +454,7 @@ import type {
   ProverbsQuestion,
   ProverbsRoundEntry,
   ProverbsSettings,
+  ReversedWordsSettings,
   RoomChatMessage,
   RoomService,
   RoomState,
@@ -482,6 +549,7 @@ const NON_DROPPABLE_MIDGAME_IDS = new Set<GameId>([
   'codenames',
   'telephone',
   'draw-guess',
+  'billiards',
 ]);
 
 function shouldReplaceLeaverWithBotInActiveGame(room: RoomState): boolean {
@@ -3273,6 +3341,12 @@ function normalizeRoom(data: RoomState): RoomState {
     royalRumbleGame: normalizeRoyalRumbleGame(data.royalRumbleGame),
     wordRushSettings: normalizeWordRushSettings(data.wordRushSettings),
     wordRushGame: normalizeWordRushGame(data.wordRushGame),
+    reversedWordsSettings: normalizeReversedWordsSettings(
+      data.reversedWordsSettings,
+    ),
+    reversedWordsGame: normalizeReversedWordsGame(data.reversedWordsGame),
+    billiardsSettings: normalizeBilliardsSettings(data.billiardsSettings),
+    billiardsGame: normalizeBilliardsGame(data.billiardsGame),
     scores: data.scores ?? {},
     chatMessages: normalizeChatMessages(data.chatMessages),
     usedBaraWords: data.usedBaraWords ?? [],
@@ -3307,6 +3381,7 @@ function normalizeRoom(data: RoomState): RoomState {
     usedFlagIds: normalizeStringArray(data.usedFlagIds),
     usedProverbIds: normalizeStringArray(data.usedProverbIds),
     usedRoyalRumblePromptIds: normalizeStringArray(data.usedRoyalRumblePromptIds),
+    usedReversedWordIds: normalizeStringArray(data.usedReversedWordIds),
     usedQuizPrompts: normalizeUsedQuizPromptsMap(data.usedQuizPrompts),
   };
 }
@@ -3626,6 +3701,10 @@ class FirebaseRoomService implements RoomService {
         royalRumbleGame: null,
         wordRushSettings: { ...DEFAULT_WORD_RUSH_SETTINGS },
         wordRushGame: null,
+        reversedWordsSettings: { ...DEFAULT_REVERSED_WORDS_SETTINGS },
+        reversedWordsGame: null,
+        billiardsSettings: { ...DEFAULT_BILLIARDS_SETTINGS },
+        billiardsGame: null,
         scores: { [player.id]: 0 },
         usedBaraWords: [],
         usedMeenQuestionIds: [],
@@ -3643,6 +3722,7 @@ class FirebaseRoomService implements RoomService {
         usedFlagIds: [],
         usedProverbIds: [],
         usedRoyalRumblePromptIds: [],
+        usedReversedWordIds: [],
         usedQuizPrompts: (() => {
           clearLocalUsedTriviaForRoom(code);
           clearLocalUsedBuzzerForRoom(code);
@@ -3652,6 +3732,7 @@ class FirebaseRoomService implements RoomService {
           clearLocalUsedWyrForRoom(code);
           clearLocalUsedWhoAmIForRoom(code);
           clearLocalUsedFlagsForRoom(code);
+          clearLocalUsedReversedWordsForRoom(code);
           const initial = { ...readLocalUsedQuizPrompts() };
           delete initial.trivia;
           delete initial.buzzer;
@@ -3661,6 +3742,7 @@ class FirebaseRoomService implements RoomService {
           delete initial['would-you-rather'];
           delete initial['who-am-i'];
           delete initial.flags;
+          delete initial['reversed-words'];
           return initial;
         })(),
       };
@@ -3700,8 +3782,9 @@ class FirebaseRoomService implements RoomService {
         duplicateDeviceIdsToRemove,
       } = validateAndResolveJoinTarget(existing, player);
 
-      if (!existingSeat && activePlayerCount >= MEEN_ELAQRAB_MAX_PLAYERS) {
-        throw new Error('الغرفة ممتلئة حالياً (الحد الأقصى ١٦ لاعباً).');
+      const maxAllowed = getRoomMaxPlayersLimit(existing);
+      if (!existingSeat && activePlayerCount >= maxAllowed) {
+        throw new Error(getRoomFullErrorForLimit(existing));
       }
 
       const now = this.getServerNow();
@@ -4691,6 +4774,38 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  async updateReversedWordsSettings(
+    code: string,
+    hostId: string,
+    settings: ReversedWordsSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      reversedWordsSettings: normalizeReversedWordsSettings(settings),
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateBilliardsSettings(
+    code: string,
+    hostId: string,
+    settings: BilliardsSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      billiardsSettings: normalizeBilliardsSettings(settings),
+      updatedAt: Date.now(),
+    });
+  }
+
   async startGame(code: string, hostId: string): Promise<void> {
     const snap = await get(this.roomRef(code));
     if (!snap.exists()) return;
@@ -4731,6 +4846,8 @@ class FirebaseRoomService implements RoomService {
       proverbsGame: null,
       royalRumbleGame: null,
       wordRushGame: null,
+      reversedWordsGame: null,
+      billiardsGame: null,
     };
 
     if (room.selectedGameId === 'bara-elsalfa') {
@@ -5052,6 +5169,34 @@ class FirebaseRoomService implements RoomService {
         status: 'playing',
         wordRushSettings: wrPatch.wordRushSettings,
         wordRushGame: wrPatch.wordRushGame,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'reversed-words') {
+      const rwPatch = createReversedWordsGamePatch(room, this.getServerNow());
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        reversedWordsSettings: rwPatch.reversedWordsSettings,
+        reversedWordsGame: rwPatch.reversedWordsGame,
+        usedReversedWordIds: rwPatch.usedReversedWordIds,
+        usedQuizPrompts: rwPatch.usedQuizPrompts,
+        scores: rwPatch.scores,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'billiards') {
+      assertBilliardsMatchPlayerCount(room);
+      const billiardsPatch = createBilliardsGamePatch(room, this.getServerNow());
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        billiardsSettings: billiardsPatch.billiardsSettings,
+        billiardsGame: billiardsPatch.billiardsGame,
         updatedAt: Date.now(),
       });
       return;
@@ -8245,6 +8390,290 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  // ---------- Reversed Words (الكلمات المعكوسة) ----------
+
+  async submitReversedWordsGuess(
+    code: string,
+    playerId: string,
+    text: string,
+  ): Promise<'won' | 'wrong' | 'locked' | 'ignored'> {
+    let outcome: 'won' | 'wrong' | 'locked' | 'ignored' = 'ignored';
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.reversedWordsGame;
+      if (!game || game.phase !== 'playing') {
+        outcome = 'ignored';
+        return currentRaw;
+      }
+      const res = applyReversedWordsGuess(
+        room,
+        game,
+        playerId,
+        text,
+        this.getServerNow(),
+      );
+      outcome = res.status;
+      if (res.reversedWordsGame === game) {
+        return currentRaw;
+      }
+      return stripUndefined({
+        ...room,
+        reversedWordsGame: res.reversedWordsGame,
+        scores: res.scores ?? room.scores,
+        updatedAt: Date.now(),
+      });
+    });
+    return outcome;
+  }
+
+  async revealReversedWordsRound(
+    code: string,
+    actorId: string,
+    timedOut = true,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.reversedWordsGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+      const now = this.getServerNow();
+      const canTimeoutResolve =
+        timedOut &&
+        Boolean(room.players?.[actorId]) &&
+        typeof game.roundEndsAt === 'number' &&
+        now >= game.roundEndsAt;
+      if (room.hostId !== actorId && !canTimeoutResolve) {
+        return currentRaw;
+      }
+      const res = resolveReversedWordsRound(room, game, timedOut);
+      return stripUndefined({
+        ...room,
+        reversedWordsGame: res.reversedWordsGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextReversedWordsRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.reversedWordsGame;
+      if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
+        return currentRaw;
+      }
+      return stripUndefined({
+        ...room,
+        reversedWordsGame: applyNextReversedWordsRound(game, this.getServerNow()),
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async restartReversedWordsGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createReversedWordsGamePatch(room, this.getServerNow());
+    await this.safeUpdate(code, {
+      status: 'playing',
+      reversedWordsSettings: patch.reversedWordsSettings,
+      reversedWordsGame: patch.reversedWordsGame,
+      usedReversedWordIds: patch.usedReversedWordIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Billiards (بلياردو) ----------
+
+  async setBilliardsPlayerTeam(
+    code: string,
+    actorId: string,
+    targetPlayerId: string,
+    team: BilliardsTeamId | null,
+  ): Promise<void> {
+    let validationError: Error | null = null;
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      validationError = null;
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      if (room.status !== 'lobby') return currentRaw;
+      try {
+        const nextSettings = applyBilliardsTeamAssignment(
+          room,
+          actorId,
+          targetPlayerId,
+          team,
+        );
+        return stripUndefined({
+          ...room,
+          billiardsSettings: nextSettings,
+          updatedAt: Date.now(),
+        });
+      } catch (err) {
+        validationError =
+          err instanceof Error ? err : new Error('تعذر تحديث الفريق.');
+        return currentRaw;
+      }
+    });
+    if (validationError) {
+      throw validationError;
+    }
+  }
+
+  async placeBilliardsCueBall(
+    code: string,
+    playerId: string,
+    x: number,
+    y: number,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.billiardsGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+      const nextGame = applyBilliardsCueBallPlacement(game, playerId, x, y);
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        billiardsGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async takeBilliardsShot(
+    code: string,
+    playerId: string,
+    payload: {
+      angle: number;
+      power: number;
+      cueStartX: number;
+      cueStartY: number;
+      spinX?: number;
+      spinY?: number;
+    },
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.billiardsGame;
+      if (!game || game.phase !== 'playing') return currentRaw;
+      const nextGame = applyBilliardsShotStart(
+        room,
+        game,
+        playerId,
+        payload,
+        this.getServerNow(),
+      );
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        billiardsGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async commitBilliardsShot(
+    code: string,
+    actorId: string,
+    shotId: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.billiardsGame;
+      if (!game || game.phase !== 'playing' || !game.activeShot) return currentRaw;
+      const now = this.getServerNow();
+      const canCommit =
+        game.activeShot.shooterId === actorId ||
+        (room.hostId === actorId &&
+          now >= game.activeShot.firedAt + game.activeShot.simDurationMs);
+      if (!canCommit) return currentRaw;
+      const res = applyBilliardsShotCommit(room, game, shotId, now);
+      if (res.billiardsGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        billiardsGame: res.billiardsGame,
+        scores: res.scores ?? room.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async passBilliardsTurnTimeout(
+    code: string,
+    actorId: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.billiardsGame;
+      if (!game || game.phase !== 'playing' || game.activeShot) return currentRaw;
+      const now = this.getServerNow();
+      const canPass =
+        room.hostId === actorId ||
+        game.turnPlayerId === actorId ||
+        Boolean(room.players?.[actorId]);
+      if (!canPass) return currentRaw;
+      const nextGame = applyBilliardsTurnTimeout(room, game, now);
+      if (nextGame === game) return currentRaw;
+      return stripUndefined({
+        ...room,
+        billiardsGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async finishBilliardsSpeedTimer(
+    code: string,
+    actorId: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return currentRaw;
+      const room = normalizeRoom(currentRaw);
+      const game = room.billiardsGame;
+      if (!game || game.phase !== 'playing' || game.mode !== 'speed-pool') {
+        return currentRaw;
+      }
+      const now = this.getServerNow();
+      const expired = typeof game.endsAt === 'number' && now >= game.endsAt;
+      if (room.hostId !== actorId && !(expired && room.players?.[actorId])) {
+        return currentRaw;
+      }
+      const res = resolveBilliardsSpeedTimeout(room, game, now);
+      return stripUndefined({
+        ...room,
+        billiardsGame: res.billiardsGame,
+        scores: res.scores ?? room.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async restartBilliardsGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    assertBilliardsMatchPlayerCount(room);
+    const patch = createBilliardsGamePatch(room, this.getServerNow());
+    await this.safeUpdate(code, {
+      status: 'playing',
+      billiardsSettings: patch.billiardsSettings,
+      billiardsGame: patch.billiardsGame,
+      updatedAt: Date.now(),
+    });
+  }
+
   // ---------- Lobby & Moderation ----------
 
   async returnToLobby(code: string, hostId: string): Promise<void> {
@@ -8283,6 +8712,8 @@ class FirebaseRoomService implements RoomService {
         proverbsGame: null,
         royalRumbleGame: null,
         wordRushGame: null,
+        reversedWordsGame: null,
+        billiardsGame: null,
         updatedAt: Date.now(),
       });
     });
@@ -8425,8 +8856,9 @@ class FirebaseRoomService implements RoomService {
     const room = normalizeRoom(snap.val() as RoomState);
     if (room.hostId !== hostId) return;
 
-    if (Object.keys(room.players).length >= MEEN_ELAQRAB_MAX_PLAYERS) {
-      throw new Error('الغرفة ممتلئة حالياً (الحد الأقصى ١٦ لاعباً).');
+    const maxAllowed = getRoomMaxPlayersLimit(room);
+    if (Object.keys(room.players).length >= maxAllowed) {
+      throw new Error(getRoomFullErrorForLimit(room));
     }
 
     const bot = createBotPlayerRecord(room.players, difficulty);
@@ -8744,6 +9176,10 @@ class LocalRoomService implements RoomService {
       royalRumbleGame: null,
       wordRushSettings: { ...DEFAULT_WORD_RUSH_SETTINGS },
       wordRushGame: null,
+      reversedWordsSettings: { ...DEFAULT_REVERSED_WORDS_SETTINGS },
+      reversedWordsGame: null,
+      billiardsSettings: { ...DEFAULT_BILLIARDS_SETTINGS },
+      billiardsGame: null,
       scores: { [player.id]: 0 },
       usedBaraWords: [],
       usedMeenQuestionIds: [],
@@ -8761,6 +9197,7 @@ class LocalRoomService implements RoomService {
       usedFlagIds: [],
       usedProverbIds: [],
       usedRoyalRumblePromptIds: [],
+      usedReversedWordIds: [],
       usedQuizPrompts: (() => {
         clearLocalUsedTriviaForRoom(code);
         clearLocalUsedBuzzerForRoom(code);
@@ -8770,6 +9207,7 @@ class LocalRoomService implements RoomService {
         clearLocalUsedWyrForRoom(code);
         clearLocalUsedWhoAmIForRoom(code);
         clearLocalUsedFlagsForRoom(code);
+        clearLocalUsedReversedWordsForRoom(code);
         const initial = { ...readLocalUsedQuizPrompts() };
         delete initial.trivia;
         delete initial.buzzer;
@@ -8779,6 +9217,7 @@ class LocalRoomService implements RoomService {
         delete initial['would-you-rather'];
         delete initial['who-am-i'];
         delete initial.flags;
+        delete initial['reversed-words'];
         return initial;
       })(),
     };
@@ -8815,8 +9254,9 @@ class LocalRoomService implements RoomService {
       duplicateDeviceIdsToRemove,
     } = validateAndResolveJoinTarget(existing, player);
 
-    if (!existingSeat && activePlayerCount >= MEEN_ELAQRAB_MAX_PLAYERS) {
-      throw new Error('الغرفة ممتلئة حالياً (الحد الأقصى ١٦ لاعباً).');
+    const maxAllowed = getRoomMaxPlayersLimit(existing);
+    if (!existingSeat && activePlayerCount >= maxAllowed) {
+      throw new Error(getRoomFullErrorForLimit(existing));
     }
 
     const now = Date.now();
@@ -9803,6 +10243,44 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  async updateReversedWordsSettings(
+    code: string,
+    hostId: string,
+    settings: ReversedWordsSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      reversedWordsSettings: normalizeReversedWordsSettings(settings),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateBilliardsSettings(
+    code: string,
+    hostId: string,
+    settings: BilliardsSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      billiardsSettings: normalizeBilliardsSettings(settings),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   async startGame(code: string, hostId: string): Promise<void> {
     const rooms = this.readAllRooms();
     const existingRaw = rooms[code];
@@ -9838,6 +10316,8 @@ class LocalRoomService implements RoomService {
       proverbsGame: null,
       royalRumbleGame: null,
       wordRushGame: null,
+      reversedWordsGame: null,
+      billiardsGame: null,
     };
 
     if (existing.selectedGameId === 'bara-elsalfa') {
@@ -10206,6 +10686,38 @@ class LocalRoomService implements RoomService {
         status: 'playing',
         wordRushSettings: wrPatch.wordRushSettings,
         wordRushGame: wrPatch.wordRushGame,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'reversed-words') {
+      const rwPatch = createReversedWordsGamePatch(existing, Date.now());
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        reversedWordsSettings: rwPatch.reversedWordsSettings,
+        reversedWordsGame: rwPatch.reversedWordsGame,
+        usedReversedWordIds: rwPatch.usedReversedWordIds,
+        usedQuizPrompts: rwPatch.usedQuizPrompts,
+        scores: rwPatch.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'billiards') {
+      assertBilliardsMatchPlayerCount(existing);
+      const billiardsPatch = createBilliardsGamePatch(existing, Date.now());
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        billiardsSettings: billiardsPatch.billiardsSettings,
+        billiardsGame: billiardsPatch.billiardsGame,
         updatedAt: Date.now(),
       };
       this.writeAllRooms(rooms, code);
@@ -13793,6 +14305,286 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  // ---------- Reversed Words (الكلمات المعكوسة) ----------
+
+  async submitReversedWordsGuess(
+    code: string,
+    playerId: string,
+    text: string,
+  ): Promise<'won' | 'wrong' | 'locked' | 'ignored'> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return 'ignored';
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.reversedWordsGame;
+    if (!game || game.phase !== 'playing') return 'ignored';
+
+    const now = Date.now();
+    const res = applyReversedWordsGuess(existing, game, playerId, text, now);
+    if (res.reversedWordsGame === game) return res.status;
+
+    rooms[code] = {
+      ...existing,
+      reversedWordsGame: res.reversedWordsGame,
+      scores: res.scores ?? existing.scores,
+      updatedAt: now,
+    };
+    this.writeAllRooms(rooms, code);
+    return res.status;
+  }
+
+  async revealReversedWordsRound(
+    code: string,
+    actorId: string,
+    timedOut = true,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.reversedWordsGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const now = Date.now();
+    const canTimeoutResolve =
+      timedOut &&
+      Boolean(existing.players?.[actorId]) &&
+      typeof game.roundEndsAt === 'number' &&
+      now >= game.roundEndsAt;
+    if (existing.hostId !== actorId && !canTimeoutResolve) return;
+
+    const res = resolveReversedWordsRound(existing, game, timedOut);
+    rooms[code] = {
+      ...existing,
+      reversedWordsGame: res.reversedWordsGame,
+      updatedAt: now,
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextReversedWordsRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.reversedWordsGame;
+    if (existing.hostId !== hostId || !game || game.phase !== 'round-results') {
+      return;
+    }
+
+    const now = Date.now();
+    rooms[code] = {
+      ...existing,
+      reversedWordsGame: applyNextReversedWordsRound(game, now),
+      updatedAt: now,
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartReversedWordsGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createReversedWordsGamePatch(existing, Date.now());
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      reversedWordsSettings: patch.reversedWordsSettings,
+      reversedWordsGame: patch.reversedWordsGame,
+      usedReversedWordIds: patch.usedReversedWordIds,
+      usedQuizPrompts: patch.usedQuizPrompts,
+      scores: patch.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Billiards (بلياردو) ----------
+
+  async setBilliardsPlayerTeam(
+    code: string,
+    actorId: string,
+    targetPlayerId: string,
+    team: BilliardsTeamId | null,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.status !== 'lobby') return;
+    const nextSettings = applyBilliardsTeamAssignment(
+      existing,
+      actorId,
+      targetPlayerId,
+      team,
+    );
+    rooms[code] = {
+      ...existing,
+      billiardsSettings: nextSettings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async placeBilliardsCueBall(
+    code: string,
+    playerId: string,
+    x: number,
+    y: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.billiardsGame;
+    if (!game || game.phase !== 'playing') return;
+    const nextGame = applyBilliardsCueBallPlacement(game, playerId, x, y);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      billiardsGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async takeBilliardsShot(
+    code: string,
+    playerId: string,
+    payload: {
+      angle: number;
+      power: number;
+      cueStartX: number;
+      cueStartY: number;
+      spinX?: number;
+      spinY?: number;
+    },
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.billiardsGame;
+    if (!game || game.phase !== 'playing') return;
+    const nextGame = applyBilliardsShotStart(
+      existing,
+      game,
+      playerId,
+      payload,
+      Date.now(),
+    );
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      billiardsGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async commitBilliardsShot(
+    code: string,
+    actorId: string,
+    shotId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.billiardsGame;
+    if (!game || game.phase !== 'playing' || !game.activeShot) return;
+    const now = Date.now();
+    const canCommit =
+      game.activeShot.shooterId === actorId ||
+      (existing.hostId === actorId &&
+        now >= game.activeShot.firedAt + game.activeShot.simDurationMs);
+    if (!canCommit) return;
+    const res = applyBilliardsShotCommit(existing, game, shotId, now);
+    if (res.billiardsGame === game) return;
+    rooms[code] = {
+      ...existing,
+      billiardsGame: res.billiardsGame,
+      scores: res.scores ?? existing.scores,
+      updatedAt: now,
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async passBilliardsTurnTimeout(
+    code: string,
+    actorId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.billiardsGame;
+    if (!game || game.phase !== 'playing' || game.activeShot) return;
+    if (
+      existing.hostId !== actorId &&
+      game.turnPlayerId !== actorId &&
+      !existing.players?.[actorId]
+    ) {
+      return;
+    }
+    const now = Date.now();
+    const nextGame = applyBilliardsTurnTimeout(existing, game, now);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      billiardsGame: nextGame,
+      updatedAt: now,
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async finishBilliardsSpeedTimer(
+    code: string,
+    actorId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.billiardsGame;
+    if (!game || game.phase !== 'playing' || game.mode !== 'speed-pool') return;
+    const now = Date.now();
+    const expired = typeof game.endsAt === 'number' && now >= game.endsAt;
+    if (existing.hostId !== actorId && !(expired && existing.players?.[actorId])) {
+      return;
+    }
+    const res = resolveBilliardsSpeedTimeout(existing, game, now);
+    rooms[code] = {
+      ...existing,
+      billiardsGame: res.billiardsGame,
+      scores: res.scores ?? existing.scores,
+      updatedAt: now,
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartBilliardsGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    assertBilliardsMatchPlayerCount(existing);
+    const patch = createBilliardsGamePatch(existing, Date.now());
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      billiardsSettings: patch.billiardsSettings,
+      billiardsGame: patch.billiardsGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   // ---------- Lobby & Moderation ----------
 
   async returnToLobby(code: string, hostId: string): Promise<void> {
@@ -13830,6 +14622,8 @@ class LocalRoomService implements RoomService {
       proverbsGame: null,
       royalRumbleGame: null,
       wordRushGame: null,
+      reversedWordsGame: null,
+      billiardsGame: null,
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);
@@ -13974,8 +14768,9 @@ class LocalRoomService implements RoomService {
     const existing = normalizeRoom(existingRaw);
     if (existing.hostId !== hostId) return;
 
-    if (Object.keys(existing.players).length >= MEEN_ELAQRAB_MAX_PLAYERS) {
-      throw new Error('الغرفة ممتلئة حالياً (الحد الأقصى ١٦ لاعباً).');
+    const maxAllowed = getRoomMaxPlayersLimit(existing);
+    if (Object.keys(existing.players).length >= maxAllowed) {
+      throw new Error(getRoomFullErrorForLimit(existing));
     }
 
     const bot = createBotPlayerRecord(existing.players, difficulty);
@@ -14018,7 +14813,7 @@ class LocalRoomService implements RoomService {
     const existing = normalizeRoom(existingRaw);
 
     const currentPlayers = Object.values(existing.players);
-    if (currentPlayers.length >= MEEN_ELAQRAB_MAX_PLAYERS) return;
+    if (currentPlayers.length >= getRoomMaxPlayersLimit(existing)) return;
 
     const usedNames = new Set(currentPlayers.map((p) => p.name));
     const usedAvatars = new Set(currentPlayers.map((p) => p.avatarId));

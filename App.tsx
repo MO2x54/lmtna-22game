@@ -55,6 +55,9 @@ export default function App() {
     updateProverbsSettings,
     updateRoyalRumbleSettings,
     updateWordRushSettings,
+    updateReversedWordsSettings,
+    updateBilliardsSettings,
+    setBilliardsPlayerTeam,
     startGame,
     startNextBaraRound,
     markBaraReady,
@@ -204,6 +207,16 @@ export default function App() {
     finalizeWordRushRound,
     nextWordRushRound,
     restartWordRushGame,
+    submitReversedWordsGuess,
+    revealReversedWordsRound,
+    nextReversedWordsRound,
+    restartReversedWordsGame,
+    placeBilliardsCueBall,
+    takeBilliardsShot,
+    commitBilliardsShot,
+    passBilliardsTurnTimeout,
+    finishBilliardsSpeedTimer,
+    restartBilliardsGame,
     returnToLobby,
     kickPlayer,
     banPlayer,
@@ -465,6 +478,9 @@ export default function App() {
               onUpdateProverbsSettings={updateProverbsSettings}
               onUpdateRoyalRumbleSettings={updateRoyalRumbleSettings}
               onUpdateWordRushSettings={updateWordRushSettings}
+              onUpdateReversedWordsSettings={updateReversedWordsSettings}
+              onUpdateBilliardsSettings={updateBilliardsSettings}
+              onSetBilliardsPlayerTeam={setBilliardsPlayerTeam}
               onAddCustomWyrQuestion={addCustomWyrQuestion}
               onStartGame={startGame}
               onKickPlayer={kickPlayer}
@@ -634,6 +650,16 @@ export default function App() {
               onFinalizeWordRushRound={finalizeWordRushRound}
               onNextWordRushRound={nextWordRushRound}
               onRestartWordRushGame={restartWordRushGame}
+              onSubmitReversedWordsGuess={submitReversedWordsGuess}
+              onRevealReversedWordsRound={revealReversedWordsRound}
+              onNextReversedWordsRound={nextReversedWordsRound}
+              onRestartReversedWordsGame={restartReversedWordsGame}
+              onPlaceBilliardsCueBall={placeBilliardsCueBall}
+              onTakeBilliardsShot={takeBilliardsShot}
+              onCommitBilliardsShot={commitBilliardsShot}
+              onPassBilliardsTurnTimeout={passBilliardsTurnTimeout}
+              onFinishBilliardsSpeedTimer={finishBilliardsSpeedTimer}
+              onRestartBilliardsGame={restartBilliardsGame}
               onReturnToLobby={returnToLobby}
               onLeaveRoom={leaveRoom}
               onKickPlayer={kickPlayer}

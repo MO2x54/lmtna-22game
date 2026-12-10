@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AVATARS } from '../data/avatars';
 import { hasPendingBotAction } from '../lib/botEngine';
+import { getServerNow } from '../lib/serverTime';
 import {
   subscribeToFirebaseConnection,
   type RealtimeConnectionStatus,
@@ -24,6 +25,8 @@ import {
 import type {
   BankSettings,
   BaraSettings,
+  BilliardsSettings,
+  BilliardsTeamId,
   BotDifficulty,
   BuzzerSettings,
   CodenamesRole,
@@ -44,6 +47,7 @@ import type {
   Player,
   PlayerProfile,
   ProverbsSettings,
+  ReversedWordsSettings,
   RoomState,
   RoyalRumbleJudgeAction,
   RoyalRumbleSettings,
@@ -2851,6 +2855,155 @@ export function useRoom() {
     }
   }, [activeRoomCode, profile.id, service]);
 
+  // ---------- Reversed Words (الكلمات المعكوسة) ----------
+
+  const updateReversedWordsSettings = useCallback(
+    async (settings: ReversedWordsSettings) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.updateReversedWordsSettings(
+        activeRoomCode,
+        profile.id,
+        settings,
+      );
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const submitReversedWordsGuess = useCallback(
+    async (text: string): Promise<'won' | 'wrong' | 'locked' | 'ignored'> => {
+      if (!activeRoomCode) return 'ignored';
+      const outcome = await service.submitReversedWordsGuess(
+        activeRoomCode,
+        profile.id,
+        text,
+      );
+      if (outcome === 'won') {
+        sound.correct();
+      } else if (outcome === 'wrong') {
+        sound.wrong();
+      }
+      return outcome;
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const revealReversedWordsRound = useCallback(
+    async (timedOut = true) => {
+      if (!activeRoomCode) return;
+      sound.reveal();
+      await service.revealReversedWordsRound(
+        activeRoomCode,
+        profile.id,
+        timedOut,
+      );
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const nextReversedWordsRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.startGame();
+    await service.nextReversedWordsRound(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const restartReversedWordsGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.restartReversedWordsGame(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء جولة جديدة.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
+  // ---------- Billiards (بلياردو) ----------
+
+  const updateBilliardsSettings = useCallback(
+    async (settings: BilliardsSettings) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.updateBilliardsSettings(
+        activeRoomCode,
+        profile.id,
+        settings,
+      );
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const setBilliardsPlayerTeam = useCallback(
+    async (targetPlayerId: string, team: BilliardsTeamId | null) => {
+      if (!activeRoomCode) return;
+      setError(null);
+      try {
+        sound.click();
+        await service.setBilliardsPlayerTeam(
+          activeRoomCode,
+          profile.id,
+          targetPlayerId,
+          team,
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'تعذر تغيير الفريق.');
+      }
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const placeBilliardsCueBall = useCallback(
+    async (x: number, y: number) => {
+      if (!activeRoomCode) return;
+      await service.placeBilliardsCueBall(activeRoomCode, profile.id, x, y);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const takeBilliardsShot = useCallback(
+    async (payload: {
+      angle: number;
+      power: number;
+      cueStartX: number;
+      cueStartY: number;
+      spinX?: number;
+      spinY?: number;
+    }) => {
+      if (!activeRoomCode) return;
+      await service.takeBilliardsShot(activeRoomCode, profile.id, payload);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const commitBilliardsShot = useCallback(
+    async (shotId: string) => {
+      if (!activeRoomCode) return;
+      await service.commitBilliardsShot(activeRoomCode, profile.id, shotId);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const passBilliardsTurnTimeout = useCallback(async () => {
+    if (!activeRoomCode) return;
+    await service.passBilliardsTurnTimeout(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const finishBilliardsSpeedTimer = useCallback(async () => {
+    if (!activeRoomCode) return;
+    await service.finishBilliardsSpeedTimer(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const restartBilliardsGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.restartBilliardsGame(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء مباراة جديدة.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
   // ---------- Lobby & Moderation ----------
 
   const returnToLobby = useCallback(async () => {
@@ -3025,6 +3178,8 @@ export function useRoom() {
     const isProverbs = room.selectedGameId === 'proverbs';
     const isRoyalRumble = room.selectedGameId === 'royal-rumble';
     const isWordRush = room.selectedGameId === 'word-rush';
+    const isReversedWords = room.selectedGameId === 'reversed-words';
+    const isBilliards = room.selectedGameId === 'billiards';
     let baseDelay = 2000;
     let jitterMax = 1400;
     if (isProgressiveDraw) {
@@ -3074,6 +3229,23 @@ export function useRoom() {
     } else if (isWordRush) {
       baseDelay = 1600;
       jitterMax = 900;
+    } else if (isReversedWords) {
+      const unlockAt = room.reversedWordsGame?.inputUnlockAt ?? 0;
+      const waitForRevealMs = Math.max(0, unlockAt - getServerNow());
+      baseDelay = waitForRevealMs + 1400;
+      jitterMax = 1300;
+    } else if (isBilliards) {
+      const shot = room.billiardsGame?.activeShot;
+      if (shot) {
+        baseDelay = Math.max(
+          150,
+          shot.firedAt + shot.simDurationMs + 220 - getServerNow(),
+        );
+        jitterMax = 1;
+      } else {
+        baseDelay = 1200;
+        jitterMax = 600;
+      }
     } else if (isBuzzer) {
       if (room.buzzerGame?.phase === 'answering') {
         baseDelay = 1100;
@@ -3091,7 +3263,11 @@ export function useRoom() {
       botTickInFlightRef.current = true;
       try {
         const changed = await service.runBotTick(room.code, profile.id);
-        if (!changed && !cancelled && (isBuzzer || isMazad)) {
+        if (
+          !changed &&
+          !cancelled &&
+          (isBuzzer || isMazad || isReversedWords || isBilliards)
+        ) {
           retryTimer = window.setTimeout(() => {
             if (!cancelled) {
               setBotRetryNonce((n) => n + 1);
@@ -3168,6 +3344,9 @@ export function useRoom() {
     updateProverbsSettings,
     updateRoyalRumbleSettings,
     updateWordRushSettings,
+    updateReversedWordsSettings,
+    updateBilliardsSettings,
+    setBilliardsPlayerTeam,
     startGame,
     startNextBaraRound,
     markBaraReady,
@@ -3327,6 +3506,16 @@ export function useRoom() {
     finalizeWordRushRound,
     nextWordRushRound,
     restartWordRushGame,
+    submitReversedWordsGuess,
+    revealReversedWordsRound,
+    nextReversedWordsRound,
+    restartReversedWordsGame,
+    placeBilliardsCueBall,
+    takeBilliardsShot,
+    commitBilliardsShot,
+    passBilliardsTurnTimeout,
+    finishBilliardsSpeedTimer,
+    restartBilliardsGame,
     returnToLobby,
     kickPlayer,
     banPlayer,
