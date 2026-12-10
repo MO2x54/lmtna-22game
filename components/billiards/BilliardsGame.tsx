@@ -303,19 +303,44 @@ export function BilliardsGame({
     lastSoundAtPerf: 0,
   });
 
+  const safePlayers = useMemo(() => (Array.isArray(players) ? players : []), [players]);
+  const safePlayerOrder = useMemo(
+    () => (Array.isArray(game?.playerOrder) ? game.playerOrder : []),
+    [game?.playerOrder],
+  );
+  const safeBalls = useMemo(
+    () => (Array.isArray(game?.balls) ? game.balls : []),
+    [game?.balls],
+  );
+  const safePocketedOrder = useMemo(
+    () => (Array.isArray(game?.pocketedOrder) ? game.pocketedOrder : []),
+    [game?.pocketedOrder],
+  );
+  const safePlayerGroups = game?.playerGroups ?? {};
+  const safePlayerScores = game?.playerScores ?? {};
+  const safePlayerShots = game?.playerShots ?? {};
+  const safePlayerPottedCount = game?.playerPottedCount ?? {};
+  const safePlayerStreaks = game?.playerStreaks ?? {};
+  const safeLastShotSummary = game?.lastShotSummary ?? null;
+  const safeLastShotPocketed = Array.isArray(safeLastShotSummary?.pocketedNumbers)
+    ? safeLastShotSummary.pocketedNumbers
+    : [];
+
   const playersMap = useMemo(() => {
     const map: Record<string, Player> = {};
-    for (const p of players) map[p.id] = p;
+    for (const p of safePlayers) {
+      if (p?.id) map[p.id] = p;
+    }
     return map;
-  }, [players]);
+  }, [safePlayers]);
 
   const orderedPlayers = useMemo(() => {
     const arr: Player[] = [];
-    for (const id of game.playerOrder) {
+    for (const id of safePlayerOrder) {
       if (playersMap[id]) arr.push(playersMap[id]);
     }
     return arr;
-  }, [game.playerOrder, playersMap]);
+  }, [safePlayerOrder, playersMap]);
 
   const isMyTurn =
     game.phase === 'playing' &&
@@ -377,7 +402,7 @@ export function BilliardsGame({
     const hasTurnTimer =
       !game.activeShot &&
       game.turnDurationSec > 0 &&
-      game.playerOrder.length > 1 &&
+      safePlayerOrder.length > 1 &&
       typeof game.turnEndsAt === 'number';
 
     if (!hasSpeedTimer && !hasTurnTimer) return;
@@ -423,7 +448,7 @@ export function BilliardsGame({
     game.turnEndsAt,
     game.turnPlayerId,
     game.shotCount,
-    game.playerOrder.length,
+    safePlayerOrder.length,
     isHost,
     currentPlayerId,
     onFinishSpeedTimer,
@@ -432,18 +457,18 @@ export function BilliardsGame({
   // Smart default initial aim angle pointing toward lowest / legal target ball on turn start
   useEffect(() => {
     if (!isMyTurn) return;
-    const cue = game.balls.find((b) => b.number === 0);
+    const cue = safeBalls.find((b) => b.number === 0);
     if (!cue || cue.pocketed) return;
 
     let target: BilliardsBallState | undefined;
     if (game.mode === 'nine-ball') {
-      const lowNum = getLowestObjectBallNumber(game.balls, 9);
-      target = game.balls.find((b) => b.number === lowNum && !b.pocketed);
+      const lowNum = getLowestObjectBallNumber(safeBalls, 9);
+      target = safeBalls.find((b) => b.number === lowNum && !b.pocketed);
     } else if (game.mode === 'eight-ball') {
       const legalNums = getEightBallTargetNumbers(game, currentPlayerId);
-      target = game.balls.find((b) => legalNums.includes(b.number) && !b.pocketed);
+      target = safeBalls.find((b) => legalNums.includes(b.number) && !b.pocketed);
     } else {
-      target = game.balls.find((b) => b.number !== 0 && !b.pocketed);
+      target = safeBalls.find((b) => b.number !== 0 && !b.pocketed);
     }
 
     if (target) {
@@ -474,13 +499,13 @@ export function BilliardsGame({
       return new Set(getEightBallTargetNumbers(game, game.turnPlayerId));
     }
     if (game.mode === 'nine-ball') {
-      const low = getLowestObjectBallNumber(game.balls, 9);
+      const low = getLowestObjectBallNumber(safeBalls, 9);
       return new Set(low !== null ? [low] : []);
     }
     return new Set(
-      game.balls.filter((b) => b.number !== 0 && !b.pocketed).map((b) => b.number),
+      safeBalls.filter((b) => b.number !== 0 && !b.pocketed).map((b) => b.number),
     );
-  }, [game.mode, game.balls, game.turnPlayerId, game.playerGroups]);
+  }, [game.mode, safeBalls, game.turnPlayerId, safePlayerGroups]);
   const legalTargetSetRef = useRef(legalTargetSet);
   legalTargetSetRef.current = legalTargetSet;
 
@@ -1510,38 +1535,38 @@ export function BilliardsGame({
     game.phase === 'playing' &&
     !game.activeShot &&
     turnTotalMs > 0 &&
-    game.playerOrder.length > 1 &&
+    safePlayerOrder.length > 1 &&
     typeof game.turnEndsAt === 'number'
       ? Math.max(0, game.turnEndsAt - nowMs)
       : null;
 
   const lowestNineBall =
-    game.mode === 'nine-ball' ? getLowestObjectBallNumber(game.balls, 9) : null;
+    game.mode === 'nine-ball' ? getLowestObjectBallNumber(safeBalls, 9) : null;
 
   const pocketedBallSet = useMemo(() => {
     const s = new Set<number>();
-    for (const b of game.balls) {
+    for (const b of safeBalls) {
       if (b.number !== 0 && b.pocketed) s.add(b.number);
     }
     return s;
-  }, [game.balls]);
+  }, [safeBalls]);
 
   const trayBalls = useMemo(() => {
-    if (Array.isArray(game.pocketedOrder) && game.pocketedOrder.length > 0) {
-      return game.pocketedOrder.filter((n) => pocketedBallSet.has(n));
+    if (safePocketedOrder.length > 0) {
+      return safePocketedOrder.filter((n) => pocketedBallSet.has(n));
     }
-    return game.balls
+    return safeBalls
       .filter((b) => b.number !== 0 && b.pocketed)
       .map((b) => b.number);
-  }, [game.pocketedOrder, game.balls, pocketedBallSet]);
+  }, [safePocketedOrder, safeBalls, pocketedBallSet]);
 
   const sortedFinishPlayers = useMemo(() => {
     return [...orderedPlayers].sort((a, b) => {
       if (a.id === game.winnerId) return -1;
       if (b.id === game.winnerId) return 1;
-      return (game.playerScores[b.id] ?? 0) - (game.playerScores[a.id] ?? 0);
+      return (safePlayerScores[b.id] ?? 0) - (safePlayerScores[a.id] ?? 0);
     });
-  }, [orderedPlayers, game.winnerId, game.playerScores]);
+  }, [orderedPlayers, game.winnerId, safePlayerScores]);
 
   const powerPct = isCancelPull ? 0 : Math.round(pullPower * 100);
   const spinApplied = Math.abs(spinX) > 0.08 || Math.abs(spinY) > 0.08;
@@ -1561,11 +1586,11 @@ export function BilliardsGame({
 
   const renderPlayerCard = (p: Player, alignEnd = false) => {
     const isTurn = game.phase === 'playing' && game.turnPlayerId === p.id;
-    const group = game.playerGroups?.[p.id];
-    const matchScore = game.playerScores?.[p.id] ?? 0;
-    const roomTotalScore = room.scores?.[p.id] ?? 0;
-    const potted = game.playerPottedCount?.[p.id] ?? 0;
-    const streak = game.playerStreaks?.[p.id] ?? 0;
+    const group = safePlayerGroups[p.id];
+    const matchScore = safePlayerScores[p.id] ?? 0;
+    const roomTotalScore = room?.scores?.[p.id] ?? 0;
+    const potted = safePlayerPottedCount[p.id] ?? 0;
+    const streak = safePlayerStreaks[p.id] ?? 0;
 
     const groupNumbers =
       group === 'solids'
@@ -1595,7 +1620,7 @@ export function BilliardsGame({
           turnDurationSec={game.turnDurationSec}
           turnRemainingMs={isTurn ? turnRemainingMs : null}
           turnTotalMs={turnTotalMs}
-          isMultiPlayer={game.playerOrder.length > 1}
+          isMultiPlayer={safePlayerOrder.length > 1}
         />
 
         <div className="min-w-0 flex-1 space-y-1">
@@ -1690,14 +1715,14 @@ export function BilliardsGame({
       game.phase === 'playing' &&
       members.some((m) => m.id === game.turnPlayerId);
     const teamGroup = members
-      .map((m) => game.playerGroups?.[m.id])
+      .map((m) => safePlayerGroups[m.id])
       .find(Boolean);
     const teamMatchScore = members.reduce(
-      (sum, m) => sum + (game.playerScores?.[m.id] ?? 0),
+      (sum, m) => sum + (safePlayerScores[m.id] ?? 0),
       0,
     );
     const teamPotted = members.reduce(
-      (sum, m) => sum + (game.playerPottedCount?.[m.id] ?? 0),
+      (sum, m) => sum + (safePlayerPottedCount[m.id] ?? 0),
       0,
     );
     const groupNumbers =
@@ -1800,7 +1825,7 @@ export function BilliardsGame({
                   turnDurationSec={game.turnDurationSec}
                   turnRemainingMs={isMemberTurn ? turnRemainingMs : null}
                   turnTotalMs={turnTotalMs}
-                  isMultiPlayer={game.playerOrder.length > 1}
+                  isMultiPlayer={safePlayerOrder.length > 1}
                 />
                 <div className="min-w-0 flex-1">
                   <p className="text-[11px] sm:text-xs font-bold text-white truncate">
@@ -1808,7 +1833,7 @@ export function BilliardsGame({
                   </p>
                   <p className="text-[10px] text-slate-400 tabular-nums truncate">
                     {m.id === currentPlayerId ? 'أنت · ' : ''}
-                    {room.scores?.[m.id] ?? 0} ن
+                    {room?.scores?.[m.id] ?? 0} ن
                   </p>
                 </div>
               </div>
@@ -1980,13 +2005,13 @@ export function BilliardsGame({
 
       {/* 2) Compact Turn / Ball-in-Hand / Foul Feedback Bar */}
       {game.phase === 'playing' &&
-        (game.ballInHand || game.lastShotSummary || isMyTurn) && (
+        (game.ballInHand || safeLastShotSummary || isMyTurn) && (
           <div
             role="status"
             className={`rounded-2xl border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm ${
               game.ballInHand && isMyTurn
                 ? 'bg-emerald-950/40 border-emerald-400/50 text-emerald-100'
-                : game.lastShotSummary?.foul
+                : safeLastShotSummary?.foul
                   ? 'bg-rose-950/35 border-rose-500/45 text-rose-100'
                   : isMyTurn
                     ? 'bg-[#131C20] border-sky-400/30 text-sky-100'
@@ -2001,29 +2026,29 @@ export function BilliardsGame({
                     الكرة الحرة: اسحب الكرة البيضاء للمكان المناسب ثم صوّب واسحب شريط القوة على اليسار.
                   </span>
                 </>
-              ) : game.lastShotSummary?.foul ? (
+              ) : safeLastShotSummary?.foul ? (
                 <>
                   <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" />
                   <span>
                     <strong className="font-bold">
-                      {game.lastShotSummary.shooterName}:
+                      {safeLastShotSummary.shooterName ?? 'لاعب'}:
                     </strong>{' '}
-                    {game.lastShotSummary.foulReason}
+                    {safeLastShotSummary.foulReason ?? 'فاول'}
                   </span>
                 </>
-              ) : game.lastShotSummary ? (
+              ) : safeLastShotSummary ? (
                 <>
                   <CheckCircle2 className="w-4 h-4 text-amber-300 shrink-0" />
                   <span>
                     <strong className="font-bold">
-                      {game.lastShotSummary.shooterName}
+                      {safeLastShotSummary.shooterName ?? 'لاعب'}
                     </strong>{' '}
-                    {game.lastShotSummary.pocketedNumbers.length > 0
-                      ? `أسقط الكرة رقم ${game.lastShotSummary.pocketedNumbers.join('، ')}`
+                    {safeLastShotPocketed.length > 0
+                      ? `أسقط الكرة رقم ${safeLastShotPocketed.join('، ')}`
                       : 'نفّذ ضربة بدون إسقاط'}
-                    {game.lastShotSummary.assignedGroup
+                    {safeLastShotSummary.assignedGroup
                       ? ` — حصل على ${
-                          game.lastShotSummary.assignedGroup === 'solids'
+                          safeLastShotSummary.assignedGroup === 'solids'
                             ? 'الكاملة (١–٧)'
                             : 'المخططة (٩–١٥)'
                         }`
@@ -2445,7 +2470,7 @@ export function BilliardsGame({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-white/[0.07]">
             {sortedFinishPlayers.map((p, idx) => {
               const avatar = getAvatarById(p.avatarId);
-              const totalRoomPts = room.scores?.[p.id] ?? 0;
+              const totalRoomPts = room?.scores?.[p.id] ?? 0;
               const pTeam = isTeamMatch ? game.playerTeams?.[p.id] : undefined;
               const isWinnerCard = game.winnerTeam
                 ? pTeam === game.winnerTeam
@@ -2486,14 +2511,14 @@ export function BilliardsGame({
                         )}
                       </div>
                       <p className="text-[11px] text-slate-400 tabular-nums">
-                        {game.playerPottedCount[p.id] ?? 0} كرة ·{' '}
-                        {game.playerShots[p.id] ?? 0} ضربة
+                        {safePlayerPottedCount[p.id] ?? 0} كرة ·{' '}
+                        {safePlayerShots[p.id] ?? 0} ضربة
                       </p>
                     </div>
                   </div>
                   <div className="text-left shrink-0">
                     <span className="font-mono text-base font-extrabold text-amber-300 tabular-nums block leading-none">
-                      {game.playerScores[p.id] ?? 0}
+                      {safePlayerScores[p.id] ?? 0}
                     </span>
                     <span className="text-[10px] text-slate-400 tabular-nums">
                       الغرفة: {totalRoomPts}

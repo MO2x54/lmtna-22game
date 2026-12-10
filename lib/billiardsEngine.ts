@@ -247,6 +247,52 @@ function coerceActiveShot(
   };
 }
 
+function toNumberArray(raw: unknown): number[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object'
+      ? Object.values(raw as Record<string, unknown>)
+      : [];
+  return list.filter(
+    (n): n is number => typeof n === 'number' && Number.isFinite(n),
+  );
+}
+
+function toStringArray(raw: unknown): string[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object'
+      ? Object.values(raw as Record<string, unknown>)
+      : [];
+  return list.filter((s): s is string => typeof s === 'string' && s.length > 0);
+}
+
+function toSafeRecord<T>(raw: unknown): Record<string, T> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  return raw as Record<string, T>;
+}
+
+function normalizeShotSummary(raw: unknown): BilliardsShotSummary | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Partial<BilliardsShotSummary>;
+  if (typeof s.id !== 'string' || !s.id) return null;
+  return {
+    id: s.id,
+    shooterId: typeof s.shooterId === 'string' ? s.shooterId : '',
+    shooterName: typeof s.shooterName === 'string' ? s.shooterName : 'لاعب',
+    pocketedNumbers: toNumberArray(s.pocketedNumbers),
+    foul: Boolean(s.foul),
+    foulReason: typeof s.foulReason === 'string' ? s.foulReason : null,
+    pointsDelta: safeFinite(s.pointsDelta, 0),
+    nextTurnId: typeof s.nextTurnId === 'string' ? s.nextTurnId : '',
+    assignedGroup:
+      s.assignedGroup === 'solids' || s.assignedGroup === 'stripes'
+        ? s.assignedGroup
+        : null,
+    at: safeFinite(s.at, Date.now()),
+  };
+}
+
 export function normalizeBilliardsGame(
   raw: Partial<BilliardsGameState> | null | undefined,
 ): BilliardsGameState | null {
@@ -255,11 +301,7 @@ export function normalizeBilliardsGame(
     raw.mode === 'nine-ball' || raw.mode === 'speed-pool'
       ? raw.mode
       : 'eight-ball';
-  const playerOrder = Array.isArray(raw.playerOrder)
-    ? raw.playerOrder
-    : raw.playerOrder && typeof raw.playerOrder === 'object'
-      ? Object.values(raw.playerOrder as Record<string, string>)
-      : [];
+  const playerOrder = toStringArray(raw.playerOrder);
   const inferredFormat: BilliardsPlayFormat =
     raw.playFormat === 'teams' ||
     (raw.playFormat !== 'one-vs-one' && playerOrder.length > 2)
@@ -271,11 +313,15 @@ export function normalizeBilliardsGame(
       : 90;
   const turnDurationSec = normalizeBilliardsTurnDuration(raw.turnDurationSec);
   const balls = coerceBilliardsBalls(raw.balls, mode);
-  const pocketedOrder = Array.isArray(raw.pocketedOrder)
-    ? raw.pocketedOrder.filter((n) => typeof n === 'number' && Number.isFinite(n))
-    : balls.filter((b) => b.number !== 0 && b.pocketed).map((b) => b.number);
+  const pocketedOrder =
+    raw.pocketedOrder !== undefined && raw.pocketedOrder !== null
+      ? toNumberArray(raw.pocketedOrder)
+      : balls.filter((b) => b.number !== 0 && b.pocketed).map((b) => b.number);
 
-  let playerTeams: Record<string, BilliardsTeamId> | undefined = raw.playerTeams;
+  let playerTeams: Record<string, BilliardsTeamId> | undefined =
+    raw.playerTeams && typeof raw.playerTeams === 'object' && !Array.isArray(raw.playerTeams)
+      ? raw.playerTeams
+      : undefined;
   if (inferredFormat === 'teams' && (!playerTeams || Object.keys(playerTeams).length === 0)) {
     playerTeams = {};
     playerOrder.forEach((pid, idx) => {
@@ -305,13 +351,13 @@ export function normalizeBilliardsGame(
     ballInHand: Boolean(raw.ballInHand),
     balls,
     pocketedOrder,
-    playerGroups: raw.playerGroups ?? {},
-    playerScores: raw.playerScores ?? {},
-    playerShots: raw.playerShots ?? {},
-    playerPottedCount: raw.playerPottedCount ?? {},
-    playerStreaks: raw.playerStreaks ?? {},
+    playerGroups: toSafeRecord<BilliardsGroup>(raw.playerGroups),
+    playerScores: toSafeRecord<number>(raw.playerScores),
+    playerShots: toSafeRecord<number>(raw.playerShots),
+    playerPottedCount: toSafeRecord<number>(raw.playerPottedCount),
+    playerStreaks: toSafeRecord<number>(raw.playerStreaks),
     activeShot: coerceActiveShot(raw.activeShot, balls),
-    lastShotSummary: raw.lastShotSummary ?? null,
+    lastShotSummary: normalizeShotSummary(raw.lastShotSummary),
     timerEnabled:
       typeof raw.timerEnabled === 'boolean'
         ? raw.timerEnabled
@@ -335,10 +381,11 @@ export function getLowestObjectBallNumber(
   balls: BilliardsBallState[],
   maxBall = 15,
 ): number | null {
+  const safeBalls = Array.isArray(balls) ? balls : [];
   let min: number | null = null;
-  for (let i = 0; i < balls.length; i++) {
-    const b = balls[i];
-    if (b.number === 0 || b.pocketed || b.number > maxBall) continue;
+  for (let i = 0; i < safeBalls.length; i++) {
+    const b = safeBalls[i];
+    if (!b || b.number === 0 || b.pocketed || b.number > maxBall) continue;
     if (min === null || b.number < min) {
       min = b.number;
     }
@@ -351,7 +398,8 @@ export function getEightBallTargetNumbers(
   playerId: string,
 ): number[] {
   const group = game.playerGroups?.[playerId];
-  const unpocketed = game.balls.filter((b) => b.number !== 0 && !b.pocketed);
+  const safeBalls = Array.isArray(game.balls) ? game.balls : [];
+  const unpocketed = safeBalls.filter((b) => b.number !== 0 && !b.pocketed);
 
   if (!group) {
     // Open table: any non-8 ball is legal
@@ -374,10 +422,11 @@ function pickNextTurnPlayerId(
   currentPlayerId: string,
   players?: Record<string, Player>,
 ): string {
+  const safeOrder = Array.isArray(playerOrder) ? playerOrder : [];
   const active = players
-    ? playerOrder.filter((id) => Boolean(players[id]))
-    : playerOrder;
-  const list = active.length > 0 ? active : playerOrder;
+    ? safeOrder.filter((id) => Boolean(players[id]))
+    : safeOrder;
+  const list = active.length > 0 ? active : safeOrder;
   if (list.length === 0) return currentPlayerId;
   const idx = list.indexOf(currentPlayerId);
   if (idx === -1) return list[0];
@@ -393,7 +442,8 @@ export function getBilliardsTeamMemberIds(
   team: BilliardsTeamId,
 ): string[] {
   if (game.playFormat !== 'teams') return [];
-  return game.playerOrder.filter((id) => game.playerTeams?.[id] === team);
+  const safeOrder = Array.isArray(game.playerOrder) ? game.playerOrder : [];
+  return safeOrder.filter((id) => game.playerTeams?.[id] === team);
 }
 
 export interface ResolvedBilliardsTeams {
@@ -726,10 +776,13 @@ export function applyBilliardsShotCommit(
     return { billiardsGame: game };
   }
 
+  const safeOrder = Array.isArray(game.playerOrder) ? game.playerOrder : [];
+  const safeBalls = Array.isArray(game.balls) ? game.balls : [];
+
   const shot = game.activeShot;
   const shooterId = shot.shooterId;
   const shooterName = room.players?.[shooterId]?.name ?? 'لاعب';
-  const sim = simulateBilliardsShot(game.balls, {
+  const sim = simulateBilliardsShot(safeBalls, {
     angle: shot.angle,
     power: shot.power,
     cueStartX: shot.cueStartX,
@@ -738,11 +791,13 @@ export function applyBilliardsShotCommit(
     spinY: shot.spinY,
   });
 
-  const pocketedNumbers = sim.pocketedEvents.map((e) => e.number);
+  const pocketedEvents = Array.isArray(sim.pocketedEvents) ? sim.pocketedEvents : [];
+  const pocketedNumbers = pocketedEvents.map((e) => e.number);
   const cueScratched = pocketedNumbers.includes(0);
   const pocketedObjectNums = pocketedNumbers.filter((n) => n !== 0);
 
-  let nextBalls = sim.settledBalls.map((b) => ({ ...b }));
+  const settledBalls = Array.isArray(sim.settledBalls) ? sim.settledBalls : safeBalls;
+  let nextBalls = settledBalls.map((b) => ({ ...b }));
   const nextGroups: Record<string, BilliardsGroup> = {
     ...(game.playerGroups ?? {}),
   };
@@ -775,7 +830,7 @@ export function applyBilliardsShotCommit(
     const preShotLegalTargets = getEightBallTargetNumbers(game, shooterId);
     const eightClearedBeforeShot =
       Boolean(shooterGroup) &&
-      !game.balls.some(
+      !safeBalls.some(
         (b) => !b.pocketed && getBallGroup(b.number) === shooterGroup,
       );
 
@@ -846,7 +901,7 @@ export function applyBilliardsShotCommit(
             : `فوز ${getBilliardsTeamLabel(oppTeam)} بعد إسقاط ${shooterName} الكرة رقم 8 مبكراً`;
         } else {
           const opponentId = pickNextTurnPlayerId(
-            game.playerOrder,
+            safeOrder,
             shooterId,
             room.players,
           );
@@ -876,7 +931,7 @@ export function applyBilliardsShotCommit(
           assignedGroup = pickedGroup;
           const oppGroup: BilliardsGroup =
             pickedGroup === 'solids' ? 'stripes' : 'solids';
-          for (const pid of game.playerOrder) {
+          for (const pid of safeOrder) {
             if (isTeamMatch && shooterTeam) {
               nextGroups[pid] =
                 game.playerTeams?.[pid] === shooterTeam ? pickedGroup : oppGroup;
@@ -915,7 +970,7 @@ export function applyBilliardsShotCommit(
       }
     }
   } else if (game.mode === 'nine-ball') {
-    const lowestTarget = getLowestObjectBallNumber(game.balls, 9);
+    const lowestTarget = getLowestObjectBallNumber(safeBalls, 9);
 
     if (cueScratched) {
       foul = true;
@@ -982,7 +1037,7 @@ export function applyBilliardsShotCommit(
       const afterScore = Math.max(0, beforeScore - 40);
       pointsDelta = afterScore - beforeScore;
       nextScores[shooterId] = afterScore;
-      keepTurn = game.playerOrder.length <= 1;
+      keepTurn = safeOrder.length <= 1;
     } else if (pocketedObjectNums.length > 0) {
       let earned = 0;
       let streak = nextStreaks[shooterId] ?? 0;
@@ -1000,7 +1055,7 @@ export function applyBilliardsShotCommit(
       keepTurn = true;
     } else {
       nextStreaks[shooterId] = 0;
-      keepTurn = game.playerOrder.length <= 1;
+      keepTurn = safeOrder.length <= 1;
     }
 
     // Check if all 15 object balls are cleared
@@ -1027,7 +1082,7 @@ export function applyBilliardsShotCommit(
           )[0] ?? shooterId;
         winReason = `تم مسح الطاولة بالكامل! الفوز لـ ${getBilliardsTeamLabel(winnerTeam)} (+${timeBonus} مكافأة وقت)`;
       } else {
-        const sortedByPoints = [...game.playerOrder].sort(
+        const sortedByPoints = [...safeOrder].sort(
           (a, b) => (nextScores[b] ?? 0) - (nextScores[a] ?? 0),
         );
         winnerId = sortedByPoints[0] ?? shooterId;
@@ -1052,7 +1107,7 @@ export function applyBilliardsShotCommit(
     ? shooterId
     : keepTurn
       ? shooterId
-      : pickNextTurnPlayerId(game.playerOrder, shooterId, room.players);
+      : pickNextTurnPlayerId(safeOrder, shooterId, room.players);
 
   const prevPocketedOrder = Array.isArray(game.pocketedOrder)
     ? game.pocketedOrder
@@ -1066,7 +1121,7 @@ export function applyBilliardsShotCommit(
   const nextPocketedOrder = [...prevPocketedOrder, ...newlyPocketedForTray];
 
   const hasTurnTimer =
-    !winnerId && game.turnDurationSec > 0 && game.playerOrder.length > 1;
+    !winnerId && game.turnDurationSec > 0 && safeOrder.length > 1;
 
   const summary: BilliardsShotSummary = {
     id: shot.id,
@@ -1142,13 +1197,14 @@ export function applyBilliardsTurnTimeout(
   nowMs = Date.now(),
 ): BilliardsGameState {
   if (game.phase !== 'playing' || game.activeShot) return game;
-  if (game.turnDurationSec <= 0 || game.playerOrder.length <= 1) return game;
+  const safeOrder = Array.isArray(game.playerOrder) ? game.playerOrder : [];
+  if (game.turnDurationSec <= 0 || safeOrder.length <= 1) return game;
   if (typeof game.turnEndsAt !== 'number' || nowMs < game.turnEndsAt) return game;
 
   const timedOutId = game.turnPlayerId;
   const timedOutName = room.players?.[timedOutId]?.name ?? 'اللاعب';
   const nextTurnId = pickNextTurnPlayerId(
-    game.playerOrder,
+    safeOrder,
     timedOutId,
     room.players,
   );
@@ -1205,18 +1261,23 @@ export function resolveBilliardsSpeedTimeout(
     }
   }
 
-  const order = workingGame.playerOrder;
+  const order = Array.isArray(workingGame.playerOrder)
+    ? workingGame.playerOrder
+    : [];
+  const safeScores = workingGame.playerScores ?? {};
+  const safePotted = workingGame.playerPottedCount ?? {};
+  const safeShots = workingGame.playerShots ?? {};
   const isTeamMatch = workingGame.playFormat === 'teams';
 
   if (isTeamMatch) {
     const teamAIds = getBilliardsTeamMemberIds(workingGame, 'A');
     const teamBIds = getBilliardsTeamMemberIds(workingGame, 'B');
     const sumA = teamAIds.reduce(
-      (s, id) => s + (workingGame.playerScores[id] ?? 0),
+      (s, id) => s + (safeScores[id] ?? 0),
       0,
     );
     const sumB = teamBIds.reduce(
-      (s, id) => s + (workingGame.playerScores[id] ?? 0),
+      (s, id) => s + (safeScores[id] ?? 0),
       0,
     );
     const winnerTeam: BilliardsTeamId = sumB > sumA ? 'B' : 'A';
@@ -1224,7 +1285,7 @@ export function resolveBilliardsSpeedTimeout(
     const winnerId =
       [...winMembers].sort(
         (a, b) =>
-          (workingGame.playerScores[b] ?? 0) - (workingGame.playerScores[a] ?? 0),
+          (safeScores[b] ?? 0) - (safeScores[a] ?? 0),
       )[0] ?? workingGame.turnPlayerId;
     const topTeamScore = winnerTeam === 'A' ? sumA : sumB;
     const nextRoomScores = { ...(roomScores ?? {}) };
@@ -1251,18 +1312,18 @@ export function resolveBilliardsSpeedTimeout(
 
   const sorted = [...order].sort((a, b) => {
     const scoreDiff =
-      (workingGame.playerScores[b] ?? 0) - (workingGame.playerScores[a] ?? 0);
+      (safeScores[b] ?? 0) - (safeScores[a] ?? 0);
     if (scoreDiff !== 0) return scoreDiff;
     const potDiff =
-      (workingGame.playerPottedCount[b] ?? 0) -
-      (workingGame.playerPottedCount[a] ?? 0);
+      (safePotted[b] ?? 0) -
+      (safePotted[a] ?? 0);
     if (potDiff !== 0) return potDiff;
-    return (workingGame.playerShots[a] ?? 0) - (workingGame.playerShots[b] ?? 0);
+    return (safeShots[a] ?? 0) - (safeShots[b] ?? 0);
   });
 
   const winnerId = sorted[0] ?? workingGame.turnPlayerId;
   const winnerName = room.players?.[winnerId]?.name ?? 'اللاعب';
-  const topScore = workingGame.playerScores[winnerId] ?? 0;
+  const topScore = safeScores[winnerId] ?? 0;
 
   const finalRoomScores =
     winnerId && order.length > 1
@@ -1299,7 +1360,8 @@ export function recoverBilliardsAfterPlayerRemoval(
 ): { billiardsGame: BilliardsGameState; scores?: Record<string, number> } | null {
   if (game.phase !== 'playing') return null;
 
-  const remainingOrder = game.playerOrder.filter((id) =>
+  const safeOrder = Array.isArray(game.playerOrder) ? game.playerOrder : [];
+  const remainingOrder = safeOrder.filter((id) =>
     Boolean(roomAfterRemoval.players?.[id]),
   );
 
@@ -1378,7 +1440,7 @@ export function recoverBilliardsAfterPlayerRemoval(
   const wasActive = game.turnPlayerId === removedPlayerId;
   const activeWasRemoved = game.activeShot?.shooterId === removedPlayerId;
 
-  if (!wasActive && !activeWasRemoved && remainingOrder.length === game.playerOrder.length) {
+  if (!wasActive && !activeWasRemoved && remainingOrder.length === safeOrder.length) {
     return null;
   }
 
@@ -1443,10 +1505,11 @@ function isSegmentObstructed(
   bx: number,
   by: number,
 ): boolean {
+  const safeBalls = Array.isArray(balls) ? balls : [];
   const clearance = BILLIARDS_BALL_RADIUS * 2 - 1.5;
-  for (let i = 0; i < balls.length; i++) {
-    const b = balls[i];
-    if (b.pocketed || ignoreNumbers.includes(b.number)) continue;
+  for (let i = 0; i < safeBalls.length; i++) {
+    const b = safeBalls[i];
+    if (!b || b.pocketed || ignoreNumbers.includes(b.number)) continue;
     const dist = distancePointToSegment(b.x, b.y, ax, ay, bx, by);
     if (dist < clearance) return true;
   }
@@ -1463,13 +1526,14 @@ export function chooseBilliardsBotShot(
   cueStartX: number;
   cueStartY: number;
 } {
-  const cueBall = game.balls.find((b) => b.number === 0);
+  const safeBalls = Array.isArray(game.balls) ? game.balls : [];
+  const cueBall = safeBalls.find((b) => b.number === 0);
   let cueX = cueBall && !cueBall.pocketed ? cueBall.x : BILLIARDS_HEAD_STRING_X;
   let cueY = cueBall && !cueBall.pocketed ? cueBall.y : BILLIARDS_TABLE_H / 2;
 
   // Break shot: aim briskly at apex ball with slight variation
   if (game.isBreakShot) {
-    const apex = game.balls.find((b) => !b.pocketed && b.number !== 0);
+    const apex = safeBalls.find((b) => !b.pocketed && b.number !== 0);
     const baseAngle = apex ? Math.atan2(apex.y - cueY, apex.x - cueX) : 0;
     const breakNoise =
       difficulty === 'easy'
@@ -1488,15 +1552,15 @@ export function chooseBilliardsBotShot(
   if (game.mode === 'eight-ball') {
     targetNums = getEightBallTargetNumbers(game, botId);
   } else if (game.mode === 'nine-ball') {
-    const low = getLowestObjectBallNumber(game.balls, 9);
+    const low = getLowestObjectBallNumber(safeBalls, 9);
     targetNums = low !== null ? [low] : [];
   } else {
-    targetNums = game.balls
+    targetNums = safeBalls
       .filter((b) => b.number !== 0 && !b.pocketed)
       .map((b) => b.number);
   }
 
-  const targetBalls = game.balls.filter(
+  const targetBalls = safeBalls.filter(
     (b) => !b.pocketed && targetNums.includes(b.number),
   );
 

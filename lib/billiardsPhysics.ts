@@ -300,6 +300,7 @@ export function stepBilliardsPhysicsTick(
   },
   callbacks?: StepTickCallbacks,
 ): boolean {
+  if (!Array.isArray(balls) || balls.length === 0) return false;
   const r = BILLIARDS_BALL_RADIUS;
   const twoR = r * 2;
   const twoR2 = twoR * twoR;
@@ -731,10 +732,11 @@ export function isValidCueBallPlacement(
   ) {
     return false;
   }
+  const safeBalls = Array.isArray(balls) ? balls : [];
   const minDist2 = (r * 2 + 1.5) * (r * 2 + 1.5);
-  for (let i = 0; i < balls.length; i++) {
-    const b = balls[i];
-    if (b.number === 0 || b.pocketed) continue;
+  for (let i = 0; i < safeBalls.length; i++) {
+    const b = safeBalls[i];
+    if (!b || b.number === 0 || b.pocketed) continue;
     const dx = b.x - x;
     const dy = b.y - y;
     if (dx * dx + dy * dy < minDist2) return false;
@@ -778,10 +780,11 @@ export function findSpotForResottedBall(
     candidates.push({ x: BILLIARDS_FOOT_SPOT_X + dx, y: BILLIARDS_FOOT_SPOT_Y });
     candidates.push({ x: BILLIARDS_FOOT_SPOT_X - dx, y: BILLIARDS_FOOT_SPOT_Y });
   }
+  const safeBalls = Array.isArray(balls) ? balls : [];
   for (const c of candidates) {
     if (c.x < r + 4 || c.x > BILLIARDS_TABLE_W - r - 4) continue;
-    const overlaps = balls.some((b) => {
-      if (b.number === targetBallNumber || b.pocketed) return false;
+    const overlaps = safeBalls.some((b) => {
+      if (!b || b.number === targetBallNumber || b.pocketed) return false;
       const dx = b.x - c.x;
       const dy = b.y - c.y;
       return dx * dx + dy * dy < minDist2;
@@ -853,9 +856,10 @@ export function raycastBilliardsAim(
     }
   }
 
-  for (let i = 0; i < balls.length; i++) {
-    const b = balls[i];
-    if (b.number === 0 || b.pocketed) continue;
+  const safeBalls = Array.isArray(balls) ? balls : [];
+  for (let i = 0; i < safeBalls.length; i++) {
+    const b = safeBalls[i];
+    if (!b || b.number === 0 || b.pocketed) continue;
     const ocX = b.x - cueX;
     const ocY = b.y - cueY;
     const proj = ocX * dx + ocY * dy;

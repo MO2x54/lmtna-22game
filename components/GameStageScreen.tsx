@@ -495,19 +495,21 @@ export function GameStageScreen({
     return () => window.clearInterval(id);
   }, []);
 
+  const safePlayers = useMemo(() => (Array.isArray(players) ? players : []), [players]);
+
   const offlineHumans = useMemo(
     () =>
-      players.filter(
+      safePlayers.filter(
         (p) => (!p.isBot || p.isTemporaryBot) && isPlayerOffline(p, presenceNowMs),
       ),
-    [players, presenceNowMs],
+    [safePlayers, presenceNowMs],
   );
 
   const playerNameMap = useMemo(() => {
     const map: Record<string, string> = {};
-    for (const p of players) map[p.id] = p.name;
+    for (const p of safePlayers) map[p.id] = p.name;
     return map;
-  }, [players]);
+  }, [safePlayers]);
 
   const showCue = (text: string, tone: 'turn' | 'buzz' | 'urgent') => {
     setStageCue({ id: Date.now(), text, tone });
@@ -532,31 +534,31 @@ export function GameStageScreen({
   const turnSignature = useMemo(() => {
     const gid = room.selectedGameId;
     if (gid === 'bank-alhaz' && room.bankGame && room.bankGame.phase !== 'finished') {
-      const turnPlayerId = room.bankGame.turnOrder[room.bankGame.currentTurnIndex] ?? '';
+      const turnPlayerId = room.bankGame.turnOrder?.[room.bankGame.currentTurnIndex] ?? '';
       return {
         playerId: turnPlayerId,
         key: `bank:${room.bankGame.turnCount}:${turnPlayerId}`,
       };
     }
     if (gid === 'ludo' && room.ludoGame && room.ludoGame.phase !== 'finished') {
-      const turnPlayerId = room.ludoGame.turnOrder[room.ludoGame.currentTurnIndex] ?? '';
+      const turnPlayerId = room.ludoGame.turnOrder?.[room.ludoGame.currentTurnIndex] ?? '';
       return {
         playerId: turnPlayerId,
         key: `ludo:${room.ludoGame.turnCount}:${turnPlayerId}`,
       };
     }
     if (gid === 'snakes-ladders' && room.snakesGame && room.snakesGame.phase !== 'finished') {
-      const turnPlayerId = room.snakesGame.turnOrder[room.snakesGame.currentTurnIndex] ?? '';
+      const turnPlayerId = room.snakesGame.turnOrder?.[room.snakesGame.currentTurnIndex] ?? '';
       return {
         playerId: turnPlayerId,
         key: `snakes:${room.snakesGame.turnCount}:${turnPlayerId}`,
       };
     }
     if (gid === 'domino' && room.dominoGame && room.dominoGame.phase === 'playing') {
-      const turnPlayerId = room.dominoGame.turnOrder[room.dominoGame.currentTurnIndex] ?? '';
+      const turnPlayerId = room.dominoGame.turnOrder?.[room.dominoGame.currentTurnIndex] ?? '';
       return {
         playerId: turnPlayerId,
-        key: `domino:${room.dominoGame.roundNumber}:${room.dominoGame.currentTurnIndex}:${turnPlayerId}:${room.dominoGame.chain.length}:${room.dominoGame.lastMove?.id ?? ''}`,
+        key: `domino:${room.dominoGame.roundNumber}:${room.dominoGame.currentTurnIndex}:${turnPlayerId}:${room.dominoGame.chain?.length ?? 0}:${room.dominoGame.lastMove?.id ?? ''}`,
       };
     }
     if (
@@ -564,10 +566,10 @@ export function GameStageScreen({
       room.spadesGame &&
       (room.spadesGame.phase === 'bidding' || room.spadesGame.phase === 'playing')
     ) {
-      const turnPlayerId = room.spadesGame.turnOrder[room.spadesGame.currentTurnIndex] ?? '';
+      const turnPlayerId = room.spadesGame.turnOrder?.[room.spadesGame.currentTurnIndex] ?? '';
       return {
         playerId: turnPlayerId,
-        key: `spades:${room.spadesGame.roundNumber}:${room.spadesGame.phase}:${room.spadesGame.currentTurnIndex}:${turnPlayerId}:${room.spadesGame.currentTrick.length}`,
+        key: `spades:${room.spadesGame.roundNumber}:${room.spadesGame.phase}:${room.spadesGame.currentTurnIndex}:${turnPlayerId}:${room.spadesGame.currentTrick?.length ?? 0}`,
       };
     }
     if (gid === 'shayeb' && room.shayebGame && room.shayebGame.phase === 'playing') {
@@ -799,7 +801,7 @@ export function GameStageScreen({
           onOpenGameGuide ? () => onOpenGameGuide('codenames') : undefined
         }
         onOpenPlayerManager={
-          isHost && players.length > 1
+          isHost && safePlayers.length > 1
             ? () => {
                 setConfirmModAction(null);
                 setKickModalOpen(true);
@@ -1288,11 +1290,11 @@ export function GameStageScreen({
             <Users className="w-4 h-4 text-red-400" />
             <span>اللاعبون المشاركون</span>
           </h2>
-          <span className="text-xs text-slate-400 tabular-nums">{players.length} لاعبين</span>
+          <span className="text-xs text-slate-400 tabular-nums">{safePlayers.length} لاعبين</span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
-          {players.map((player) => {
+          {safePlayers.map((player) => {
             const avatar = getAvatarById(player.avatarId);
             const playerIsHost = player.id === room.hostId;
             return (
@@ -1404,7 +1406,7 @@ export function GameStageScreen({
               )}
             </div>
 
-            {players.length > 1 && (
+            {safePlayers.length > 1 && (
               <button
                 type="button"
                 onClick={() => {
@@ -1422,7 +1424,7 @@ export function GameStageScreen({
                 ) : (
                   <Users className="w-3.5 h-3.5 text-red-400 shrink-0" />
                 )}
-                <span>إدارة اللاعبين ({players.length})</span>
+                <span>إدارة اللاعبين ({safePlayers.length})</span>
                 {offlineHumans.length > 0 && (
                   <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-100 tabular-nums">
                     {offlineHumans.length} غير متصل
@@ -1521,7 +1523,7 @@ export function GameStageScreen({
               </div>
 
               <ul className="space-y-2 max-h-[60svh] overflow-y-auto pl-0.5">
-                {players.map((player) => {
+                {safePlayers.map((player) => {
                   const avatar = getAvatarById(player.avatarId);
                   const isSelf = player.id === currentPlayerId;
                   const playerIsHost = player.id === room.hostId;
