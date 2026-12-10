@@ -3,6 +3,7 @@ import type {
   BilliardsBallState,
   BilliardsGameState,
   BilliardsGroup,
+  BilliardsLiveAim,
   BilliardsMode,
   BilliardsPlayFormat,
   BilliardsSettings,
@@ -243,7 +244,34 @@ function coerceActiveShot(
     spinX: Math.max(-1, Math.min(1, safeFinite(s.spinX, 0))),
     spinY: Math.max(-1, Math.min(1, safeFinite(s.spinY, 0))),
     firedAt: safeFinite(s.firedAt, Date.now()),
+    windupMs:
+      typeof s.windupMs === 'number' && Number.isFinite(s.windupMs)
+        ? Math.max(0, Math.min(2000, s.windupMs))
+        : 0,
     simDurationMs: Math.max(380, Math.min(18000, safeFinite(s.simDurationMs, 2500))),
+  };
+}
+
+function coerceLiveAim(rawAim: unknown): BilliardsLiveAim | null {
+  if (!rawAim || typeof rawAim !== 'object') return null;
+  const a = rawAim as Partial<BilliardsLiveAim>;
+  if (typeof a.playerId !== 'string' || !a.playerId) return null;
+  if (typeof a.angle !== 'number' || !Number.isFinite(a.angle)) return null;
+  const pullPower =
+    typeof a.pullPower === 'number' && Number.isFinite(a.pullPower)
+      ? Math.max(0, Math.min(1, a.pullPower))
+      : 0;
+  return {
+    playerId: a.playerId,
+    angle: a.angle,
+    pullPower,
+    ...(typeof a.cueX === 'number' && Number.isFinite(a.cueX)
+      ? { cueX: clampBallCoordX(a.cueX) }
+      : {}),
+    ...(typeof a.cueY === 'number' && Number.isFinite(a.cueY)
+      ? { cueY: clampBallCoordY(a.cueY) }
+      : {}),
+    updatedAt: safeFinite(a.updatedAt, Date.now()),
   };
 }
 
@@ -357,6 +385,7 @@ export function normalizeBilliardsGame(
     playerPottedCount: toSafeRecord<number>(raw.playerPottedCount),
     playerStreaks: toSafeRecord<number>(raw.playerStreaks),
     activeShot: coerceActiveShot(raw.activeShot, balls),
+    liveAim: coerceLiveAim(raw.liveAim),
     lastShotSummary: normalizeShotSummary(raw.lastShotSummary),
     timerEnabled:
       typeof raw.timerEnabled === 'boolean'
@@ -740,6 +769,9 @@ export function applyBilliardsShotStart(
     spinY,
   });
 
+  const shooter = room.players?.[playerId];
+  const isBotShooter = Boolean(shooter?.isBot || shooter?.isDemo);
+
   const activeShot: BilliardsActiveShot = {
     id: `shot_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
     shooterId: playerId,
@@ -750,6 +782,7 @@ export function applyBilliardsShotStart(
     spinX,
     spinY,
     firedAt: nowMs,
+    windupMs: isBotShooter ? 680 : 75,
     simDurationMs: sim.simDurationMs,
   };
 
@@ -757,6 +790,7 @@ export function applyBilliardsShotStart(
     ...game,
     balls: normalizedBalls,
     activeShot,
+    liveAim: null,
   };
 }
 
@@ -1152,6 +1186,7 @@ export function applyBilliardsShotCommit(
     playerPottedCount: nextPotted,
     playerStreaks: nextStreaks,
     activeShot: null,
+    liveAim: null,
     lastShotSummary: summary,
     winnerId,
     winnerTeam,
@@ -1227,6 +1262,7 @@ export function applyBilliardsTurnTimeout(
     turnPlayerId: nextTurnId,
     turnStartedAt: nowMs,
     turnEndsAt: nowMs + game.turnDurationSec * 1000,
+    liveAim: null,
     lastShotSummary: summary,
     shotCount: game.shotCount + 1,
   };

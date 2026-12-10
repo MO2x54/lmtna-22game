@@ -2960,6 +2960,21 @@ export function useRoom() {
     [activeRoomCode, profile.id, service],
   );
 
+  const syncBilliardsAim = useCallback(
+    async (
+      aim: {
+        angle: number;
+        pullPower: number;
+        cueX?: number;
+        cueY?: number;
+      } | null,
+    ) => {
+      if (!activeRoomCode) return;
+      await service.syncBilliardsAim(activeRoomCode, profile.id, aim);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
   const takeBilliardsShot = useCallback(
     async (payload: {
       angle: number;
@@ -3239,7 +3254,7 @@ export function useRoom() {
       if (shot) {
         baseDelay = Math.max(
           150,
-          shot.firedAt + shot.simDurationMs + 220 - getServerNow(),
+          shot.firedAt + (shot.windupMs ?? 0) + shot.simDurationMs + 220 - getServerNow(),
         );
         jitterMax = 1;
       } else {
@@ -3511,6 +3526,7 @@ export function useRoom() {
     nextReversedWordsRound,
     restartReversedWordsGame,
     placeBilliardsCueBall,
+    syncBilliardsAim,
     takeBilliardsShot,
     commitBilliardsShot,
     passBilliardsTurnTimeout,

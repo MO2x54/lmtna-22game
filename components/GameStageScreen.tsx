@@ -274,6 +274,14 @@ interface GameStageScreenProps {
   onNextReversedWordsRound: () => Promise<void> | void;
   onRestartReversedWordsGame: () => Promise<void> | void;
   onPlaceBilliardsCueBall: (x: number, y: number) => Promise<void> | void;
+  onSyncBilliardsAim: (
+    aim: {
+      angle: number;
+      pullPower: number;
+      cueX?: number;
+      cueY?: number;
+    } | null,
+  ) => Promise<void> | void;
   onTakeBilliardsShot: (payload: {
     angle: number;
     power: number;
@@ -456,6 +464,7 @@ export function GameStageScreen({
   onNextReversedWordsRound,
   onRestartReversedWordsGame,
   onPlaceBilliardsCueBall,
+  onSyncBilliardsAim,
   onTakeBilliardsShot,
   onCommitBilliardsShot,
   onPassBilliardsTurnTimeout,
@@ -1188,6 +1197,7 @@ export function GameStageScreen({
         currentPlayerId={currentPlayerId}
         isHost={isHost}
         onPlaceCueBall={onPlaceBilliardsCueBall}
+        onSyncAim={onSyncBilliardsAim}
         onTakeShot={onTakeBilliardsShot}
         onCommitShot={onCommitBilliardsShot}
         onPassTurnTimeout={onPassBilliardsTurnTimeout}
@@ -1366,7 +1376,13 @@ export function GameStageScreen({
 
       {isHost && !(room.selectedGameId === 'codenames' && room.codenamesGame) && (
         <div className="border-b border-white/[0.06] bg-[#0E1016]/80">
-          <div className="max-w-[1440px] mx-auto px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div
+            className={`max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 ${
+              room.selectedGameId === 'billiards'
+                ? 'px-2.5 sm:px-6 py-1.5 sm:py-2.5'
+                : 'px-3.5 sm:px-6 py-2.5 sm:py-3'
+            }`}
+          >
             <div className="flex flex-wrap items-center gap-2">
               {confirmReturnLobby ? (
                 <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-[#15171E] border border-amber-400/45 p-1 shadow-md">
@@ -1398,7 +1414,11 @@ export function GameStageScreen({
                     sound.click();
                     setConfirmReturnLobby(true);
                   }}
-                  className="min-h-[38px] px-3.5 rounded-xl bg-[#15171E] hover:bg-white/[0.08] border border-white/12 hover:border-red-500/45 text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                  className={`${
+                    room.selectedGameId === 'billiards'
+                      ? 'min-h-[32px] sm:min-h-[38px] px-2.5 sm:px-3.5'
+                      : 'min-h-[38px] px-3.5'
+                  } rounded-xl bg-[#15171E] hover:bg-white/[0.08] border border-white/12 hover:border-red-500/45 text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait`}
                 >
                   <ArrowRight className="w-3.5 h-3.5 text-red-400 shrink-0" />
                   <span>{isReturningToLobby ? 'جاري الرجوع للوبي...' : 'رجوع للوبي'}</span>
@@ -1413,7 +1433,11 @@ export function GameStageScreen({
                   setConfirmModAction(null);
                   setKickModalOpen(true);
                 }}
-                className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`${
+                  room.selectedGameId === 'billiards'
+                    ? 'min-h-[32px] sm:min-h-[38px] px-2.5 sm:px-3.5'
+                    : 'min-h-[38px] px-3.5'
+                } rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   offlineHumans.length > 0
                     ? 'bg-rose-500/15 border-rose-400/45 text-rose-100 hover:bg-rose-500/25'
                     : 'bg-[#15171E] border-white/10 hover:border-red-500/45 text-slate-200 hover:text-red-200'

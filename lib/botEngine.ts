@@ -777,7 +777,10 @@ export function hasPendingBotAction(room: RoomState | null): boolean {
     if (game.activeShot) {
       return (
         getServerNow() >=
-        game.activeShot.firedAt + game.activeShot.simDurationMs + 150
+        game.activeShot.firedAt +
+          (game.activeShot.windupMs ?? 0) +
+          game.activeShot.simDurationMs +
+          150
       );
     }
     const activeId = game.turnPlayerId;
@@ -1142,7 +1145,13 @@ export function applySingleBotTick(room: RoomState): {
     const nowMs = getServerNow();
 
     if (game.activeShot) {
-      if (nowMs >= game.activeShot.firedAt + game.activeShot.simDurationMs + 150) {
+      if (
+        nowMs >=
+        game.activeShot.firedAt +
+          (game.activeShot.windupMs ?? 0) +
+          game.activeShot.simDurationMs +
+          150
+      ) {
         const committed = applyBilliardsShotCommit(
           room,
           game,

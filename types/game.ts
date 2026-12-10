@@ -2061,8 +2061,19 @@ export interface BilliardsActiveShot {
   spinX?: number;
   spinY?: number;
   firedAt: number;
+  /** Pre-impact cue windup/strike duration in ms (longer for bots so players see cue aim & pullback) */
+  windupMs?: number;
   /** Deterministic simulation length in ms so host watchdog can safely commit if shooter drops */
   simDurationMs: number;
+}
+
+export interface BilliardsLiveAim {
+  playerId: string;
+  angle: number;
+  pullPower: number;
+  cueX?: number;
+  cueY?: number;
+  updatedAt: number;
 }
 
 export interface BilliardsShotSummary {
@@ -2105,6 +2116,8 @@ export interface BilliardsGameState {
   playerStreaks: Record<string, number>;
   /** Pending or currently animating shot synced via Firebase */
   activeShot: BilliardsActiveShot | null;
+  /** Ephemeral throttled live aim & pullback preview of the active shooter */
+  liveAim?: BilliardsLiveAim | null;
   lastShotSummary: BilliardsShotSummary | null;
   timerEnabled?: boolean;
   endsAt: number | null;
@@ -2794,6 +2807,16 @@ export interface RoomService {
     playerId: string,
     x: number,
     y: number,
+  ): Promise<void>;
+  syncBilliardsAim(
+    code: string,
+    playerId: string,
+    aim: {
+      angle: number;
+      pullPower: number;
+      cueX?: number;
+      cueY?: number;
+    } | null,
   ): Promise<void>;
   takeBilliardsShot(
     code: string,

@@ -213,6 +213,7 @@ export default function App() {
     nextReversedWordsRound,
     restartReversedWordsGame,
     placeBilliardsCueBall,
+    syncBilliardsAim,
     takeBilliardsShot,
     commitBilliardsShot,
     passBilliardsTurnTimeout,
@@ -662,6 +663,7 @@ export default function App() {
                 onNextReversedWordsRound={nextReversedWordsRound}
                 onRestartReversedWordsGame={restartReversedWordsGame}
                 onPlaceBilliardsCueBall={placeBilliardsCueBall}
+                onSyncBilliardsAim={syncBilliardsAim}
                 onTakeBilliardsShot={takeBilliardsShot}
                 onCommitBilliardsShot={commitBilliardsShot}
                 onPassBilliardsTurnTimeout={passBilliardsTurnTimeout}

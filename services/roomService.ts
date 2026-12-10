@@ -8550,6 +8550,41 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  async syncBilliardsAim(
+    code: string,
+    playerId: string,
+    aim: {
+      angle: number;
+      pullPower: number;
+      cueX?: number;
+      cueY?: number;
+    } | null,
+  ): Promise<void> {
+    if (!aim) {
+      await this.safeUpdate(code, {
+        'billiardsGame/liveAim': null,
+      });
+      return;
+    }
+    const payload = stripUndefined({
+      playerId,
+      angle: Number.isFinite(aim.angle) ? Math.round(aim.angle * 1000) / 1000 : 0,
+      pullPower: Number.isFinite(aim.pullPower)
+        ? Math.max(0, Math.min(1, Math.round(aim.pullPower * 100) / 100))
+        : 0,
+      ...(typeof aim.cueX === 'number' && Number.isFinite(aim.cueX)
+        ? { cueX: Math.round(aim.cueX * 10) / 10 }
+        : {}),
+      ...(typeof aim.cueY === 'number' && Number.isFinite(aim.cueY)
+        ? { cueY: Math.round(aim.cueY * 10) / 10 }
+        : {}),
+      updatedAt: this.getServerNow(),
+    });
+    await this.safeUpdate(code, {
+      'billiardsGame/liveAim': payload,
+    });
+  }
+
   async takeBilliardsShot(
     code: string,
     playerId: string,
@@ -8597,7 +8632,10 @@ class FirebaseRoomService implements RoomService {
       const canCommit =
         game.activeShot.shooterId === actorId ||
         (room.hostId === actorId &&
-          now >= game.activeShot.firedAt + game.activeShot.simDurationMs);
+          now >=
+            game.activeShot.firedAt +
+              (game.activeShot.windupMs ?? 0) +
+              game.activeShot.simDurationMs);
       if (!canCommit) return currentRaw;
       const res = applyBilliardsShotCommit(room, game, shotId, now);
       if (res.billiardsGame === game) return currentRaw;
@@ -14454,6 +14492,49 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  async syncBilliardsAim(
+    code: string,
+    playerId: string,
+    aim: {
+      angle: number;
+      pullPower: number;
+      cueX?: number;
+      cueY?: number;
+    } | null,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.billiardsGame;
+    if (!game || game.phase !== 'playing' || game.activeShot) return;
+    if (game.turnPlayerId !== playerId) return;
+    rooms[code] = {
+      ...existing,
+      billiardsGame: {
+        ...game,
+        liveAim: aim
+          ? {
+              playerId,
+              angle: Number.isFinite(aim.angle) ? Math.round(aim.angle * 1000) / 1000 : 0,
+              pullPower: Number.isFinite(aim.pullPower)
+                ? Math.max(0, Math.min(1, Math.round(aim.pullPower * 100) / 100))
+                : 0,
+              ...(typeof aim.cueX === 'number' && Number.isFinite(aim.cueX)
+                ? { cueX: Math.round(aim.cueX * 10) / 10 }
+                : {}),
+              ...(typeof aim.cueY === 'number' && Number.isFinite(aim.cueY)
+                ? { cueY: Math.round(aim.cueY * 10) / 10 }
+                : {}),
+              updatedAt: Date.now(),
+            }
+          : null,
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   async takeBilliardsShot(
     code: string,
     playerId: string,
@@ -14503,7 +14584,10 @@ class LocalRoomService implements RoomService {
     const canCommit =
       game.activeShot.shooterId === actorId ||
       (existing.hostId === actorId &&
-        now >= game.activeShot.firedAt + game.activeShot.simDurationMs);
+        now >=
+          game.activeShot.firedAt +
+            (game.activeShot.windupMs ?? 0) +
+            game.activeShot.simDurationMs);
     if (!canCommit) return;
     const res = applyBilliardsShotCommit(existing, game, shotId, now);
     if (res.billiardsGame === game) return;
