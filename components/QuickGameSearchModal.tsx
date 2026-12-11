@@ -90,6 +90,14 @@ export function QuickGameSearchModal({
               <input
                 ref={inputRef}
                 type="text"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                aria-autocomplete="none"
+                data-form-type="other"
+                data-lpignore="true"
+                data-1p-ignore="true"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="ابحث باسم اللعبة أو نوعها (مثلاً: أعلام، رسم، ورق، ذكاء)..."

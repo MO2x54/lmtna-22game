@@ -362,6 +362,7 @@ export function MeenElaqrabGame({
                     aria-autocomplete="none"
                     data-form-type="other"
                     data-lpignore="true"
+                    data-1p-ignore="true"
                     enterKeyHint="send"
                     value={rawInput}
                     onChange={(e) => setRawInput(e.target.value)}

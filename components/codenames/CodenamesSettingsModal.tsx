@@ -559,6 +559,14 @@ export function CodenamesSettingsModal({
                       <input
                         id="codenames-nickname-input"
                         type="text"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        aria-autocomplete="none"
+                        data-form-type="other"
+                        data-lpignore="true"
+                        data-1p-ignore="true"
                         maxLength={18}
                         value={nickname}
                         onChange={(e) => setNickname(e.target.value)}

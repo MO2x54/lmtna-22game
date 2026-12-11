@@ -163,7 +163,14 @@ export function HomeScreen({
                   onChange={(e) => onNameChange(e.target.value)}
                   placeholder="اكتب اسمك هنا (مثلاً: مازن)"
                   maxLength={18}
-                  autoComplete="nickname"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  aria-autocomplete="none"
+                  data-form-type="other"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   className="w-full h-13 px-4 rounded-2xl bg-[#0F1117] border border-white/10 text-white placeholder:text-zinc-500 text-base font-medium focus:outline-none focus:border-red-500 focus:ring-2 focus:ring-red-500/20 transition-all"
                 />
               </div>
@@ -294,6 +301,7 @@ export function HomeScreen({
                     exit={{ opacity: 0, y: -8 }}
                     transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                     onSubmit={handleJoinSubmit}
+                    autoComplete="off"
                     className="pt-2 space-y-3"
                   >
                     <label
@@ -309,9 +317,14 @@ export function HomeScreen({
                         type="text"
                         dir="ltr"
                         inputMode="text"
-                        autoCapitalize="characters"
                         autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
                         spellCheck={false}
+                        aria-autocomplete="none"
+                        data-form-type="other"
+                        data-lpignore="true"
+                        data-1p-ignore="true"
                         maxLength={4}
                         value={roomCode}
                         onChange={(e) => setRoomCode(normalizeRoomCode(e.target.value))}
@@ -354,6 +367,14 @@ export function HomeScreen({
                 <input
                   ref={searchInputRef}
                   type="text"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  aria-autocomplete="none"
+                  data-form-type="other"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="ابحث عن لعبة..."

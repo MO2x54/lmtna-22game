@@ -592,7 +592,7 @@ export function DrawPlayView({
                   أنت الرسام في هذا الدور — ارسم الكلمة بدون كتابة حروف
                 </p>
               ) : (
-                <form onSubmit={handleGuessSubmit} className="flex items-center gap-2">
+                <form onSubmit={handleGuessSubmit} autoComplete="off" className="flex items-center gap-2">
                   <input
                     ref={guessInputRef}
                     type="text"
@@ -602,6 +602,13 @@ export function DrawPlayView({
                     onBlur={handleGuessInputBlur}
                     enterKeyHint="send"
                     autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    aria-autocomplete="none"
+                    data-form-type="other"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     maxLength={60}
                     placeholder={
                       hasGuessedCorrectly

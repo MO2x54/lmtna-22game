@@ -52,10 +52,18 @@ export function WyrCustomQuestionForm({
         )}
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-2.5">
+      <form onSubmit={handleSubmit} autoComplete="off" className="space-y-2.5">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <input
             type="text"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            aria-autocomplete="none"
+            data-form-type="other"
+            data-lpignore="true"
+            data-1p-ignore="true"
             value={optionA}
             onChange={(e) => setOptionA(e.target.value)}
             maxLength={110}
@@ -65,6 +73,14 @@ export function WyrCustomQuestionForm({
           />
           <input
             type="text"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            aria-autocomplete="none"
+            data-form-type="other"
+            data-lpignore="true"
+            data-1p-ignore="true"
             value={optionB}
             onChange={(e) => setOptionB(e.target.value)}
             maxLength={110}

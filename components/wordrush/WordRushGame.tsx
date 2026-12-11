@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -20,7 +28,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import {
   ARABIC_LETTERS_ALL,
@@ -67,6 +75,511 @@ interface WordRushGameProps {
 
 const DURATION_PRESETS = [20, 30, 45, 60, 90] as const;
 
+interface WordRushTopBarProps {
+  roundNumber: number;
+  totalRounds: number;
+  tieRule: WordRushGameState['tieRule'];
+  topStandings: Array<{
+    id: string;
+    name: string;
+    avatarId: string;
+    points: number;
+    isMe: boolean;
+  }>;
+}
+
+const WordRushTopBar = memo(function WordRushTopBar({
+  roundNumber,
+  totalRounds,
+  tieRule,
+  topStandings,
+}: WordRushTopBarProps) {
+  return (
+    <div className="rounded-2xl bg-[#131B2E] border border-white/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-2.5">
+        <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
+          <Type className="w-5 h-5" />
+        </div>
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm sm:text-base font-black text-white">
+              لعبة الكلمات
+            </span>
+            <span className="text-xs font-bold text-amber-300 bg-amber-400/10 border border-amber-400/25 px-2 py-0.5 rounded-lg tabular-nums">
+              الجولة {roundNumber} / {totalRounds}
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-400">
+            {getWordRushTieRuleLabel(tieRule)}
+          </p>
+        </div>
+      </div>
+
+      {/* Mini live standings top 4 */}
+      <div className="flex items-center gap-2 overflow-x-auto max-w-full">
+        {topStandings.map((p, idx) => {
+          const avatar = getAvatarById(p.avatarId);
+          return (
+            <div
+              key={p.id}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs shrink-0 ${
+                p.isMe
+                  ? 'bg-amber-400/12 border-amber-400/35 text-amber-100'
+                  : 'bg-[#0F1117] border-white/10 text-slate-200'
+              }`}
+            >
+              {idx === 0 && p.points > 0 && (
+                <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              )}
+              <span className="text-sm leading-none">{avatar.emoji}</span>
+              <span className="font-bold max-w-[70px] truncate">{p.name}</span>
+              <span className="font-black text-amber-300 tabular-nums">
+                {p.points}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
+interface WordRushWritingTimerProps {
+  timerEnabled: boolean;
+  writingEndsAt: number | null;
+  roundDurationSec: number;
+  roundKey: string;
+  isHost: boolean;
+  onEndWriting: () => Promise<void> | void;
+  currentLetter: string;
+}
+
+const WordRushWritingHeroHeader = memo(function WordRushWritingHeroHeader({
+  timerEnabled,
+  writingEndsAt,
+  roundDurationSec,
+  roundKey,
+  isHost,
+  onEndWriting,
+  currentLetter,
+}: WordRushWritingTimerProps) {
+  const hasCountdown = timerEnabled && writingEndsAt !== null;
+  const computeRemainingSec = useCallback(() => {
+    if (!hasCountdown || writingEndsAt === null) return null;
+    return Math.ceil(Math.max(0, writingEndsAt - Date.now()) / 1000);
+  }, [hasCountdown, writingEndsAt]);
+
+  const [remainingSec, setRemainingSec] = useState<number | null>(() =>
+    computeRemainingSec(),
+  );
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const onEndWritingRef = useRef(onEndWriting);
+  onEndWritingRef.current = onEndWriting;
+  const autoEndRoundKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!hasCountdown || writingEndsAt === null) {
+      setRemainingSec(null);
+      return;
+    }
+
+    const totalMs = Math.max(1000, roundDurationSec * 1000);
+    const updateTick = () => {
+      const remMs = Math.max(0, writingEndsAt - Date.now());
+      const nextSec = Math.ceil(remMs / 1000);
+      setRemainingSec((prev) => (prev === nextSec ? prev : nextSec));
+
+      if (progressBarRef.current) {
+        const pct = Math.max(0, Math.min(100, (remMs / totalMs) * 100));
+        progressBarRef.current.style.width = `${pct}%`;
+      }
+
+      if (remMs <= 0 && isHost && autoEndRoundKeyRef.current !== roundKey) {
+        autoEndRoundKeyRef.current = roundKey;
+        void onEndWritingRef.current();
+      }
+    };
+
+    updateTick();
+    const intervalId = window.setInterval(updateTick, 250);
+    return () => window.clearInterval(intervalId);
+  }, [hasCountdown, writingEndsAt, roundDurationSec, isHost, roundKey]);
+
+  useCountdownSound(remainingSec, hasCountdown && remainingSec !== null);
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-3.5">
+          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-[#0B0C10] flex items-center justify-center shadow-[0_0_28px_rgba(251,191,36,0.35)] shrink-0">
+            <span className="text-4xl sm:text-5xl font-black leading-none">
+              {currentLetter}
+            </span>
+          </div>
+          <div>
+            <p className="text-xs font-bold text-amber-300/90">
+              الحرف المطلوب لهذه الجولة
+            </p>
+            <h2 className="text-lg sm:text-2xl font-black text-white leading-tight">
+              اكتب كلمات تبدأ بحرف «{currentLetter}»
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              أكبر عدد كلمات صحيحة يفوز بنقطة الجولة (+1)
+            </p>
+          </div>
+        </div>
+
+        {/* Timer + Host Stop */}
+        <div className="flex items-center gap-2.5 mr-auto sm:mr-0">
+          {!hasCountdown || remainingSec === null ? (
+            <div className="px-3.5 py-2 rounded-2xl bg-[#0F1117] border border-white/10 text-slate-200 inline-flex items-center gap-2 text-sm font-extrabold">
+              <InfinityIcon className="w-4 h-4 text-amber-300" />
+              <span>وقت مفتوح</span>
+            </div>
+          ) : (
+            <div
+              className={`px-4 py-2 rounded-2xl border inline-flex items-center gap-2 text-lg sm:text-xl font-black tabular-nums transition-colors ${
+                remainingSec <= 5
+                  ? 'bg-rose-500/20 border-rose-400/60 text-rose-200 animate-pulse'
+                  : remainingSec <= 12
+                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                    : 'bg-[#0F1117] border-white/15 text-white'
+              }`}
+            >
+              <Clock className="w-5 h-5 shrink-0" />
+              <span>{remainingSec} ث</span>
+            </div>
+          )}
+
+          {isHost && (!hasCountdown || remainingSec === null) && (
+            <button
+              type="button"
+              onClick={() => void onEndWriting()}
+              className="min-h-[42px] px-3.5 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Gavel className="w-4 h-4" />
+              <span>إنهاء للمراجعة</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Smooth Timer Progress Bar (updated via ref without re-rendering parent) */}
+      {hasCountdown && remainingSec !== null && (
+        <div className="h-2 rounded-full bg-[#0A0F1D] overflow-hidden">
+          <div
+            ref={progressBarRef}
+            className={`h-full rounded-full transition-[width,background-color] duration-200 ease-linear ${
+              remainingSec <= 5
+                ? 'bg-rose-500'
+                : remainingSec <= 12
+                  ? 'bg-amber-400'
+                  : 'bg-emerald-400'
+            }`}
+            style={{ width: '100%' }}
+          />
+        </div>
+      )}
+    </>
+  );
+});
+
+interface WordRushWordInputFormProps {
+  currentLetter: string;
+  roundKey: string;
+  myWords: WordRushWordItem[];
+  onAddWord: (text: string) => Promise<void> | void;
+}
+
+const WordRushWordInputForm = memo(function WordRushWordInputForm({
+  currentLetter,
+  roundKey,
+  myWords,
+  onAddWord,
+}: WordRushWordInputFormProps) {
+  const [wordInput, setWordInput] = useState('');
+  const [inputFeedback, setInputFeedback] = useState<string | null>(null);
+  const [isShaking, setIsShaking] = useState(false);
+  const [isSubmittingWord, setIsSubmittingWord] = useState(false);
+
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const myWordsRef = useRef<WordRushWordItem[]>(myWords);
+  myWordsRef.current = myWords;
+  const isMountedRef = useRef(true);
+  const shakeRafRef = useRef<number | null>(null);
+  const shakeTimerRef = useRef<number | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (shakeRafRef.current !== null) {
+        window.cancelAnimationFrame(shakeRafRef.current);
+      }
+      if (shakeTimerRef.current !== null) {
+        window.clearTimeout(shakeTimerRef.current);
+      }
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Reset input & auto-focus only when entering a new writing round
+  useEffect(() => {
+    setWordInput('');
+    setInputFeedback(null);
+    setIsShaking(false);
+    setIsSubmittingWord(false);
+
+    const focusTimer = window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 100);
+    return () => window.clearTimeout(focusTimer);
+  }, [roundKey]);
+
+  const triggerFeedback = useCallback((message: string) => {
+    setInputFeedback(message);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) setInputFeedback(null);
+    }, 3200);
+
+    setIsShaking(false);
+    if (shakeRafRef.current !== null) {
+      window.cancelAnimationFrame(shakeRafRef.current);
+    }
+    if (shakeTimerRef.current !== null) {
+      window.clearTimeout(shakeTimerRef.current);
+    }
+    shakeRafRef.current = window.requestAnimationFrame(() => {
+      if (!isMountedRef.current) return;
+      setIsShaking(true);
+      shakeTimerRef.current = window.setTimeout(() => {
+        if (isMountedRef.current) setIsShaking(false);
+      }, 280);
+    });
+  }, []);
+
+  const handleWordSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (isSubmittingWord) return;
+    const raw = wordInput.trim();
+    const check = validateWordRushSubmission(raw, currentLetter, myWordsRef.current);
+    if (!check.ok) {
+      triggerFeedback(check.reason ?? 'كلمة غير صالحة لهذه الجولة.');
+      sound.wrong();
+      inputRef.current?.focus();
+      return;
+    }
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    setInputFeedback(null);
+    setWordInput('');
+    setIsSubmittingWord(true);
+    try {
+      await onAddWord(raw);
+    } finally {
+      if (isMountedRef.current) {
+        setIsSubmittingWord(false);
+        inputRef.current?.focus();
+      }
+    }
+  };
+
+  return (
+    <form
+      onSubmit={handleWordSubmit}
+      autoComplete="off"
+      className="space-y-2 pt-1"
+    >
+      <div
+        className={`flex items-stretch gap-2 ${isShaking ? 'word-input-shake' : ''}`}
+      >
+        <input
+          ref={inputRef}
+          name={`wordrush_${roundKey}`}
+          type="text"
+          dir="rtl"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          aria-autocomplete="none"
+          data-form-type="other"
+          data-lpignore="true"
+          data-1p-ignore="true"
+          enterKeyHint="send"
+          maxLength={36}
+          value={wordInput}
+          onChange={(e) => {
+            setWordInput(e.target.value);
+            if (inputFeedback) setInputFeedback(null);
+          }}
+          placeholder={`اكتب كلمة تبدأ بحرف «${currentLetter}» واضغط Enter...`}
+          className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#0A0F1D] border border-white/15 focus:border-red-500/70 focus:outline-none text-white placeholder:text-slate-500 text-base font-bold"
+        />
+        <button
+          type="submit"
+          disabled={isSubmittingWord || !wordInput.trim()}
+          className="min-h-[50px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-45 disabled:hover:bg-[#C81E2B] text-white font-black text-sm sm:text-base inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+        >
+          <Plus className="w-5 h-5" />
+          <span>إضافة</span>
+        </button>
+      </div>
+
+      {inputFeedback && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-200 text-xs font-bold word-chip-enter">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
+          <span>{inputFeedback}</span>
+        </div>
+      )}
+    </form>
+  );
+});
+
+interface WordChipProps {
+  id: string;
+  text: string;
+  onRemove: (wordId: string) => void;
+}
+
+const WordChip = memo(function WordChip({ id, text, onRemove }: WordChipProps) {
+  return (
+    <div className="word-chip-enter inline-flex items-center gap-2 pl-2 pr-3 py-2 rounded-xl bg-[#0F1117] border border-white/12 text-white text-sm font-extrabold">
+      <span>{text}</span>
+      <button
+        type="button"
+        onClick={() => onRemove(id)}
+        aria-label={`حذف ${text}`}
+        className="w-6 h-6 rounded-lg bg-white/5 hover:bg-rose-500/25 text-slate-400 hover:text-rose-200 flex items-center justify-center transition-colors cursor-pointer"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+});
+
+interface WordRushMyWordsCardProps {
+  currentLetter: string;
+  myWords: WordRushWordItem[];
+  onRemoveWord: (wordId: string) => void;
+}
+
+const WordRushMyWordsCard = memo(function WordRushMyWordsCard({
+  currentLetter,
+  myWords,
+  onRemoveWord,
+}: WordRushMyWordsCardProps) {
+  return (
+    <div className="lg:col-span-2 rounded-3xl bg-[#131B2E] border border-white/10 p-4 sm:p-5 space-y-3">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm sm:text-base font-black text-white">
+            كلماتك في هذه الجولة
+          </h3>
+          <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-black tabular-nums">
+            {myWords.length}
+          </span>
+        </div>
+        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400">
+          <Lock className="w-3.5 h-3.5 text-slate-500" />
+          <span>مخفية عن الآخرين حتى المراجعة</span>
+        </span>
+      </div>
+
+      {myWords.length === 0 ? (
+        <div className="rounded-2xl bg-[#0F1117] border border-dashed border-white/10 py-10 px-4 text-center space-y-1.5">
+          <p className="text-sm font-bold text-slate-300">
+            لم تضف أي كلمة بعد!
+          </p>
+          <p className="text-xs text-slate-500">
+            اكتب بسرعة أي كلمة تبدأ بحرف «{currentLetter}» — يمكنك حذف أي كلمة قبل انتهاء الوقت.
+          </p>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2 content-start">
+          {myWords.map((item) => (
+            <WordChip
+              key={item.id}
+              id={item.id}
+              text={item.text}
+              onRemove={onRemoveWord}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});
+
+interface WordRushPlayerCountsCardProps {
+  rows: Array<{
+    id: string;
+    name: string;
+    avatarId: string;
+    count: number;
+    isMe: boolean;
+  }>;
+}
+
+const WordRushPlayerCountsCard = memo(function WordRushPlayerCountsCard({
+  rows,
+}: WordRushPlayerCountsCardProps) {
+  return (
+    <div className="rounded-3xl bg-[#131B2E] border border-white/10 p-4 sm:p-5 space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-black text-white inline-flex items-center gap-2">
+          <Users className="w-4 h-4 text-sky-300" />
+          <span>عدّاد اللاعبين</span>
+        </h3>
+        <span className="text-[11px] font-semibold text-slate-400">مباشر</span>
+      </div>
+
+      <div className="space-y-2">
+        {rows.map((p) => {
+          const avatar = getAvatarById(p.avatarId);
+          return (
+            <div
+              key={p.id}
+              className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border ${
+                p.isMe
+                  ? 'bg-amber-400/10 border-amber-400/30'
+                  : 'bg-[#0F1117] border-white/8'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <div
+                  className={`w-8 h-8 rounded-xl ${avatar.bgClass} flex items-center justify-center text-base shrink-0`}
+                >
+                  {avatar.emoji}
+                </div>
+                <span className="text-xs sm:text-sm font-bold text-white truncate">
+                  {p.name}
+                  {p.isMe && (
+                    <span className="text-[11px] text-amber-300 mr-1">
+                      (أنت)
+                    </span>
+                  )}
+                </span>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-[#131B2E] border border-white/10 text-xs font-black text-emerald-300 tabular-nums shrink-0">
+                {p.count} {p.count === 1 ? 'كلمة' : 'كلمات'}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
 export function WordRushGame({
   room,
   game,
@@ -84,23 +597,14 @@ export function WordRushGame({
   onRestartGame,
   onReturnToLobby,
 }: WordRushGameProps) {
-  const [now, setNow] = useState(() => Date.now());
-  const [wordInput, setWordInput] = useState('');
-  const [inputFeedback, setInputFeedback] = useState<string | null>(null);
-  const [isShaking, setIsShaking] = useState(false);
-  const [isSubmittingWord, setIsSubmittingWord] = useState(false);
-
   // Host setup / between-rounds controls
   const [selectedSetupLetter, setSelectedSetupLetter] = useState<string>('م');
   const [durationDraft, setDurationDraft] = useState<number>(game.roundDurationSec);
   const [showNextLetterPicker, setShowNextLetterPicker] = useState(false);
   const [overrideNextLetter, setOverrideNextLetter] = useState<string>('');
 
-  const inputRef = useRef<HTMLInputElement | null>(null);
   const usedLettersRef = useRef<string[]>(game.usedLetters ?? []);
   usedLettersRef.current = game.usedLetters ?? [];
-  const lastWritingRoundKeyRef = useRef<string | null>(null);
-  const autoEndRoundKeyRef = useRef<string | null>(null);
   const phaseSoundRef = useRef<string>('');
 
   const playerMap = useMemo(() => {
@@ -120,9 +624,8 @@ export function WordRushGame({
     setDurationDraft(game.roundDurationSec);
   }, [game.roundDurationSec, game.roundNumber, game.startedAt]);
 
-  // Reset local round UI ONLY on explicit round/phase transitions — never on Firebase word/timer updates
+  // Reset host setup / next-letter controls ONLY on explicit round/phase transitions
   useEffect(() => {
-    setInputFeedback(null);
     setShowNextLetterPicker(false);
     setOverrideNextLetter('');
 
@@ -132,30 +635,7 @@ export function WordRushGame({
       const pool = fresh.length > 0 ? fresh : ARABIC_LETTERS_ALL;
       setSelectedSetupLetter(pool[Math.floor(Math.random() * pool.length)] ?? 'م');
     }
-
-    if (game.phase === 'writing') {
-      const writingRoundKey = `${game.startedAt}:${game.roundNumber}`;
-      if (lastWritingRoundKeyRef.current !== writingRoundKey) {
-        lastWritingRoundKeyRef.current = writingRoundKey;
-        setWordInput('');
-      }
-      const focusTimer = window.setTimeout(() => {
-        inputRef.current?.focus();
-      }, 100);
-      return () => window.clearTimeout(focusTimer);
-    }
-
-    // Leaving writing phase (review / results / finished / letter-setup): clear draft for next round
-    lastWritingRoundKeyRef.current = null;
-    setWordInput('');
   }, [game.phase, game.roundNumber, game.startedAt]);
-
-  // Clear brief shake state after animation finishes (without remounting input)
-  useEffect(() => {
-    if (!isShaking) return;
-    const t = window.setTimeout(() => setIsShaking(false), 300);
-    return () => window.clearTimeout(t);
-  }, [isShaking]);
 
   // Sound cues on major phase changes
   useEffect(() => {
@@ -176,90 +656,64 @@ export function WordRushGame({
     }
   }, [game.phase, game.roundNumber, game.startedAt, game.roundSummary, currentPlayerId]);
 
-  // Live countdown ticker during writing phase
-  useEffect(() => {
-    if (game.phase !== 'writing' || !game.writingEndsAt) return;
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 200);
-    return () => window.clearInterval(id);
-  }, [game.phase, game.writingEndsAt]);
+  // Stabilize myWords reference so rival players' Firebase updates NEVER re-render my input or chips
+  const rawMyWords = Array.isArray(game.wordsByPlayer?.[currentPlayerId])
+    ? game.wordsByPlayer[currentPlayerId]
+    : [];
+  const myWordsSignature = rawMyWords
+    .map((w) => `${w.id}:${w.text}`)
+    .join('\u0001');
+  const stableMyWordsRef = useRef<{ sig: string; items: WordRushWordItem[] }>({
+    sig: '',
+    items: [],
+  });
+  const myWords = useMemo(() => {
+    if (stableMyWordsRef.current.sig === myWordsSignature) {
+      return stableMyWordsRef.current.items;
+    }
+    const next = rawMyWords;
+    stableMyWordsRef.current = { sig: myWordsSignature, items: next };
+    return next;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myWordsSignature]);
 
-  const remainingMs =
-    game.phase === 'writing' && game.writingEndsAt
-      ? Math.max(0, game.writingEndsAt - now)
-      : null;
-  const remainingSec =
-    remainingMs !== null ? Math.ceil(remainingMs / 1000) : null;
-  const timerProgressPct =
-    remainingMs !== null && game.roundDurationSec > 0
-      ? Math.max(
-          0,
-          Math.min(100, (remainingMs / (game.roundDurationSec * 1000)) * 100),
-        )
-      : 100;
-
-  useCountdownSound(
-    remainingSec,
-    game.phase === 'writing' && remainingSec !== null,
+  const handleRemoveWord = useCallback(
+    (wordId: string) => {
+      void onRemoveWord(wordId);
+    },
+    [onRemoveWord],
   );
 
-  // Auto-end writing phase when timer hits 0 (host-authoritative)
-  useEffect(() => {
-    if (
-      !isHost ||
-      game.phase !== 'writing' ||
-      remainingMs === null ||
-      remainingMs > 0
-    ) {
-      return;
-    }
-    const roundKey = `${game.startedAt}:${game.roundNumber}`;
-    if (autoEndRoundKeyRef.current === roundKey) return;
-    autoEndRoundKeyRef.current = roundKey;
-    void onEndWriting();
-  }, [isHost, game.phase, game.roundNumber, game.startedAt, remainingMs, onEndWriting]);
-
-  // Auto-clear gentle validation feedback after 3s
-  useEffect(() => {
-    if (!inputFeedback) return;
-    const t = window.setTimeout(() => setInputFeedback(null), 3200);
-    return () => window.clearTimeout(t);
-  }, [inputFeedback]);
-
-  const myWords: WordRushWordItem[] = useMemo(
+  const playerCountSignature = players
+    .map(
+      (p) =>
+        `${p.id}:${p.name}:${p.avatarId}:${game.wordsByPlayer?.[p.id]?.length ?? 0}`,
+    )
+    .join('\u0001');
+  const playerCountRows = useMemo(
     () =>
-      Array.isArray(game.wordsByPlayer?.[currentPlayerId])
-        ? game.wordsByPlayer[currentPlayerId]
-        : [],
-    [game.wordsByPlayer, currentPlayerId],
+      players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        avatarId: p.avatarId,
+        count: game.wordsByPlayer?.[p.id]?.length ?? 0,
+        isMe: p.id === currentPlayerId,
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [playerCountSignature, currentPlayerId],
   );
 
-  const handleWordSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (game.phase !== 'writing' || isSubmittingWord) return;
-    const raw = wordInput.trim();
-    const check = validateWordRushSubmission(raw, game.currentLetter, myWords);
-    if (!check.ok) {
-      setInputFeedback(check.reason ?? 'كلمة غير صالحة لهذه الجولة.');
-      setIsShaking(false);
-      window.requestAnimationFrame(() => setIsShaking(true));
-      sound.wrong();
-      inputRef.current?.focus();
-      return;
-    }
-    setInputFeedback(null);
-    setWordInput('');
-    setIsSubmittingWord(true);
-    try {
-      await onAddWord(raw);
-    } finally {
-      setIsSubmittingWord(false);
-      inputRef.current?.focus();
-    }
-  };
-
-  // Projected review standings (recalculates live as host toggles words)
+  // Projected review standings (only computed during review phase)
   const reviewProjection = useMemo(() => {
+    if (game.phase !== 'review') {
+      return {
+        rows: [],
+        topApproved: 0,
+        leaders: [],
+        isTie: false,
+        tieNoPoints: false,
+      };
+    }
     const rows = players.map((p) => {
       const list = Array.isArray(game.wordsByPlayer?.[p.id])
         ? game.wordsByPlayer[p.id]
@@ -288,7 +742,14 @@ export function WordRushGame({
     const isTie = leaders.length > 1;
     const tieNoPoints = isTie && game.tieRule === 'none';
     return { rows, topApproved, leaders, isTie, tieNoPoints };
-  }, [players, game.wordsByPlayer, game.tieRule]);
+  }, [game.phase, players, game.wordsByPlayer, game.tieRule]);
+
+  const standingsSignature = players
+    .map(
+      (p) =>
+        `${p.id}:${p.name}:${p.avatarId}:${game.matchScores?.[p.id] ?? 0}:${game.totalAcceptedWords?.[p.id] ?? 0}`,
+    )
+    .join('\u0001');
 
   const sortedStandings = useMemo(() => {
     return [...players].sort((a, b) => {
@@ -300,7 +761,21 @@ export function WordRushGame({
         (game.totalAcceptedWords?.[a.id] ?? 0)
       );
     });
-  }, [players, game.matchScores, game.totalAcceptedWords]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [standingsSignature]);
+
+  const topStandings = useMemo(
+    () =>
+      sortedStandings.slice(0, 4).map((p) => ({
+        id: p.id,
+        name: p.name,
+        avatarId: p.avatarId,
+        points: game.matchScores?.[p.id] ?? 0,
+        isMe: p.id === currentPlayerId,
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [standingsSignature, currentPlayerId],
+  );
 
   // ---------- FINISHED PHASE ----------
   if (game.phase === 'finished') {
@@ -329,60 +804,20 @@ export function WordRushGame({
     );
   }
 
+  const writingRoundKey = `${game.startedAt}:${game.roundNumber}`;
+
   return (
     <div
       dir="rtl"
       className="max-w-5xl mx-auto px-3 sm:px-4 py-3 sm:py-5 space-y-4"
     >
       {/* Top Match Progress Bar */}
-      <div className="rounded-2xl bg-[#131B2E] border border-white/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
-            <Type className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm sm:text-base font-black text-white">
-                لعبة الكلمات
-              </span>
-              <span className="text-xs font-bold text-amber-300 bg-amber-400/10 border border-amber-400/25 px-2 py-0.5 rounded-lg tabular-nums">
-                الجولة {game.roundNumber} / {game.totalRounds}
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400">
-              {getWordRushTieRuleLabel(game.tieRule)}
-            </p>
-          </div>
-        </div>
-
-        {/* Mini live standings top 3 */}
-        <div className="flex items-center gap-2 overflow-x-auto max-w-full">
-          {sortedStandings.slice(0, 4).map((p, idx) => {
-            const avatar = getAvatarById(p.avatarId);
-            const pts = game.matchScores?.[p.id] ?? 0;
-            const isMe = p.id === currentPlayerId;
-            return (
-              <div
-                key={p.id}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs shrink-0 ${
-                  isMe
-                    ? 'bg-amber-400/12 border-amber-400/35 text-amber-100'
-                    : 'bg-[#0F1117] border-white/10 text-slate-200'
-                }`}
-              >
-                {idx === 0 && pts > 0 && (
-                  <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                )}
-                <span className="text-sm leading-none">{avatar.emoji}</span>
-                <span className="font-bold max-w-[70px] truncate">{p.name}</span>
-                <span className="font-black text-amber-300 tabular-nums">
-                  {pts}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <WordRushTopBar
+        roundNumber={game.roundNumber}
+        totalRounds={game.totalRounds}
+        tieRule={game.tieRule}
+        topStandings={topStandings}
+      />
 
       {/* ---------- PHASE 1: LETTER SETUP (HOST PICK) ---------- */}
       {game.phase === 'letter-setup' && (
@@ -520,242 +955,35 @@ export function WordRushGame({
       {/* ---------- PHASE 2: WRITING ---------- */}
       {game.phase === 'writing' && (
         <div className="space-y-4">
-          {/* Hero Arena Header: Giant Required Letter + Timer + Host Stop */}
+          {/* Hero Arena Header: Giant Required Letter + Isolated Timer + Word Input */}
           <div className="rounded-3xl bg-gradient-to-br from-[#162038] via-[#131B2E] to-[#0F172A] border border-amber-400/25 p-4 sm:p-5 space-y-3.5 shadow-xl">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <div className="flex items-center gap-3.5">
-                <motion.div
-                  key={game.currentLetter}
-                  initial={{ scale: 0.75, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-[#0B0C10] flex items-center justify-center shadow-[0_0_28px_rgba(251,191,36,0.35)] shrink-0"
-                >
-                  <span className="text-4xl sm:text-5xl font-black leading-none">
-                    {game.currentLetter}
-                  </span>
-                </motion.div>
-                <div>
-                  <p className="text-xs font-bold text-amber-300/90">
-                    الحرف المطلوب لهذه الجولة
-                  </p>
-                  <h2 className="text-lg sm:text-2xl font-black text-white leading-tight">
-                    اكتب كلمات تبدأ بحرف «{game.currentLetter}»
-                  </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    أكبر عدد كلمات صحيحة يفوز بنقطة الجولة (+1)
-                  </p>
-                </div>
-              </div>
+            <WordRushWritingHeroHeader
+              timerEnabled={room.timerEnabled !== false}
+              writingEndsAt={game.writingEndsAt}
+              roundDurationSec={game.roundDurationSec}
+              roundKey={writingRoundKey}
+              isHost={isHost}
+              onEndWriting={onEndWriting}
+              currentLetter={game.currentLetter}
+            />
 
-              {/* Timer + Host Stop */}
-              <div className="flex items-center gap-2.5 mr-auto sm:mr-0">
-                {room.timerEnabled === false || remainingSec === null ? (
-                  <div className="px-3.5 py-2 rounded-2xl bg-[#0F1117] border border-white/10 text-slate-200 inline-flex items-center gap-2 text-sm font-extrabold">
-                    <InfinityIcon className="w-4 h-4 text-amber-300" />
-                    <span>وقت مفتوح</span>
-                  </div>
-                ) : (
-                  <div
-                    className={`px-4 py-2 rounded-2xl border inline-flex items-center gap-2 text-lg sm:text-xl font-black tabular-nums transition-colors ${
-                      remainingSec <= 5
-                        ? 'bg-rose-500/20 border-rose-400/60 text-rose-200 animate-pulse'
-                        : remainingSec <= 12
-                          ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                          : 'bg-[#0F1117] border-white/15 text-white'
-                    }`}
-                  >
-                    <Clock className="w-5 h-5 shrink-0" />
-                    <span>{remainingSec} ث</span>
-                  </div>
-                )}
-
-                {isHost && (room.timerEnabled === false || remainingSec === null) && (
-                  <button
-                    type="button"
-                    onClick={() => void onEndWriting()}
-                    className="min-h-[42px] px-3.5 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Gavel className="w-4 h-4" />
-                    <span>إنهاء للمراجعة</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Smooth Timer Progress Bar */}
-            {room.timerEnabled !== false && remainingSec !== null && (
-              <div className="h-2 rounded-full bg-[#0A0F1D] overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-200 ${
-                    remainingSec <= 5
-                      ? 'bg-rose-500'
-                      : remainingSec <= 12
-                        ? 'bg-amber-400'
-                        : 'bg-emerald-400'
-                  }`}
-                  style={{ width: `${timerProgressPct}%` }}
-                />
-              </div>
-            )}
-
-            {/* Fast Word Entry Form — placed directly inside the hero panel so it stays visible above mobile keyboard */}
-            <form onSubmit={handleWordSubmit} className="space-y-2 pt-1">
-              <motion.div
-                animate={
-                  isShaking
-                    ? { x: [0, -7, 7, -5, 5, 0] }
-                    : { x: 0 }
-                }
-                transition={{ duration: 0.28 }}
-                className="flex items-stretch gap-2"
-              >
-                <input
-                  ref={inputRef}
-                  type="text"
-                  dir="rtl"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  enterKeyHint="send"
-                  maxLength={36}
-                  value={wordInput}
-                  onChange={(e) => {
-                    setWordInput(e.target.value);
-                    if (inputFeedback) setInputFeedback(null);
-                  }}
-                  placeholder={`اكتب كلمة تبدأ بحرف «${game.currentLetter}» واضغط Enter...`}
-                  className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#0A0F1D] border border-white/15 focus:border-red-500/70 focus:outline-none text-white placeholder:text-slate-500 text-base font-bold"
-                />
-                <button
-                  type="submit"
-                  disabled={isSubmittingWord || !wordInput.trim()}
-                  className="min-h-[50px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-45 disabled:hover:bg-[#C81E2B] text-white font-black text-sm sm:text-base inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                >
-                  <Plus className="w-5 h-5" />
-                  <span>إضافة</span>
-                </button>
-              </motion.div>
-
-              <AnimatePresence>
-                {inputFeedback && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-200 text-xs font-bold"
-                  >
-                    <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
-                    <span>{inputFeedback}</span>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </form>
+            <WordRushWordInputForm
+              currentLetter={game.currentLetter}
+              roundKey={writingRoundKey}
+              myWords={myWords}
+              onAddWord={onAddWord}
+            />
           </div>
 
           {/* Two-column body: My Private Word List + Live Player Counts */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {/* My Submitted Words */}
-            <div className="lg:col-span-2 rounded-3xl bg-[#131B2E] border border-white/10 p-4 sm:p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm sm:text-base font-black text-white">
-                    كلماتك في هذه الجولة
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-black tabular-nums">
-                    {myWords.length}
-                  </span>
-                </div>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400">
-                  <Lock className="w-3.5 h-3.5 text-slate-500" />
-                  <span>مخفية عن الآخرين حتى المراجعة</span>
-                </span>
-              </div>
+            <WordRushMyWordsCard
+              currentLetter={game.currentLetter}
+              myWords={myWords}
+              onRemoveWord={handleRemoveWord}
+            />
 
-              {myWords.length === 0 ? (
-                <div className="rounded-2xl bg-[#0F1117] border border-dashed border-white/10 py-10 px-4 text-center space-y-1.5">
-                  <p className="text-sm font-bold text-slate-300">
-                    لم تضف أي كلمة بعد!
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    اكتب بسرعة أي كلمة تبدأ بحرف «{game.currentLetter}» — يمكنك حذف أي كلمة قبل انتهاء الوقت.
-                  </p>
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  <AnimatePresence initial={false}>
-                    {[...myWords].reverse().map((item) => (
-                      <motion.div
-                        key={item.id}
-                        layout
-                        initial={{ opacity: 0, scale: 0.85 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.8 }}
-                        className="inline-flex items-center gap-2 pl-2 pr-3 py-2 rounded-xl bg-[#0F1117] border border-white/12 text-white text-sm font-extrabold"
-                      >
-                        <span>{item.text}</span>
-                        <button
-                          type="button"
-                          onClick={() => void onRemoveWord(item.id)}
-                          aria-label={`حذف ${item.text}`}
-                          className="w-6 h-6 rounded-lg bg-white/5 hover:bg-rose-500/25 text-slate-400 hover:text-rose-200 flex items-center justify-center transition-colors cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </motion.div>
-                    ))}
-                  </AnimatePresence>
-                </div>
-              )}
-            </div>
-
-            {/* Live Player Word Counts (words stay secret!) */}
-            <div className="rounded-3xl bg-[#131B2E] border border-white/10 p-4 sm:p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black text-white inline-flex items-center gap-2">
-                  <Users className="w-4 h-4 text-sky-300" />
-                  <span>عدّاد اللاعبين</span>
-                </h3>
-                <span className="text-[11px] font-semibold text-slate-400">
-                  مباشر
-                </span>
-              </div>
-
-              <div className="space-y-2">
-                {players.map((p) => {
-                  const avatar = getAvatarById(p.avatarId);
-                  const count = game.wordsByPlayer?.[p.id]?.length ?? 0;
-                  const isMe = p.id === currentPlayerId;
-                  return (
-                    <div
-                      key={p.id}
-                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border ${
-                        isMe
-                          ? 'bg-amber-400/10 border-amber-400/30'
-                          : 'bg-[#0F1117] border-white/8'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div
-                          className={`w-8 h-8 rounded-xl ${avatar.bgClass} flex items-center justify-center text-base shrink-0`}
-                        >
-                          {avatar.emoji}
-                        </div>
-                        <span className="text-xs sm:text-sm font-bold text-white truncate">
-                          {p.name}
-                          {isMe && (
-                            <span className="text-[11px] text-amber-300 mr-1">
-                              (أنت)
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                      <span className="px-2.5 py-1 rounded-lg bg-[#131B2E] border border-white/10 text-xs font-black text-emerald-300 tabular-nums shrink-0">
-                        {count} {count === 1 ? 'كلمة' : 'كلمات'}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <WordRushPlayerCountsCard rows={playerCountRows} />
           </div>
         </div>
       )}

@@ -257,6 +257,7 @@ export function BankTradeModal({
                           aria-autocomplete="none"
                           data-form-type="other"
                           data-lpignore="true"
+                          data-1p-ignore="true"
                           value={offerCash === 0 ? '' : String(offerCash)}
                           placeholder="0"
                           onChange={(e) => {
@@ -382,6 +383,7 @@ export function BankTradeModal({
                           aria-autocomplete="none"
                           data-form-type="other"
                           data-lpignore="true"
+                          data-1p-ignore="true"
                           value={requestCash === 0 ? '' : String(requestCash)}
                           placeholder="0"
                           onChange={(e) => {

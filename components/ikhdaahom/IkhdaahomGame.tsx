@@ -468,7 +468,7 @@ export function IkhdaahomGame({
           {game.phase === 'writing-bluff' && (
             <div className="space-y-3">
               {!mySubmittedBluff || isEditingBluff ? (
-                <form onSubmit={handleBluffSubmit} className="space-y-3">
+                <form onSubmit={handleBluffSubmit} autoComplete="off" className="space-y-3">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <label
@@ -484,7 +484,16 @@ export function IkhdaahomGame({
                     <div className="flex flex-col sm:flex-row gap-2.5">
                       <input
                         id="ikhdaahom-bluff-input"
+                        name={`ikhdaahom_bluff_${game.roundNumber}_${game.startedAt ?? 0}`}
                         type="text"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        aria-autocomplete="none"
+                        data-form-type="other"
+                        data-lpignore="true"
+                        data-1p-ignore="true"
                         value={bluffInput}
                         maxLength={70}
                         disabled={isSubmitting}

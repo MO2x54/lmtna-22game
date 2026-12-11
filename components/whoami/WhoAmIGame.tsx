@@ -544,7 +544,7 @@ export function WhoAmIGame({
                 </div>
               </div>
 
-              <form onSubmit={handleGuessSubmit} className="flex flex-col sm:flex-row gap-2.5">
+              <form onSubmit={handleGuessSubmit} autoComplete="off" className="flex flex-col sm:flex-row gap-2.5">
                 <input
                   id="whoami-guess-input"
                   name={`whoami_guess_${game.turnIndex}`}
@@ -554,6 +554,9 @@ export function WhoAmIGame({
                   autoCapitalize="off"
                   spellCheck={false}
                   aria-autocomplete="none"
+                  data-form-type="other"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   disabled={isBusy || myRemainingGuesses <= 0}
                   value={guessInput}
                   onChange={(e) => setGuessInput(e.target.value)}
@@ -930,13 +933,18 @@ export function WhoAmIGame({
                     </div>
                   )}
 
-                  <form onSubmit={handleChatSubmit} className="flex gap-2">
+                  <form onSubmit={handleChatSubmit} autoComplete="off" className="flex gap-2">
                     <input
                       name={`whoami_chat_${game.turnIndex}`}
                       type="text"
                       autoComplete="off"
                       autoCorrect="off"
+                      autoCapitalize="off"
                       spellCheck={false}
+                      aria-autocomplete="none"
+                      data-form-type="other"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
                       disabled={isChatBusy}
                       value={chatInput}
                       onChange={(e) => {

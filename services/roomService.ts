@@ -35,6 +35,7 @@ import {
   getPlayerDeviceType,
   getStaleHeartbeatMs,
   getSyncedServerNow,
+  isHostDisconnected,
   isPlayerOffline,
   setSyncedServerTimeOffset,
 } from '../lib/playerPresence';
@@ -287,9 +288,9 @@ import {
   resolveProverbsRound,
 } from '../lib/proverbsEngine';
 import {
-  applyNextRoyalRumbleRound,
   applyRoyalRumbleAnswer,
   applyRoyalRumbleHostJudge,
+  buildRoyalRumbleNextRoundPatch,
   createRoyalRumbleGamePatch,
   normalizeRoyalRumbleGame,
   normalizeRoyalRumbleSettings,
@@ -530,6 +531,7 @@ export {
   getPlayerDeviceType,
   getStaleHeartbeatMs,
   getSyncedServerNow,
+  isHostDisconnected,
   isPlayerOffline,
 };
 export const KICK_COOLDOWN_MS = 60_000;
@@ -751,6 +753,134 @@ function buildHostTransferEvent(
   };
 }
 
+function applyHostTimeoutFailover(
+  room: RoomState,
+  nowMs: number,
+): { nextRoom: RoomState; removedHostId: string | null } | null {
+  const players = room.players;
+  const previousHostId = room.hostId;
+  const curHost = previousHostId ? players[previousHostId] : undefined;
+
+  const hostMissingOrPermanentBot =
+    !curHost || (Boolean(curHost.isBot) && !curHost.isTemporaryBot);
+  const hostDisconnected = Boolean(curHost && isHostDisconnected(curHost, nowMs));
+
+  if (!hostMissingOrPermanentBot && !hostDisconnected) {
+    return null;
+  }
+
+  if (!hostMissingOrPermanentBot && curHost) {
+    const hostTimeoutMs = getHostDisconnectTimeoutMs(curHost);
+    const awaySince =
+      getPlayerDeviceType(curHost) === 'mobile'
+        ? getMobileAwaySinceMs(curHost)
+        : typeof curHost.disconnectedAt === 'number'
+          ? curHost.disconnectedAt
+          : typeof curHost.lastSeen === 'number'
+            ? curHost.lastSeen
+            : null;
+    const elapsedMs =
+      awaySince !== null ? Math.max(0, nowMs - awaySince) : hostTimeoutMs;
+    if (elapsedMs < hostTimeoutMs - 50) {
+      return null;
+    }
+  }
+
+  const nextHostId =
+    getNextConnectedHostId(players, previousHostId, nowMs) ??
+    (hostMissingOrPermanentBot ? getNextHostId(players, previousHostId, nowMs) : null);
+  if (!nextHostId || nextHostId === previousHostId) {
+    return null;
+  }
+
+  const reason: 'left' | 'timeout' = hostMissingOrPermanentBot ? 'left' : 'timeout';
+  const updatedPlayers: Record<string, Player> = { ...players };
+  let removedHostId: string | null = null;
+
+  // Permanently remove the disconnected host from players once the 10s timeout expires
+  // without sending any room-termination signal so remaining players keep playing seamlessly.
+  if (previousHostId && updatedPlayers[previousHostId]) {
+    delete updatedPlayers[previousHostId];
+    removedHostId = previousHostId;
+  }
+
+  if (updatedPlayers[nextHostId]) {
+    const { disconnectedAt: _drop, ...promotedRest } = updatedPlayers[nextHostId];
+    updatedPlayers[nextHostId] = {
+      ...promotedRest,
+      isOnline: true,
+      isConnected: true,
+      status: 'connected',
+      lastSeen: Math.max(promotedRest.lastSeen ?? 0, nowMs),
+    };
+  }
+
+  const nextScores: Record<string, number> = { ...(room.scores ?? {}) };
+  if (removedHostId) {
+    delete nextScores[removedHostId];
+  }
+
+  let nextBilliardsSettings = room.billiardsSettings;
+  if (
+    removedHostId &&
+    nextBilliardsSettings?.teamAssignments &&
+    nextBilliardsSettings.teamAssignments[removedHostId]
+  ) {
+    const nextTeams = { ...nextBilliardsSettings.teamAssignments };
+    delete nextTeams[removedHostId];
+    nextBilliardsSettings = {
+      ...nextBilliardsSettings,
+      teamAssignments: nextTeams,
+    };
+  }
+
+  const baseNextRoom: RoomState = {
+    ...room,
+    players: updatedPlayers,
+    ...(nextBilliardsSettings ? { billiardsSettings: nextBilliardsSettings } : {}),
+    hostId: nextHostId,
+    hostTransferEvent: buildHostTransferEvent(
+      curHost,
+      updatedPlayers[nextHostId],
+      nextHostId,
+      reason,
+    ),
+    scores: nextScores,
+    updatedAt: nowMs,
+  };
+
+  if (removedHostId && room.status === 'playing') {
+    const recoveryPatch = sanitizeActiveGamesAfterPlayerRemoval(
+      baseNextRoom,
+      removedHostId,
+    );
+    const { scores: recoveryScores, ...otherRecoveryPatch } = recoveryPatch;
+    const mergedScores: Record<string, number> = { ...nextScores };
+    if (recoveryScores) {
+      for (const [sid, val] of Object.entries(recoveryScores)) {
+        if (updatedPlayers[sid]) {
+          mergedScores[sid] = val;
+        }
+      }
+    }
+    delete mergedScores[removedHostId];
+    return {
+      nextRoom: {
+        ...baseNextRoom,
+        ...otherRecoveryPatch,
+        scores: mergedScores,
+        updatedAt: nowMs,
+      },
+      removedHostId,
+    };
+  }
+
+  return {
+    nextRoom: baseNextRoom,
+    removedHostId,
+  };
+}
+
 function buildTemporaryBotRecord(player: Player, now = Date.now()): Player {
   const baseName = stripTempBotSuffix(player.originalName ?? player.name) || 'لاعب';
   return {
@@ -906,13 +1036,27 @@ function validateAndResolveJoinTarget(
   }
 
   let targetPlayerId = player.id;
-  let existingSeat = existing.players[player.id];
+  let existingSeat: Player | undefined = existing.players[player.id];
 
-  // Prevent the same device/browser from creating duplicate players in the same room:
-  // reuse and update the existing seat bound to this deviceId.
+  // Never let a new player joining with a different name overwrite or delete another player's seat
+  if (
+    existingSeat &&
+    normalizePlayerName(existingSeat.originalName ?? existingSeat.name) !==
+      normalizedIncoming
+  ) {
+    targetPlayerId = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    existingSeat = undefined;
+  }
+
+  // Prevent the same device/browser with the same name from creating duplicate players in the same room:
+  // reuse only a seat matching both deviceId AND the same normalized player name.
   if (!existingSeat && player.deviceId) {
     const matchingDeviceSeat = Object.values(existing.players).find(
-      (p) => !p.isDemo && (!p.isBot || p.isTemporaryBot) && p.deviceId === player.deviceId,
+      (p) =>
+        !p.isDemo &&
+        (!p.isBot || p.isTemporaryBot) &&
+        p.deviceId === player.deviceId &&
+        normalizePlayerName(p.originalName ?? p.name) === normalizedIncoming,
     );
     if (matchingDeviceSeat) {
       targetPlayerId = matchingDeviceSeat.id;
@@ -950,7 +1094,7 @@ function validateAndResolveJoinTarget(
     );
   }
 
-  // Collect any stray duplicate seats with the same deviceId so only 1 seat exists per device
+  // Collect stray duplicate seats ONLY for the same deviceId AND same normalized player name
   const duplicateDeviceIdsToRemove = player.deviceId
     ? Object.values(existing.players)
         .filter(
@@ -958,7 +1102,8 @@ function validateAndResolveJoinTarget(
             p.id !== targetPlayerId &&
             !p.isDemo &&
             (!p.isBot || p.isTemporaryBot) &&
-            p.deviceId === player.deviceId,
+            p.deviceId === player.deviceId &&
+            normalizePlayerName(p.originalName ?? p.name) === normalizedIncoming,
         )
         .map((p) => p.id)
     : [];
@@ -3438,6 +3583,8 @@ class FirebaseRoomService implements RoomService {
   >();
   private lastSyncedStrokes = new Map<string, { count: number; lastId: string | null }>();
   private lastRoomTouchAt = new Map<string, number>();
+  private hostTransferInFlight = new Map<string, Promise<void>>();
+  private lastHostTransferAt = new Map<string, number>();
   private lastCleanupAt = 0;
   private serverTimeOffsetMs = 0;
 
@@ -3891,8 +4038,7 @@ class FirebaseRoomService implements RoomService {
     try {
       await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
         if (!currentRaw) {
-          shouldCancelPresence = true;
-          return currentRaw;
+          return;
         }
         const room = normalizeRoom(currentRaw);
         targetStatus = room.status;
@@ -3901,13 +4047,13 @@ class FirebaseRoomService implements RoomService {
           getKickCooldownRemainingSec(room, player.id, player.deviceId) > 0
         ) {
           shouldCancelPresence = true;
-          return currentRaw;
+          return;
         }
 
         const seat = room.players?.[player.id];
         if (!seat) {
           shouldCancelPresence = true;
-          return currentRaw;
+          return;
         }
 
         const now = Date.now() + this.serverTimeOffsetMs;
@@ -3927,7 +4073,7 @@ class FirebaseRoomService implements RoomService {
           didReclaim = true;
           resolvedName = seat.name;
           resolvedSessionId = seat.sessionId ?? player.sessionId;
-          return currentRaw;
+          return;
         }
         const restored = restorePlayerFromTemporaryBot(seat, player, now);
         didReclaim = true;
@@ -3962,21 +4108,25 @@ class FirebaseRoomService implements RoomService {
     try {
       const nowServerMs = this.getServerNow();
       let heartbeatApplied = false;
-      await runTransaction(this.playerRef(code, playerId), (cur: Player | null) => {
-        // Never resurrect a deleted/kicked/left seat
-        if (!cur || typeof cur !== 'object' || !cur.id || !cur.name) return cur;
-        if (sessionId && cur.sessionId && cur.sessionId !== sessionId) return cur;
-        heartbeatApplied = true;
-        const { disconnectedAt: _drop, ...rest } = cur;
-        return stripUndefined({
-          ...rest,
-          deviceType: deviceType ?? cur.deviceType,
-          isOnline: true,
-          isConnected: true,
-          status: 'connected',
-          lastSeen: nowServerMs,
-        });
-      });
+      await runTransaction(
+        this.playerRef(code, playerId),
+        (cur: Player | null) => {
+          // Never resurrect a deleted/kicked/left seat and NEVER write null back on cache miss
+          if (!cur || typeof cur !== 'object' || !cur.id || !cur.name) return;
+          if (sessionId && cur.sessionId && cur.sessionId !== sessionId) return;
+          heartbeatApplied = true;
+          const { disconnectedAt: _drop, ...rest } = cur;
+          return stripUndefined({
+            ...rest,
+            deviceType: deviceType ?? cur.deviceType,
+            isOnline: true,
+            isConnected: true,
+            status: 'connected',
+            lastSeen: nowServerMs,
+          });
+        },
+        { applyLocally: false },
+      );
 
       // Keep room.updatedAt fresh during active play/lobby (throttled to once per 60s per room)
       if (heartbeatApplied) {
@@ -3998,17 +4148,21 @@ class FirebaseRoomService implements RoomService {
   ): Promise<void> {
     try {
       const nowServerMs = this.getServerNow();
-      await runTransaction(this.playerRef(code, playerId), (cur: Player | null) => {
-        if (!cur || typeof cur !== 'object' || !cur.id || !cur.name) return cur;
-        if (sessionId && cur.sessionId && cur.sessionId !== sessionId) return cur;
-        return stripUndefined({
-          ...cur,
-          isOnline: false,
-          isConnected: false,
-          status: 'disconnected',
-          disconnectedAt: cur.disconnectedAt ?? nowServerMs,
-        });
-      });
+      await runTransaction(
+        this.playerRef(code, playerId),
+        (cur: Player | null) => {
+          if (!cur || typeof cur !== 'object' || !cur.id || !cur.name) return;
+          if (sessionId && cur.sessionId && cur.sessionId !== sessionId) return;
+          return stripUndefined({
+            ...cur,
+            isOnline: false,
+            isConnected: false,
+            status: 'disconnected',
+            disconnectedAt: cur.disconnectedAt ?? nowServerMs,
+          });
+        },
+        { applyLocally: false },
+      );
     } catch {
       // Best-effort immediate disconnect hint on mobile pagehide
     }
@@ -4016,82 +4170,87 @@ class FirebaseRoomService implements RoomService {
 
   async sweepDisconnectedPlayers(code: string, callerPlayerId?: string): Promise<void> {
     try {
-      await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-        if (!currentRaw) return currentRaw;
-        const room = normalizeRoom(currentRaw);
-        const players = room.players;
-        const nowServerMs = this.getServerNow();
-        const replaceWithBotInMatch = shouldReplaceLeaverWithBotInActiveGame(room);
+      await runTransaction(
+        this.roomRef(code),
+        (currentRaw: RoomState | null) => {
+          if (!currentRaw) return;
+          const room = normalizeRoom(currentRaw);
+          const players = room.players;
+          const nowServerMs = this.getServerNow();
+          const replaceWithBotInMatch = shouldReplaceLeaverWithBotInActiveGame(room);
 
-        let mutated = false;
-        const updatedPlayers: Record<string, Player> = { ...players };
+          let mutated = false;
+          const updatedPlayers: Record<string, Player> = { ...players };
 
-        for (const p of Object.values(players)) {
-          // Never touch permanent bots or the active caller running the sweep
-          if (p.isBot && !p.isTemporaryBot) continue;
-          if (callerPlayerId && p.id === callerPlayerId) continue;
+          for (const p of Object.values(players)) {
+            // Never touch permanent bots or the active caller running the sweep
+            if (p.isBot && !p.isTemporaryBot) continue;
+            if (callerPlayerId && p.id === callerPlayerId) continue;
 
-          const playerStaleMs = getStaleHeartbeatMs(p);
-          const isStaleHeartbeat =
-            typeof p.lastSeen === 'number' &&
-            nowServerMs - p.lastSeen >= playerStaleMs;
-          const alreadyMarkedOffline =
-            p.isOnline === false ||
-            p.isConnected === false ||
-            p.status === 'disconnected' ||
-            typeof p.disconnectedAt === 'number';
+            const playerStaleMs = getStaleHeartbeatMs(p);
+            const isStaleHeartbeat =
+              typeof p.lastSeen === 'number' &&
+              nowServerMs - p.lastSeen >= playerStaleMs;
+            const alreadyMarkedOffline =
+              p.isOnline === false ||
+              p.isConnected === false ||
+              p.status === 'disconnected' ||
+              typeof p.disconnectedAt === 'number';
 
-          // 1) Persist offline status when heartbeat went stale past device threshold
-          if (
-            (isStaleHeartbeat || alreadyMarkedOffline) &&
-            (p.isOnline !== false ||
-              p.isConnected !== false ||
-              p.status !== 'disconnected' ||
-              typeof p.disconnectedAt !== 'number')
-          ) {
-            const inferredDisconnectedAt =
-              typeof p.disconnectedAt === 'number'
-                ? p.disconnectedAt
-                : typeof p.lastSeen === 'number'
-                  ? Math.min(nowServerMs, p.lastSeen)
-                  : nowServerMs;
-            updatedPlayers[p.id] = {
-              ...p,
-              isOnline: false,
-              isConnected: false,
-              status: 'disconnected',
-              disconnectedAt: inferredDisconnectedAt,
-            };
-            mutated = true;
+            // 1) Persist offline status when heartbeat went stale past device threshold
+            if (
+              (isStaleHeartbeat || alreadyMarkedOffline) &&
+              (p.isOnline !== false ||
+                p.isConnected !== false ||
+                p.status !== 'disconnected' ||
+                typeof p.disconnectedAt !== 'number')
+            ) {
+              const inferredDisconnectedAt =
+                typeof p.disconnectedAt === 'number'
+                  ? p.disconnectedAt
+                  : typeof p.lastSeen === 'number'
+                    ? Math.min(nowServerMs, p.lastSeen)
+                    : nowServerMs;
+              updatedPlayers[p.id] = {
+                ...p,
+                isOnline: false,
+                isConnected: false,
+                status: 'disconnected',
+                disconnectedAt: inferredDisconnectedAt,
+              };
+              mutated = true;
+            }
+
+            // 2) For non-host disconnected players in turn-based / board games, convert offline human
+            // to temporary bot after 30s grace (host disconnects are removed cleanly at 10s by transferHostIfTimedOut).
+            const curEntry = updatedPlayers[p.id];
+            if (
+              p.id !== room.hostId &&
+              replaceWithBotInMatch &&
+              curEntry &&
+              !curEntry.isTemporaryBot &&
+              typeof curEntry.disconnectedAt === 'number' &&
+              nowServerMs - curEntry.disconnectedAt >= PRESENCE_TEMP_BOT_TAKEOVER_MS - 250
+            ) {
+              updatedPlayers[p.id] = buildReplacedMidgameBot(
+                curEntry,
+                curEntry.disconnectedAt,
+                false,
+              );
+              mutated = true;
+            }
           }
 
-          // 2) In turn-based / board games, convert offline human to temporary bot after grace delay
-          // so turns NEVER hang, while preserving their exact seat, id, deviceId & scores for rejoin!
-          const curEntry = updatedPlayers[p.id];
-          if (
-            replaceWithBotInMatch &&
-            curEntry &&
-            !curEntry.isTemporaryBot &&
-            typeof curEntry.disconnectedAt === 'number' &&
-            nowServerMs - curEntry.disconnectedAt >= PRESENCE_TEMP_BOT_TAKEOVER_MS - 250
-          ) {
-            updatedPlayers[p.id] = buildReplacedMidgameBot(
-              curEntry,
-              curEntry.disconnectedAt,
-              false,
-            );
-            mutated = true;
-          }
-        }
+          if (!mutated) return;
 
-        if (!mutated) return currentRaw;
-
-        return stripUndefined({
-          ...room,
-          players: updatedPlayers,
-          updatedAt: nowServerMs,
-        });
-      });
+          return stripUndefined({
+            ...room,
+            players: updatedPlayers,
+            updatedAt: nowServerMs,
+          });
+        },
+        { applyLocally: false },
+      );
     } catch {
       // Best-effort atomic presence sync
     }
@@ -4101,6 +4260,7 @@ class FirebaseRoomService implements RoomService {
     this.cleanupPresence(code, playerId);
     this.lastSyncedStrokes.delete(code);
     this.lastRoomTouchAt.delete(code);
+    this.lastHostTransferAt.delete(code);
 
     const pRef = this.playerRef(code, playerId);
     // Cancel this player's onDisconnect handler BEFORE mutating room state so a stale
@@ -4112,27 +4272,28 @@ class FirebaseRoomService implements RoomService {
     // Atomic transaction: transfers host ownership cleanly if other humans remain,
     // and ONLY deletes the room when the LAST human player leaves.
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const players = room.players;
       if (!players[playerId]) {
-        return currentRaw;
+        return;
       }
 
       const nowServerMs = this.getServerNow();
-      const replaceWithBotInMatch = shouldReplaceLeaverWithBotInActiveGame(room);
-      const nextHost = replaceWithBotInMatch
-        ? getNextConnectedHostId(players, playerId, nowServerMs) ??
-          Object.values(players)
-            .filter((p) => p.id !== playerId && !isAutomatedPlayer(p))
-            .sort((a, b) => a.joinedAt - b.joinedAt)[0]?.id ??
-          null
-        : getNextHostId(players, playerId, nowServerMs);
+      const remainingHumans = Object.values(players)
+        .filter((p) => p.id !== playerId && !isAutomatedPlayer(p))
+        .sort((a, b) => a.joinedAt - b.joinedAt);
 
-      if (!nextHost) {
+      if (remainingHumans.length === 0) {
         // Truly the last human player leaving — close the room cleanly
         return null;
       }
+
+      const replaceWithBotInMatch = shouldReplaceLeaverWithBotInActiveGame(room);
+      const nextHost = replaceWithBotInMatch
+        ? getNextConnectedHostId(players, playerId, nowServerMs) ??
+          remainingHumans[0].id
+        : getNextHostId(players, playerId, nowServerMs) ?? remainingHumans[0].id;
 
       const remainingPlayers: Record<string, Player> = { ...players };
       if (replaceWithBotInMatch) {
@@ -4150,10 +4311,13 @@ class FirebaseRoomService implements RoomService {
 
       // Protect the newly promoted host's heartbeat timestamp so they are never swept right after transfer
       if (isHostLeaving && remainingPlayers[nextHostId]) {
-        const promoted = remainingPlayers[nextHostId];
+        const { disconnectedAt: _drop, ...promotedRest } = remainingPlayers[nextHostId];
         remainingPlayers[nextHostId] = {
-          ...promoted,
-          lastSeen: Math.max(promoted.lastSeen ?? 0, nowServerMs),
+          ...promotedRest,
+          isOnline: true,
+          isConnected: true,
+          status: 'connected',
+          lastSeen: Math.max(promotedRest.lastSeen ?? 0, nowServerMs),
         };
       }
 
@@ -4195,73 +4359,51 @@ class FirebaseRoomService implements RoomService {
   }
 
   async transferHostIfTimedOut(code: string): Promise<void> {
-    try {
-      await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-        if (!currentRaw) return currentRaw;
-        const room = normalizeRoom(currentRaw);
-        const players = room.players;
-        const nowServerMs = this.getServerNow();
-        const curHost = room.hostId ? players[room.hostId] : undefined;
-
-        const hostMissingOrPermanentBot =
-          !curHost || (Boolean(curHost.isBot) && !curHost.isTemporaryBot);
-        const hostDisconnected = Boolean(
-          curHost && isPlayerOffline(curHost, nowServerMs),
-        );
-
-        if (!hostMissingOrPermanentBot && !hostDisconnected) {
-          return currentRaw;
-        }
-
-        if (!hostMissingOrPermanentBot && curHost) {
-          const hostTimeoutMs = getHostDisconnectTimeoutMs(curHost);
-          const awaySince =
-            getPlayerDeviceType(curHost) === 'mobile'
-              ? getMobileAwaySinceMs(curHost)
-              : typeof curHost.disconnectedAt === 'number'
-                ? curHost.disconnectedAt
-                : typeof curHost.lastSeen === 'number'
-                  ? curHost.lastSeen
-                  : null;
-          const elapsedMs =
-            awaySince !== null ? Math.max(0, nowServerMs - awaySince) : hostTimeoutMs;
-          if (elapsedMs < hostTimeoutMs - 300) {
-            return currentRaw;
-          }
-        }
-
-        const nextHostId =
-          getNextConnectedHostId(players, room.hostId, nowServerMs) ??
-          (hostMissingOrPermanentBot ? getNextHostId(players, room.hostId, nowServerMs) : null);
-        if (!nextHostId || nextHostId === room.hostId) {
-          return currentRaw;
-        }
-
-        const reason: 'left' | 'timeout' = hostMissingOrPermanentBot ? 'left' : 'timeout';
-        const updatedPlayers: Record<string, Player> = { ...players };
-        if (updatedPlayers[nextHostId]) {
-          updatedPlayers[nextHostId] = {
-            ...updatedPlayers[nextHostId],
-            lastSeen: Math.max(updatedPlayers[nextHostId].lastSeen ?? 0, nowServerMs),
-          };
-        }
-
-        return stripUndefined({
-          ...room,
-          players: updatedPlayers,
-          hostId: nextHostId,
-          hostTransferEvent: buildHostTransferEvent(
-            curHost,
-            updatedPlayers[nextHostId],
-            nextHostId,
-            reason,
-          ),
-          updatedAt: nowServerMs,
-        });
-      });
-    } catch {
-      // Best-effort atomic host failover
+    const existingInFlight = this.hostTransferInFlight.get(code);
+    if (existingInFlight) {
+      return existingInFlight;
     }
+
+    const nowCheck = this.getServerNow();
+    const lastAttempt = this.lastHostTransferAt.get(code) ?? 0;
+    if (nowCheck - lastAttempt < 800) {
+      return;
+    }
+    this.lastHostTransferAt.set(code, nowCheck);
+
+    const task = (async () => {
+      let removedHostId: string | null = null;
+      let transferredAtMs = 0;
+      try {
+        await runTransaction(
+          this.roomRef(code),
+          (currentRaw: RoomState | null) => {
+            if (!currentRaw) return;
+            const room = normalizeRoom(currentRaw);
+            const nowServerMs = this.getServerNow();
+            const result = applyHostTimeoutFailover(room, nowServerMs);
+            if (!result) return;
+            removedHostId = result.removedHostId;
+            transferredAtMs = nowServerMs;
+            return stripUndefined(result.nextRoom);
+          },
+          { applyLocally: false },
+        );
+        if (transferredAtMs > 0) {
+          this.lastRoomTouchAt.set(code, transferredAtMs);
+        }
+        if (removedHostId) {
+          this.cleanupPresence(code, removedHostId);
+        }
+      } catch {
+        // Best-effort atomic host failover
+      } finally {
+        this.hostTransferInFlight.delete(code);
+      }
+    })();
+
+    this.hostTransferInFlight.set(code, task);
+    return task;
   }
 
   async transferHost(
@@ -4271,14 +4413,14 @@ class FirebaseRoomService implements RoomService {
   ): Promise<void> {
     if (!targetPlayerId || targetPlayerId === hostId) return;
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
-      if (room.hostId !== hostId) return currentRaw;
+      if (room.hostId !== hostId) return;
 
       const nowServerMs = this.getServerNow();
       const target = room.players[targetPlayerId];
       if (!target || isAutomatedPlayer(target) || isPlayerOffline(target, nowServerMs)) {
-        return currentRaw;
+        return;
       }
 
       const updatedPlayers: Record<string, Player> = {
@@ -4309,10 +4451,10 @@ class FirebaseRoomService implements RoomService {
     if (!cleanText) return;
 
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const sender = room.players[playerId];
-      if (!sender) return currentRaw;
+      if (!sender) return;
 
       const nowServerMs = this.getServerNow();
       const nextMessage: RoomChatMessage = {
@@ -4358,14 +4500,14 @@ class FirebaseRoomService implements RoomService {
     }
     let validationError: Error | null = null;
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const existingPlayer = room.players[playerId];
-      if (!existingPlayer) return currentRaw;
+      if (!existingPlayer) return;
 
       if (isAvatarTakenInRoom(room.players, avatarId, playerId)) {
         validationError = new Error('هذه الشخصية اختارها لاعب آخر في الغرفة.');
-        return currentRaw;
+        return;
       }
 
       return stripUndefined({
@@ -4395,10 +4537,10 @@ class FirebaseRoomService implements RoomService {
     const normalizedIncoming = normalizePlayerName(cleanName);
     let validationError: Error | null = null;
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const existingPlayer = room.players[playerId];
-      if (!existingPlayer) return currentRaw;
+      if (!existingPlayer) return;
 
       const duplicate = Object.values(room.players).some(
         (p) =>
@@ -4407,7 +4549,7 @@ class FirebaseRoomService implements RoomService {
       );
       if (duplicate) {
         validationError = new Error('هذا الاسم مستخدم بالفعل داخل الغرفة.');
-        return currentRaw;
+        return;
       }
 
       return stripUndefined({
@@ -5267,11 +5409,11 @@ class FirebaseRoomService implements RoomService {
 
   async beginBaraVoting(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
-      if (room.status !== 'playing') return currentRaw;
-      if (room.hostId !== hostId || !room.baraGame) return currentRaw;
-      if (room.baraGame.phase !== 'discussion') return currentRaw;
+      if (room.status !== 'playing') return;
+      if (room.hostId !== hostId || !room.baraGame) return;
+      if (room.baraGame.phase !== 'discussion') return;
 
       return stripUndefined({
         ...room,
@@ -5294,11 +5436,11 @@ class FirebaseRoomService implements RoomService {
     if (voterId === targetPlayerId) return;
 
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.baraGame;
-      if (!game || game.phase !== 'voting') return currentRaw;
-      if (!room.players[voterId] || !room.players[targetPlayerId]) return currentRaw;
+      if (!game || game.phase !== 'voting') return;
+      if (!room.players[voterId] || !room.players[targetPlayerId]) return;
 
       const updatedVotes = { ...game.votes, [voterId]: targetPlayerId };
 
@@ -5367,13 +5509,13 @@ class FirebaseRoomService implements RoomService {
     targetPlayerId: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.meenGame;
-      if (!game || game.phase !== 'voting') return currentRaw;
+      if (!game || game.phase !== 'voting') return;
       const isSkipVote = targetPlayerId === MEEN_SKIP_VOTE_VALUE;
       if (!room.players[voterId] || (!isSkipVote && !room.players[targetPlayerId])) {
-        return currentRaw;
+        return;
       }
 
       const updatedVotes = { ...game.votes, [voterId]: targetPlayerId };
@@ -5416,11 +5558,11 @@ class FirebaseRoomService implements RoomService {
 
   async nextMeenRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.meenGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
       return stripUndefined({
         ...room,
@@ -5432,11 +5574,11 @@ class FirebaseRoomService implements RoomService {
 
   async skipMeenRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.meenGame;
       if (room.hostId !== hostId || !game || game.phase !== 'voting') {
-        return currentRaw;
+        return;
       }
       const patch = skipMeenRoundState(room, game);
       return stripUndefined({
@@ -5739,19 +5881,19 @@ class FirebaseRoomService implements RoomService {
     let finalOutcome: 'correct' | 'close' | 'guess' | 'ignored' = 'ignored';
 
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.drawGame;
       if (!game || game.phase !== 'drawing') {
         finalOutcome = 'ignored';
-        return currentRaw;
+        return;
       }
 
       const resolved = applyDrawGuess(room, game, playerId, text);
       finalOutcome = resolved.outcome;
       // Do not write public messages for ignored or private close guesses
       if (resolved.outcome === 'ignored' || resolved.outcome === 'close') {
-        return currentRaw;
+        return;
       }
 
       return stripUndefined({
@@ -5769,10 +5911,10 @@ class FirebaseRoomService implements RoomService {
     let ended = false;
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
       ended = false;
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.drawGame;
-      if (!game || game.phase !== 'drawing') return currentRaw;
+      if (!game || game.phase !== 'drawing') return;
       const activeGuessers = Object.keys(room.players).filter((id) => id !== game.drawerId);
       const allGuessersGuessed =
         activeGuessers.length > 0 &&
@@ -5784,7 +5926,7 @@ class FirebaseRoomService implements RoomService {
         actorId !== game.drawerId &&
         !(actorId === room.hostId && (drawerMissing || timedOut || allGuessersGuessed || untimed))
       ) {
-        return currentRaw;
+        return;
       }
 
       ended = true;
@@ -5803,11 +5945,11 @@ class FirebaseRoomService implements RoomService {
     let advanced = false;
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
       advanced = false;
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.drawGame;
       if (room.hostId !== hostId || !game || game.phase !== 'turn-summary') {
-        return currentRaw;
+        return;
       }
       advanced = true;
       return stripUndefined({
@@ -5845,10 +5987,10 @@ class FirebaseRoomService implements RoomService {
     text: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.telephoneGame;
-      if (!game || game.phase !== 'playing-step') return currentRaw;
+      if (!game || game.phase !== 'playing-step') return;
 
       const patch = applyTelephoneTextSubmission(room, game, playerId, text);
       return stripUndefined({
@@ -5867,10 +6009,10 @@ class FirebaseRoomService implements RoomService {
   ): Promise<void> {
     const cleanStrokes = strokes.slice(-180).map(sanitizeDrawStroke);
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.telephoneGame;
-      if (!game || game.phase !== 'playing-step') return currentRaw;
+      if (!game || game.phase !== 'playing-step') return;
 
       const patch = applyTelephoneDrawingSubmission(room, game, playerId, cleanStrokes);
       return stripUndefined({
@@ -5884,17 +6026,17 @@ class FirebaseRoomService implements RoomService {
 
   async advanceTelephoneStep(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.telephoneGame;
       if (room.hostId !== hostId || !game || game.phase !== 'playing-step') {
-        return currentRaw;
+        return;
       }
       const allSubmitted = haveAllActivePlayersSubmitted(room.players, game);
       const timedOut = typeof game.stepEndsAt === 'number' && Date.now() >= game.stepEndsAt;
       const untimed = game.stepEndsAt === null || room.timerEnabled === false;
       if (!allSubmitted && !timedOut && !untimed) {
-        return currentRaw;
+        return;
       }
 
       const patch = finalizeCurrentTelephoneStep(room, game);
@@ -5932,10 +6074,10 @@ class FirebaseRoomService implements RoomService {
     targetKey: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.telephoneGame;
-      if (!game || game.phase !== 'gallery' || !room.players[voterId]) return currentRaw;
+      if (!game || game.phase !== 'gallery' || !room.players[voterId]) return;
 
       return stripUndefined({
         ...room,
@@ -5947,10 +6089,10 @@ class FirebaseRoomService implements RoomService {
 
   async revealTelephoneAwards(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.telephoneGame;
-      if (room.hostId !== hostId || !game || game.phase !== 'gallery') return currentRaw;
+      if (room.hostId !== hostId || !game || game.phase !== 'gallery') return;
 
       const resolved = resolveTelephoneAwards(room, game);
       return stripUndefined({
@@ -5992,9 +6134,9 @@ class FirebaseRoomService implements RoomService {
   ): Promise<void> {
     let validationError: Error | null = null;
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
-      if (!room.players[playerId]) return currentRaw;
+      if (!room.players[playerId]) return;
       try {
         const patch = appendCustomWyrQuestionToRoom(room, playerId, optionA, optionB);
         return stripUndefined({
@@ -6005,7 +6147,7 @@ class FirebaseRoomService implements RoomService {
         });
       } catch (err) {
         validationError = err instanceof Error ? err : new Error('تعذر إضافة السؤال.');
-        return currentRaw;
+        return;
       }
     });
     if (validationError) throw validationError;
@@ -6017,10 +6159,10 @@ class FirebaseRoomService implements RoomService {
     choice: WyrChoice,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.wyrGame;
-      if (!game || game.phase !== 'voting' || !room.players[voterId]) return currentRaw;
+      if (!game || game.phase !== 'voting' || !room.players[voterId]) return;
 
       const updatedVotes = { ...game.votes, [voterId]: choice };
       const updatedVoteSubmittedAt = {
@@ -6053,14 +6195,14 @@ class FirebaseRoomService implements RoomService {
 
   async revealWyrRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.wyrGame;
-      if (room.hostId !== hostId || !game || game.phase !== 'voting') return currentRaw;
+      if (room.hostId !== hostId || !game || game.phase !== 'voting') return;
       const allVoted = haveAllActiveWyrPlayersVoted(room.players, game.votes);
       const timedOut = typeof game.votingEndsAt === 'number' && Date.now() >= game.votingEndsAt;
       const untimed = game.votingEndsAt === null || room.timerEnabled === false;
-      if (!allVoted && !timedOut && !untimed) return currentRaw;
+      if (!allVoted && !timedOut && !untimed) return;
 
       const resolved = resolveWyrRoundReveal(room, game);
       return stripUndefined({
@@ -6074,11 +6216,11 @@ class FirebaseRoomService implements RoomService {
 
   async nextWyrRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.wyrGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
       return stripUndefined({
         ...room,
@@ -6114,11 +6256,11 @@ class FirebaseRoomService implements RoomService {
     lockFinal: boolean,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.letterGame;
       if (!game || game.phase !== 'writing' || !room.players[playerId]) {
-        return currentRaw;
+        return;
       }
 
       const nextGame = applyLetterSubmission(room, game, playerId, answers, lockFinal);
@@ -6132,11 +6274,11 @@ class FirebaseRoomService implements RoomService {
 
   async endLetterWriting(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.letterGame;
       if (room.hostId !== hostId || !game || game.phase !== 'writing') {
-        return currentRaw;
+        return;
       }
       const allSubmitted = haveAllActiveLetterPlayersSubmitted(
         room.players,
@@ -6145,7 +6287,7 @@ class FirebaseRoomService implements RoomService {
       const timedOut = typeof game.writingEndsAt === 'number' && Date.now() >= game.writingEndsAt;
       const untimed = game.writingEndsAt === null || room.timerEnabled === false;
       if (!allSubmitted && !timedOut && !untimed) {
-        return currentRaw;
+        return;
       }
 
       return stripUndefined({
@@ -6162,15 +6304,15 @@ class FirebaseRoomService implements RoomService {
     answers: Record<string, string>,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.letterGame;
       if (!game || game.phase !== 'writing' || !room.players[playerId]) {
-        return currentRaw;
+        return;
       }
 
       const nextGame = stopLetterBusPhase(room, game, playerId, answers);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         letterGame: nextGame,
@@ -6194,7 +6336,7 @@ class FirebaseRoomService implements RoomService {
     targetPlayerId: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.letterGame;
       if (
@@ -6204,12 +6346,12 @@ class FirebaseRoomService implements RoomService {
         !room.players[targetPlayerId] ||
         !game.categories.some((c) => c.id === categoryId)
       ) {
-        return currentRaw;
+        return;
       }
 
       const rawAnswer = (game.submissions[targetPlayerId]?.[categoryId] ?? '').trim();
       if (!rawAnswer || !doesAnswerMatchLetter(rawAnswer, game.currentLetter)) {
-        return currentRaw;
+        return;
       }
 
       const nextRejected = computeNextRejectedAnswersForHostToggle(
@@ -6239,7 +6381,7 @@ class FirebaseRoomService implements RoomService {
     targetPlayerId: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.letterGame;
       if (
@@ -6249,7 +6391,7 @@ class FirebaseRoomService implements RoomService {
         !room.players[targetPlayerId] ||
         !game.categories.some((c) => c.id === categoryId)
       ) {
-        return currentRaw;
+        return;
       }
 
       const nextDuplicates = computeNextDuplicateAnswersForHostToggle(
@@ -6283,11 +6425,11 @@ class FirebaseRoomService implements RoomService {
   ): Promise<void> {
     if (playerId === targetPlayerId) return;
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.letterGame;
       if (!game || game.phase !== 'review' || !room.players[playerId]) {
-        return currentRaw;
+        return;
       }
 
       const key = `${categoryId}:${targetPlayerId}`;
@@ -6318,11 +6460,11 @@ class FirebaseRoomService implements RoomService {
 
   async finishLetterReview(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.letterGame;
       if (room.hostId !== hostId || !game || game.phase !== 'review') {
-        return currentRaw;
+        return;
       }
 
       const resolved = finalizeLetterReviewToResults(room, game);
@@ -6337,11 +6479,11 @@ class FirebaseRoomService implements RoomService {
 
   async nextLetterRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.letterGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
 
       const next = advanceLetterToNextRound(room, game);
@@ -6373,13 +6515,13 @@ class FirebaseRoomService implements RoomService {
 
   async rollSnakesDice(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.snakesGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const resolved = applySnakesLaddersRoll(room, game, actorId);
-      if (resolved.snakesGame === game) return currentRaw;
+      if (resolved.snakesGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6410,13 +6552,13 @@ class FirebaseRoomService implements RoomService {
 
   async rollBankDice(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.bankGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const resolved = applyBankRoll(room, game, actorId);
-      if (resolved.bankGame === game) return currentRaw;
+      if (resolved.bankGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6429,13 +6571,13 @@ class FirebaseRoomService implements RoomService {
 
   async payBankJailBail(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.bankGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const nextGame = applyBankPayBail(room, game, actorId);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6447,13 +6589,13 @@ class FirebaseRoomService implements RoomService {
 
   async buyBankProperty(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.bankGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const nextGame = applyBankBuyProperty(room, game, actorId);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6469,13 +6611,13 @@ class FirebaseRoomService implements RoomService {
     tileIndex: number,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.bankGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const nextGame = applyBankBuildProperty(room, game, actorId, tileIndex);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6491,13 +6633,13 @@ class FirebaseRoomService implements RoomService {
     tileIndex: number,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.bankGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const nextGame = applyBankSellBuilding(room, game, actorId, tileIndex);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6513,13 +6655,13 @@ class FirebaseRoomService implements RoomService {
     tileIndex: number,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.bankGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const nextGame = applyBankToggleMortgage(room, game, actorId, tileIndex);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6541,13 +6683,13 @@ class FirebaseRoomService implements RoomService {
     },
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.bankGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const nextGame = applyBankProposeTrade(room, game, actorId, offer);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6563,13 +6705,13 @@ class FirebaseRoomService implements RoomService {
     accept: boolean,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.bankGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const nextGame = applyBankRespondTrade(room, game, actorId, accept);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6581,13 +6723,13 @@ class FirebaseRoomService implements RoomService {
 
   async cancelBankTrade(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.bankGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const nextGame = applyBankCancelTrade(room, game, actorId);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6599,13 +6741,13 @@ class FirebaseRoomService implements RoomService {
 
   async endBankTurn(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.bankGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const resolved = applyBankEndTurn(room, game, actorId);
-      if (resolved.bankGame === game) return currentRaw;
+      if (resolved.bankGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6618,13 +6760,13 @@ class FirebaseRoomService implements RoomService {
 
   async declareBankBankruptcy(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.bankGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const resolved = applyBankBankruptcy(room, game, actorId);
-      if (resolved.bankGame === game) return currentRaw;
+      if (resolved.bankGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6655,13 +6797,13 @@ class FirebaseRoomService implements RoomService {
 
   async rollLudoDice(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.ludoGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const resolved = applyLudoRoll(room, game, actorId);
-      if (resolved.ludoGame === game) return currentRaw;
+      if (resolved.ludoGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6674,13 +6816,13 @@ class FirebaseRoomService implements RoomService {
 
   async moveLudoPiece(code: string, actorId: string, pieceIndex: number): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.ludoGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const resolved = applyLudoMovePiece(room, game, actorId, pieceIndex);
-      if (resolved.ludoGame === game) return currentRaw;
+      if (resolved.ludoGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6715,13 +6857,13 @@ class FirebaseRoomService implements RoomService {
     side: DominoSide,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.dominoGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const resolved = applyDominoPlay(room, game, actorId, tileId, side);
-      if (resolved.dominoGame === game) return currentRaw;
+      if (resolved.dominoGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6734,13 +6876,13 @@ class FirebaseRoomService implements RoomService {
 
   async drawDominoTile(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.dominoGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const nextGame = applyDominoDraw(room, game, actorId);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6752,13 +6894,13 @@ class FirebaseRoomService implements RoomService {
 
   async passDominoTurn(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.dominoGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const resolved = applyDominoPass(room, game, actorId);
-      if (resolved.dominoGame === game) return currentRaw;
+      if (resolved.dominoGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6815,13 +6957,13 @@ class FirebaseRoomService implements RoomService {
     cardIndex: number,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.shayebGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const resolved = applyShayebDraw(room, game, actorId, cardIndex);
-      if (resolved.shayebGame === game) return currentRaw;
+      if (resolved.shayebGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6838,13 +6980,13 @@ class FirebaseRoomService implements RoomService {
     cardIds: [string, string],
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.shayebGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const resolved = applyShayebDropPair(room, game, actorId, cardIds);
-      if (resolved.shayebGame === game) return currentRaw;
+      if (resolved.shayebGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6878,13 +7020,13 @@ class FirebaseRoomService implements RoomService {
     bid: number,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.spadesGame;
-      if (!game || game.phase !== 'bidding') return currentRaw;
+      if (!game || game.phase !== 'bidding') return;
 
       const nextGame = applySpadesBid(game, actorId, bid);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6900,13 +7042,13 @@ class FirebaseRoomService implements RoomService {
     cardId: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.spadesGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
 
       const resolved = applySpadesPlayCard(room, game, actorId, cardId);
-      if (resolved.spadesGame === game) return currentRaw;
+      if (resolved.spadesGame === game) return;
 
       return stripUndefined({
         ...room,
@@ -6970,11 +7112,11 @@ class FirebaseRoomService implements RoomService {
   ): Promise<void> {
     let validationError: Error | null = null;
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.ikhdaahomGame;
       if (!game || game.phase !== 'writing-bluff' || !room.players[playerId]) {
-        return currentRaw;
+        return;
       }
 
       try {
@@ -6987,7 +7129,7 @@ class FirebaseRoomService implements RoomService {
       } catch (err) {
         validationError =
           err instanceof Error ? err : new Error('تعذر إرسال الكذبة، حاول مرة أخرى.');
-        return currentRaw;
+        return;
       }
     });
     if (validationError) throw validationError;
@@ -6995,17 +7137,17 @@ class FirebaseRoomService implements RoomService {
 
   async advanceIkhdaahomToVoting(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.ikhdaahomGame;
       if (room.hostId !== hostId || !game || game.phase !== 'writing-bluff') {
-        return currentRaw;
+        return;
       }
       const allBluffs = haveAllActiveIkhdaahomBluffsSubmitted(room.players, game);
       const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
       const untimed = game.phaseEndsAt === null || room.timerEnabled === false;
       if (!allBluffs && !timedOut && !untimed) {
-        return currentRaw;
+        return;
       }
 
       return stripUndefined({
@@ -7023,11 +7165,11 @@ class FirebaseRoomService implements RoomService {
   ): Promise<void> {
     let validationError: Error | null = null;
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.ikhdaahomGame;
       if (!game || game.phase !== 'voting' || !room.players[voterId]) {
-        return currentRaw;
+        return;
       }
 
       try {
@@ -7041,7 +7183,7 @@ class FirebaseRoomService implements RoomService {
       } catch (err) {
         validationError =
           err instanceof Error ? err : new Error('تعذر تسجيل تصويتك.');
-        return currentRaw;
+        return;
       }
     });
     if (validationError) throw validationError;
@@ -7049,17 +7191,17 @@ class FirebaseRoomService implements RoomService {
 
   async revealIkhdaahomRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.ikhdaahomGame;
       if (room.hostId !== hostId || !game || game.phase !== 'voting') {
-        return currentRaw;
+        return;
       }
       const allVoted = haveAllActiveIkhdaahomVotesCast(room.players, game);
       const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
       const untimed = game.phaseEndsAt === null || room.timerEnabled === false;
       if (!allVoted && !timedOut && !untimed) {
-        return currentRaw;
+        return;
       }
 
       const resolved = resolveIkhdaahomRound(room, game);
@@ -7074,11 +7216,11 @@ class FirebaseRoomService implements RoomService {
 
   async nextIkhdaahomRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.ikhdaahomGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
       return stripUndefined({
         ...room,
@@ -7114,13 +7256,13 @@ class FirebaseRoomService implements RoomService {
     targetPlayerId: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mafiaGame;
-      if (!game || game.phase !== 'night') return currentRaw;
+      if (!game || game.phase !== 'night') return;
 
       const resolved = applyMafiaNightAction(room, game, actorId, targetPlayerId);
-      if (resolved.mafiaGame === game) return currentRaw;
+      if (resolved.mafiaGame === game) return;
       return stripUndefined({
         ...room,
         mafiaGame: resolved.mafiaGame,
@@ -7132,17 +7274,17 @@ class FirebaseRoomService implements RoomService {
 
   async resolveMafiaNight(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mafiaGame;
       if (room.hostId !== hostId || !game || game.phase !== 'night') {
-        return currentRaw;
+        return;
       }
       const allActed = haveAllActiveNightRolesActed(room.players, game);
       const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
       const untimed = game.phaseEndsAt === null || room.timerEnabled === false;
       if (!allActed && !timedOut && !untimed) {
-        return currentRaw;
+        return;
       }
 
       const resolved = resolveMafiaNightTransition(room, game);
@@ -7161,13 +7303,13 @@ class FirebaseRoomService implements RoomService {
     targetOrSkip: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mafiaGame;
-      if (!game || game.phase !== 'day') return currentRaw;
+      if (!game || game.phase !== 'day') return;
 
       const resolved = applyMafiaDayVote(room, game, voterId, targetOrSkip);
-      if (resolved.mafiaGame === game) return currentRaw;
+      if (resolved.mafiaGame === game) return;
       return stripUndefined({
         ...room,
         mafiaGame: resolved.mafiaGame,
@@ -7179,17 +7321,17 @@ class FirebaseRoomService implements RoomService {
 
   async resolveMafiaDay(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mafiaGame;
       if (room.hostId !== hostId || !game || game.phase !== 'day') {
-        return currentRaw;
+        return;
       }
       const allVoted = haveAllAliveDayPlayersVoted(room.players, game);
       const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
       const untimed = game.phaseEndsAt === null || room.timerEnabled === false;
       if (!allVoted && !timedOut && !untimed) {
-        return currentRaw;
+        return;
       }
 
       const resolved = resolveMafiaDayTransition(room, game);
@@ -7204,11 +7346,11 @@ class FirebaseRoomService implements RoomService {
 
   async advanceMafiaToNextNight(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mafiaGame;
       if (room.hostId !== hostId || !game || game.phase !== 'day-results') {
-        return currentRaw;
+        return;
       }
       return stripUndefined({
         ...room,
@@ -7242,14 +7384,14 @@ class FirebaseRoomService implements RoomService {
     guess: number,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.meenElaqrabGame;
       if (!game || game.phase !== 'guessing' || !room.players[playerId]) {
-        return currentRaw;
+        return;
       }
       const resolved = applyMeenElaqrabGuess(room, game, playerId, guess);
-      if (resolved.meenElaqrabGame === game) return currentRaw;
+      if (resolved.meenElaqrabGame === game) return;
       return stripUndefined({
         ...room,
         meenElaqrabGame: resolved.meenElaqrabGame,
@@ -7261,20 +7403,20 @@ class FirebaseRoomService implements RoomService {
 
   async revealMeenElaqrabRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.meenElaqrabGame;
       if (room.hostId !== hostId || !game || game.phase !== 'guessing') {
-        return currentRaw;
+        return;
       }
       const allGuessed = haveAllActiveMeenElaqrabPlayersGuessed(room.players, game.guesses);
       const timedOut = typeof game.phaseEndsAt === 'number' && Date.now() >= game.phaseEndsAt;
       const untimed = game.phaseEndsAt === null || room.timerEnabled === false;
       if (!allGuessed && !timedOut && !untimed) {
-        return currentRaw;
+        return;
       }
       const resolved = resolveMeenElaqrabRound(room, game);
-      if (resolved.meenElaqrabGame === game) return currentRaw;
+      if (resolved.meenElaqrabGame === game) return;
       return stripUndefined({
         ...room,
         meenElaqrabGame: resolved.meenElaqrabGame,
@@ -7286,11 +7428,11 @@ class FirebaseRoomService implements RoomService {
 
   async nextMeenElaqrabRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.meenElaqrabGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
       return stripUndefined({
         ...room,
@@ -7326,12 +7468,12 @@ class FirebaseRoomService implements RoomService {
     forceManual = false,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.whoAmIGame;
-      if (!game || game.phase !== 'playing-turn') return currentRaw;
+      if (!game || game.phase !== 'playing-turn') return;
       const nextGame = applyWhoAmIRevealHint(room, game, actorId, forceManual);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         whoAmIGame: nextGame,
@@ -7347,13 +7489,13 @@ class FirebaseRoomService implements RoomService {
   ): Promise<'correct' | 'close' | 'wrong' | 'ignored'> {
     let outcome: 'correct' | 'close' | 'wrong' | 'ignored' = 'ignored';
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.whoAmIGame;
-      if (!game || game.phase !== 'playing-turn') return currentRaw;
+      if (!game || game.phase !== 'playing-turn') return;
       const resolved = applyWhoAmIGuess(room, game, actorId, guessText);
       outcome = resolved.outcome;
-      if (resolved.whoAmIGame === game) return currentRaw;
+      if (resolved.whoAmIGame === game) return;
       return stripUndefined({
         ...room,
         whoAmIGame: resolved.whoAmIGame,
@@ -7371,13 +7513,13 @@ class FirebaseRoomService implements RoomService {
   ): Promise<'sent' | 'blocked-spoiler' | 'ignored'> {
     let outcome: 'sent' | 'blocked-spoiler' | 'ignored' = 'ignored';
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.whoAmIGame;
-      if (!game || game.phase === 'final-results') return currentRaw;
+      if (!game || game.phase === 'final-results') return;
       const resolved = applyWhoAmIChatMessage(room, game, actorId, text);
       outcome = resolved.outcome;
-      if (resolved.whoAmIGame === game) return currentRaw;
+      if (resolved.whoAmIGame === game) return;
       return stripUndefined({
         ...room,
         whoAmIGame: resolved.whoAmIGame,
@@ -7393,12 +7535,12 @@ class FirebaseRoomService implements RoomService {
     questionText: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.whoAmIGame;
-      if (!game || game.phase !== 'playing-turn') return currentRaw;
+      if (!game || game.phase !== 'playing-turn') return;
       const nextGame = applyWhoAmIAskQuestion(room, game, actorId, questionText);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         whoAmIGame: nextGame,
@@ -7414,10 +7556,10 @@ class FirebaseRoomService implements RoomService {
     answer: WhoAmIAnswerValue,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.whoAmIGame;
-      if (!game || game.phase !== 'playing-turn') return currentRaw;
+      if (!game || game.phase !== 'playing-turn') return;
       const nextGame = applyWhoAmIAnswerQuestion(
         room,
         game,
@@ -7425,7 +7567,7 @@ class FirebaseRoomService implements RoomService {
         questionId,
         answer,
       );
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         whoAmIGame: nextGame,
@@ -7436,10 +7578,10 @@ class FirebaseRoomService implements RoomService {
 
   async endWhoAmITurn(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.whoAmIGame;
-      if (!game || game.phase !== 'playing-turn') return currentRaw;
+      if (!game || game.phase !== 'playing-turn') return;
 
       const isHostActor = room.hostId === actorId;
       const timedOut =
@@ -7449,7 +7591,7 @@ class FirebaseRoomService implements RoomService {
         !canActorControlWhoAmITurn(room, game, actorId) &&
         !(isHostActor && (timedOut || untimed))
       ) {
-        return currentRaw;
+        return;
       }
 
       const reason = timedOut ? 'timeout' : 'skipped';
@@ -7465,11 +7607,11 @@ class FirebaseRoomService implements RoomService {
 
   async nextWhoAmITurn(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.whoAmIGame;
       if (room.hostId !== hostId || !game || game.phase !== 'turn-summary') {
-        return currentRaw;
+        return;
       }
       const next = advanceWhoAmITurn(room, game);
       return stripUndefined({
@@ -7504,12 +7646,12 @@ class FirebaseRoomService implements RoomService {
 
   async placeMazadBid(code: string, actorId: string, amount: number): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mazadGame;
-      if (!game || game.phase !== 'bidding') return currentRaw;
+      if (!game || game.phase !== 'bidding') return;
       const nextGame = applyMazadBid(room, game, actorId, amount);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         mazadGame: nextGame,
@@ -7520,12 +7662,12 @@ class FirebaseRoomService implements RoomService {
 
   async passMazadBid(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mazadGame;
-      if (!game || game.phase !== 'bidding') return currentRaw;
+      if (!game || game.phase !== 'bidding') return;
       const nextGame = applyMazadPass(room, game, actorId);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         mazadGame: nextGame,
@@ -7536,15 +7678,15 @@ class FirebaseRoomService implements RoomService {
 
   async lockMazadBidding(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mazadGame;
-      if (!game || game.phase !== 'bidding') return currentRaw;
+      if (!game || game.phase !== 'bidding') return;
       const timedOut =
         typeof game.biddingEndsAt === 'number' && Date.now() >= game.biddingEndsAt;
-      if (room.hostId !== actorId && !timedOut) return currentRaw;
+      if (room.hostId !== actorId && !timedOut) return;
       const nextGame = transitionMazadToProving(room, game);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         mazadGame: nextGame,
@@ -7560,13 +7702,13 @@ class FirebaseRoomService implements RoomService {
   ): Promise<'accepted' | 'duplicate' | 'invalid' | 'ignored'> {
     let outcome: 'accepted' | 'duplicate' | 'invalid' | 'ignored' = 'ignored';
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mazadGame;
-      if (!game || game.phase !== 'proving') return currentRaw;
+      if (!game || game.phase !== 'proving') return;
       const resolved = applyMazadAnswerSubmission(room, game, actorId, answerText);
       outcome = resolved.outcome;
-      if (resolved.mazadGame === game) return currentRaw;
+      if (resolved.mazadGame === game) return;
       return stripUndefined({
         ...room,
         mazadGame: resolved.mazadGame,
@@ -7579,15 +7721,15 @@ class FirebaseRoomService implements RoomService {
 
   async finishMazadProving(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mazadGame;
-      if (!game || game.phase !== 'proving') return currentRaw;
+      if (!game || game.phase !== 'proving') return;
       const timedOut =
         typeof game.proofEndsAt === 'number' && Date.now() >= game.proofEndsAt;
       const isBidder = game.highestBidderId === actorId;
       const isHostActor = room.hostId === actorId;
-      if (!isBidder && !isHostActor && !timedOut) return currentRaw;
+      if (!isBidder && !isHostActor && !timedOut) return;
       const reason = timedOut ? 'timeout' : 'completed';
       const resolved = transitionFromMazadProving(room, game, reason);
       return stripUndefined({
@@ -7605,12 +7747,12 @@ class FirebaseRoomService implements RoomService {
     answerId: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mazadGame;
-      if (!game || game.phase !== 'review') return currentRaw;
+      if (!game || game.phase !== 'review') return;
       const nextGame = applyMazadToggleAnswerRejection(room, game, actorId, answerId);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         mazadGame: nextGame,
@@ -7621,16 +7763,16 @@ class FirebaseRoomService implements RoomService {
 
   async finalizeMazadReview(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mazadGame;
-      if (!game || game.phase !== 'review') return currentRaw;
+      if (!game || game.phase !== 'review') return;
       const timedOut =
         typeof game.reviewEndsAt === 'number' && Date.now() >= game.reviewEndsAt;
       const isHostActor = room.hostId === actorId;
       const isOtherHuman =
         actorId !== game.highestBidderId && Boolean(room.players?.[actorId]);
-      if (!isHostActor && !isOtherHuman && !timedOut) return currentRaw;
+      if (!isHostActor && !isOtherHuman && !timedOut) return;
       const resolved = resolveMazadRound(room, game, 'reviewed');
       return stripUndefined({
         ...room,
@@ -7643,11 +7785,11 @@ class FirebaseRoomService implements RoomService {
 
   async nextMazadRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mazadGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
       return stripUndefined({
         ...room,
@@ -7683,12 +7825,12 @@ class FirebaseRoomService implements RoomService {
     optionIndex: number,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.triviaGame;
-      if (!game || game.phase !== 'question') return currentRaw;
+      if (!game || game.phase !== 'question') return;
       const resolved = applyTriviaAnswer(room, game, playerId, optionIndex);
-      if (resolved.triviaGame === game) return currentRaw;
+      if (resolved.triviaGame === game) return;
       return stripUndefined({
         ...room,
         triviaGame: resolved.triviaGame,
@@ -7700,11 +7842,11 @@ class FirebaseRoomService implements RoomService {
 
   async revealTriviaRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.triviaGame;
       if (room.hostId !== hostId || !game || game.phase !== 'question') {
-        return currentRaw;
+        return;
       }
       const resolved = resolveTriviaRound(room, game);
       return stripUndefined({
@@ -7718,11 +7860,11 @@ class FirebaseRoomService implements RoomService {
 
   async nextTriviaRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.triviaGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
       return stripUndefined({
         ...room,
@@ -7757,12 +7899,12 @@ class FirebaseRoomService implements RoomService {
     let claimed = false;
     await runTransaction(this.roomRef(code), (currentRaw) => {
       claimed = false;
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.buzzerGame;
-      if (!game || game.phase !== 'open-buzz') return currentRaw;
+      if (!game || game.phase !== 'open-buzz') return;
       const res = applyBuzzerPress(room, game, playerId);
-      if (!res.claimed) return currentRaw;
+      if (!res.claimed) return;
       claimed = true;
       return stripUndefined({
         ...room,
@@ -7779,12 +7921,12 @@ class FirebaseRoomService implements RoomService {
     payload: number | { optionIndex?: number | null; text?: string },
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.buzzerGame;
-      if (!game || game.phase !== 'answering') return currentRaw;
+      if (!game || game.phase !== 'answering') return;
       const resolved = applyBuzzerAnswer(room, game, playerId, payload);
-      if (resolved.buzzerGame === game) return currentRaw;
+      if (resolved.buzzerGame === game) return;
       return stripUndefined({
         ...room,
         buzzerGame: resolved.buzzerGame,
@@ -7796,18 +7938,18 @@ class FirebaseRoomService implements RoomService {
 
   async resolveBuzzerTimeout(code: string, actorId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.buzzerGame;
       if (!game || (game.phase !== 'open-buzz' && game.phase !== 'answering')) {
-        return currentRaw;
+        return;
       }
       const isHost = room.hostId === actorId;
       const isActiveBuzzer = game.activeBuzzerId === actorId;
-      if (!isHost && !isActiveBuzzer) return currentRaw;
+      if (!isHost && !isActiveBuzzer) return;
 
       const resolved = applyBuzzerTimeout(room, game, false);
-      if (resolved.buzzerGame === game) return currentRaw;
+      if (resolved.buzzerGame === game) return;
       return stripUndefined({
         ...room,
         buzzerGame: resolved.buzzerGame,
@@ -7824,7 +7966,7 @@ class FirebaseRoomService implements RoomService {
     decision: 'accept' | 'reject',
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.buzzerGame;
       if (
@@ -7832,7 +7974,7 @@ class FirebaseRoomService implements RoomService {
         !game ||
         game.phase !== 'round-results'
       ) {
-        return currentRaw;
+        return;
       }
       const resolved = applyBuzzerHostJudgeAttempt(
         room,
@@ -7841,7 +7983,7 @@ class FirebaseRoomService implements RoomService {
         attemptId,
         decision,
       );
-      if (resolved.buzzerGame === game) return currentRaw;
+      if (resolved.buzzerGame === game) return;
       return stripUndefined({
         ...room,
         buzzerGame: resolved.buzzerGame,
@@ -7853,11 +7995,11 @@ class FirebaseRoomService implements RoomService {
 
   async nextBuzzerRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.buzzerGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
       return stripUndefined({
         ...room,
@@ -7893,12 +8035,12 @@ class FirebaseRoomService implements RoomService {
     payload: { optionIndex?: number | null; text?: string },
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.flagsGame;
-      if (!game || game.phase !== 'question') return currentRaw;
+      if (!game || game.phase !== 'question') return;
       const resolved = applyFlagsAnswer(room, game, playerId, payload);
-      if (resolved.flagsGame === game) return currentRaw;
+      if (resolved.flagsGame === game) return;
       return stripUndefined({
         ...room,
         flagsGame: resolved.flagsGame,
@@ -7910,11 +8052,11 @@ class FirebaseRoomService implements RoomService {
 
   async revealFlagsRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.flagsGame;
       if (room.hostId !== hostId || !game || game.phase !== 'question') {
-        return currentRaw;
+        return;
       }
       const resolved = resolveFlagsRound(room, game);
       return stripUndefined({
@@ -7933,11 +8075,11 @@ class FirebaseRoomService implements RoomService {
     action: 'toggle-correct' | 'add-10' | 'sub-10',
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.flagsGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
       const resolved = applyFlagsHostAdjustEntry(
         room,
@@ -7946,7 +8088,7 @@ class FirebaseRoomService implements RoomService {
         targetPlayerId,
         action,
       );
-      if (resolved.flagsGame === game) return currentRaw;
+      if (resolved.flagsGame === game) return;
       return stripUndefined({
         ...room,
         flagsGame: resolved.flagsGame,
@@ -7958,11 +8100,11 @@ class FirebaseRoomService implements RoomService {
 
   async nextFlagsRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.flagsGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
       return stripUndefined({
         ...room,
@@ -7998,12 +8140,12 @@ class FirebaseRoomService implements RoomService {
     payload: { optionIndex?: number | null; text?: string },
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.proverbsGame;
-      if (!game || game.phase !== 'question') return currentRaw;
+      if (!game || game.phase !== 'question') return;
       const resolved = applyProverbsAnswer(room, game, playerId, payload);
-      if (resolved.proverbsGame === game) return currentRaw;
+      if (resolved.proverbsGame === game) return;
       return stripUndefined({
         ...room,
         proverbsGame: resolved.proverbsGame,
@@ -8015,11 +8157,11 @@ class FirebaseRoomService implements RoomService {
 
   async revealProverbsRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.proverbsGame;
       if (room.hostId !== hostId || !game || game.phase !== 'question') {
-        return currentRaw;
+        return;
       }
       const resolved = resolveProverbsRound(room, game);
       return stripUndefined({
@@ -8038,11 +8180,11 @@ class FirebaseRoomService implements RoomService {
     action: 'toggle-correct' | 'add-10' | 'sub-10',
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.proverbsGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
       const resolved = applyProverbsHostAdjustEntry(
         room,
@@ -8051,7 +8193,7 @@ class FirebaseRoomService implements RoomService {
         targetPlayerId,
         action,
       );
-      if (resolved.proverbsGame === game) return currentRaw;
+      if (resolved.proverbsGame === game) return;
       return stripUndefined({
         ...room,
         proverbsGame: resolved.proverbsGame,
@@ -8063,11 +8205,11 @@ class FirebaseRoomService implements RoomService {
 
   async nextProverbsRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.proverbsGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
       return stripUndefined({
         ...room,
@@ -8103,12 +8245,12 @@ class FirebaseRoomService implements RoomService {
     text: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.royalRumbleGame;
-      if (!game || game.phase !== 'writing') return currentRaw;
+      if (!game || game.phase !== 'writing') return;
       const resolved = applyRoyalRumbleAnswer(room, game, playerId, text);
-      if (resolved.royalRumbleGame === game) return currentRaw;
+      if (resolved.royalRumbleGame === game) return;
       return stripUndefined({
         ...room,
         royalRumbleGame: resolved.royalRumbleGame,
@@ -8120,11 +8262,11 @@ class FirebaseRoomService implements RoomService {
 
   async revealRoyalRumbleRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.royalRumbleGame;
       if (room.hostId !== hostId || !game || game.phase !== 'writing') {
-        return currentRaw;
+        return;
       }
       const resolved = resolveRoyalRumbleRound(room, game);
       return stripUndefined({
@@ -8142,14 +8284,14 @@ class FirebaseRoomService implements RoomService {
     action: RoyalRumbleJudgeAction,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.royalRumbleGame;
       if (room.hostId !== hostId || !game || game.phase !== 'review') {
-        return currentRaw;
+        return;
       }
       const resolved = applyRoyalRumbleHostJudge(room, game, hostId, action);
-      if (resolved.royalRumbleGame === game) return currentRaw;
+      if (resolved.royalRumbleGame === game) return;
       return stripUndefined({
         ...room,
         royalRumbleGame: resolved.royalRumbleGame,
@@ -8161,15 +8303,18 @@ class FirebaseRoomService implements RoomService {
 
   async nextRoyalRumbleRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.royalRumbleGame;
       if (room.hostId !== hostId || !game || game.phase !== 'review') {
-        return currentRaw;
+        return;
       }
+      const nextPatch = buildRoyalRumbleNextRoundPatch(room, game, Date.now());
       return stripUndefined({
         ...room,
-        royalRumbleGame: applyNextRoyalRumbleRound(room, game),
+        royalRumbleGame: nextPatch.royalRumbleGame,
+        usedRoyalRumblePromptIds: nextPatch.usedRoyalRumblePromptIds,
+        usedQuizPrompts: nextPatch.usedQuizPrompts,
         updatedAt: Date.now(),
       });
     });
@@ -8201,11 +8346,11 @@ class FirebaseRoomService implements RoomService {
     durationSec?: number,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.wordRushGame;
       if (room.hostId !== hostId || !game || game.phase !== 'letter-setup') {
-        return currentRaw;
+        return;
       }
       const nextGame = applyStartWordRushLetterRound(
         room,
@@ -8213,7 +8358,7 @@ class FirebaseRoomService implements RoomService {
         letter,
         durationSec,
       );
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         wordRushSettings: normalizeWordRushSettings({
@@ -8232,12 +8377,12 @@ class FirebaseRoomService implements RoomService {
     text: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.wordRushGame;
-      if (!game || game.phase !== 'writing') return currentRaw;
+      if (!game || game.phase !== 'writing') return;
       const nextGame = applyAddWordRushWord(room, game, playerId, text);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         wordRushGame: nextGame,
@@ -8252,12 +8397,12 @@ class FirebaseRoomService implements RoomService {
     wordId: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.wordRushGame;
-      if (!game || game.phase !== 'writing') return currentRaw;
+      if (!game || game.phase !== 'writing') return;
       const nextGame = applyRemoveWordRushWord(room, game, playerId, wordId);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         wordRushGame: nextGame,
@@ -8268,11 +8413,11 @@ class FirebaseRoomService implements RoomService {
 
   async endWordRushWriting(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.wordRushGame;
       if (room.hostId !== hostId || !game || game.phase !== 'writing') {
-        return currentRaw;
+        return;
       }
       const nextGame = applyEndWordRushWriting(room, game);
       return stripUndefined({
@@ -8291,11 +8436,11 @@ class FirebaseRoomService implements RoomService {
     approved?: boolean,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.wordRushGame;
       if (room.hostId !== hostId || !game || game.phase !== 'review') {
-        return currentRaw;
+        return;
       }
       const nextGame = applyToggleWordRushWordApproval(
         game,
@@ -8303,7 +8448,7 @@ class FirebaseRoomService implements RoomService {
         wordId,
         approved,
       );
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         wordRushGame: nextGame,
@@ -8319,14 +8464,14 @@ class FirebaseRoomService implements RoomService {
     mode: 'approve-all' | 'reject-flagged',
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.wordRushGame;
       if (room.hostId !== hostId || !game || game.phase !== 'review') {
-        return currentRaw;
+        return;
       }
       const nextGame = applyBulkWordRushPlayerWords(game, targetPlayerId, mode);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         wordRushGame: nextGame,
@@ -8337,11 +8482,11 @@ class FirebaseRoomService implements RoomService {
 
   async finalizeWordRushRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw as RoomState);
       const game = room.wordRushGame;
       if (room.hostId !== hostId || !game || game.phase !== 'review') {
-        return currentRaw;
+        return;
       }
       const resolved = applyFinalizeWordRushRound(room, game);
       return stripUndefined({
@@ -8359,11 +8504,11 @@ class FirebaseRoomService implements RoomService {
     options?: { nextDurationSec?: number; nextLetter?: string },
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.wordRushGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
       const nextGame = applyNextWordRushRound(room, game, options);
       return stripUndefined({
@@ -8402,12 +8547,12 @@ class FirebaseRoomService implements RoomService {
   ): Promise<'won' | 'wrong' | 'locked' | 'ignored'> {
     let outcome: 'won' | 'wrong' | 'locked' | 'ignored' = 'ignored';
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.reversedWordsGame;
       if (!game || game.phase !== 'playing') {
         outcome = 'ignored';
-        return currentRaw;
+        return;
       }
       const res = applyReversedWordsGuess(
         room,
@@ -8418,7 +8563,7 @@ class FirebaseRoomService implements RoomService {
       );
       outcome = res.status;
       if (res.reversedWordsGame === game) {
-        return currentRaw;
+        return;
       }
       return stripUndefined({
         ...room,
@@ -8436,10 +8581,10 @@ class FirebaseRoomService implements RoomService {
     timedOut = true,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.reversedWordsGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
       const now = this.getServerNow();
       const canTimeoutResolve =
         timedOut &&
@@ -8447,7 +8592,7 @@ class FirebaseRoomService implements RoomService {
         typeof game.roundEndsAt === 'number' &&
         now >= game.roundEndsAt;
       if (room.hostId !== actorId && !canTimeoutResolve) {
-        return currentRaw;
+        return;
       }
       const res = resolveReversedWordsRound(room, game, timedOut);
       return stripUndefined({
@@ -8460,11 +8605,11 @@ class FirebaseRoomService implements RoomService {
 
   async nextReversedWordsRound(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.reversedWordsGame;
       if (room.hostId !== hostId || !game || game.phase !== 'round-results') {
-        return currentRaw;
+        return;
       }
       return stripUndefined({
         ...room,
@@ -8503,9 +8648,9 @@ class FirebaseRoomService implements RoomService {
     let validationError: Error | null = null;
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
       validationError = null;
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
-      if (room.status !== 'lobby') return currentRaw;
+      if (room.status !== 'lobby') return;
       try {
         const nextSettings = applyBilliardsTeamAssignment(
           room,
@@ -8521,7 +8666,7 @@ class FirebaseRoomService implements RoomService {
       } catch (err) {
         validationError =
           err instanceof Error ? err : new Error('تعذر تحديث الفريق.');
-        return currentRaw;
+        return;
       }
     });
     if (validationError) {
@@ -8536,12 +8681,12 @@ class FirebaseRoomService implements RoomService {
     y: number,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.billiardsGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
       const nextGame = applyBilliardsCueBallPlacement(game, playerId, x, y);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         billiardsGame: nextGame,
@@ -8598,10 +8743,10 @@ class FirebaseRoomService implements RoomService {
     },
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.billiardsGame;
-      if (!game || game.phase !== 'playing') return currentRaw;
+      if (!game || game.phase !== 'playing') return;
       const nextGame = applyBilliardsShotStart(
         room,
         game,
@@ -8609,7 +8754,7 @@ class FirebaseRoomService implements RoomService {
         payload,
         this.getServerNow(),
       );
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         billiardsGame: nextGame,
@@ -8624,10 +8769,10 @@ class FirebaseRoomService implements RoomService {
     shotId: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.billiardsGame;
-      if (!game || game.phase !== 'playing' || !game.activeShot) return currentRaw;
+      if (!game || game.phase !== 'playing' || !game.activeShot) return;
       const now = this.getServerNow();
       const canCommit =
         game.activeShot.shooterId === actorId ||
@@ -8636,9 +8781,9 @@ class FirebaseRoomService implements RoomService {
             game.activeShot.firedAt +
               (game.activeShot.windupMs ?? 0) +
               game.activeShot.simDurationMs);
-      if (!canCommit) return currentRaw;
+      if (!canCommit) return;
       const res = applyBilliardsShotCommit(room, game, shotId, now);
-      if (res.billiardsGame === game) return currentRaw;
+      if (res.billiardsGame === game) return;
       return stripUndefined({
         ...room,
         billiardsGame: res.billiardsGame,
@@ -8653,18 +8798,18 @@ class FirebaseRoomService implements RoomService {
     actorId: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.billiardsGame;
-      if (!game || game.phase !== 'playing' || game.activeShot) return currentRaw;
+      if (!game || game.phase !== 'playing' || game.activeShot) return;
       const now = this.getServerNow();
       const canPass =
         room.hostId === actorId ||
         game.turnPlayerId === actorId ||
         Boolean(room.players?.[actorId]);
-      if (!canPass) return currentRaw;
+      if (!canPass) return;
       const nextGame = applyBilliardsTurnTimeout(room, game, now);
-      if (nextGame === game) return currentRaw;
+      if (nextGame === game) return;
       return stripUndefined({
         ...room,
         billiardsGame: nextGame,
@@ -8678,16 +8823,16 @@ class FirebaseRoomService implements RoomService {
     actorId: string,
   ): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.billiardsGame;
       if (!game || game.phase !== 'playing' || game.mode !== 'speed-pool') {
-        return currentRaw;
+        return;
       }
       const now = this.getServerNow();
       const expired = typeof game.endsAt === 'number' && now >= game.endsAt;
       if (room.hostId !== actorId && !(expired && room.players?.[actorId])) {
-        return currentRaw;
+        return;
       }
       const res = resolveBilliardsSpeedTimeout(room, game, now);
       return stripUndefined({
@@ -8720,9 +8865,9 @@ class FirebaseRoomService implements RoomService {
   async returnToLobby(code: string, hostId: string): Promise<void> {
     this.lastSyncedStrokes.delete(code);
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
-      if (room.hostId !== hostId) return currentRaw;
+      if (room.hostId !== hostId) return;
 
       const cleanedPlayers = stripTemporaryBots(room.players);
       return stripUndefined({
@@ -8762,9 +8907,9 @@ class FirebaseRoomService implements RoomService {
 
   async resetScores(code: string, hostId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
-      if (room.hostId !== hostId) return currentRaw;
+      if (room.hostId !== hostId) return;
 
       const resetScoresMap: Record<string, number> = {};
       for (const pid of Object.keys(room.scores ?? {})) {
@@ -8783,9 +8928,9 @@ class FirebaseRoomService implements RoomService {
 
   async kickPlayer(code: string, hostId: string, targetPlayerId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
-      if (room.hostId !== hostId || targetPlayerId === hostId) return currentRaw;
+      if (room.hostId !== hostId || targetPlayerId === hostId) return;
 
       const targetPlayer = room.players[targetPlayerId];
       const targetDeviceId = targetPlayer?.deviceId;
@@ -8836,9 +8981,9 @@ class FirebaseRoomService implements RoomService {
 
   async banPlayer(code: string, hostId: string, targetPlayerId: string): Promise<void> {
     await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
+      if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
-      if (room.hostId !== hostId || targetPlayerId === hostId) return currentRaw;
+      if (room.hostId !== hostId || targetPlayerId === hostId) return;
 
       const targetPlayer = room.players[targetPlayerId];
       const targetDeviceId = targetPlayer?.deviceId;
@@ -8912,20 +9057,24 @@ class FirebaseRoomService implements RoomService {
 
   async runBotTick(code: string, hostId: string): Promise<boolean> {
     let didChange = false;
-    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return currentRaw;
-      const room = normalizeRoom(currentRaw);
-      if (room.hostId !== hostId || room.status !== 'playing') {
-        return currentRaw;
-      }
+    await runTransaction(
+      this.roomRef(code),
+      (currentRaw: RoomState | null) => {
+        if (!currentRaw) return;
+        const room = normalizeRoom(currentRaw);
+        if (room.hostId !== hostId || room.status !== 'playing') {
+          return;
+        }
 
-      const result = applySingleBotTick(room);
-      if (!result.changed) {
-        return currentRaw;
-      }
-      didChange = true;
-      return stripUndefined(result.nextRoom);
-    });
+        const result = applySingleBotTick(room);
+        if (!result.changed) {
+          return;
+        }
+        didChange = true;
+        return stripUndefined(result.nextRoom);
+      },
+      { applyLocally: false },
+    );
     return didChange;
   }
 
@@ -8973,21 +9122,23 @@ class FirebaseRoomService implements RoomService {
         this.syncPresenceModeForRoom(data);
 
         // Atomic host failover: immediately if host is completely gone/permanent-bot,
-        // or after HOST_DISCONNECT_TIMEOUT_MS if host disconnected unexpectedly.
+        // or after HOST_DISCONNECT_TIMEOUT_MS (10s) if host disconnected unexpectedly.
         const currentHost = data.hostId ? players[data.hostId] : undefined;
         const hostMissingOrPermanentBot =
           !currentHost || (Boolean(currentHost.isBot) && !currentHost.isTemporaryBot);
         const nowServerMs = this.getServerNow();
 
         if (hostMissingOrPermanentBot) {
-          const fallbackHost = getNextHostId(players, '', nowServerMs);
+          const fallbackHost =
+            getNextConnectedHostId(players, '', nowServerMs) ??
+            getNextHostId(players, '', nowServerMs);
           if (fallbackHost) {
             void this.transferHostIfTimedOut(code);
             onUpdate({ ...data, hostId: fallbackHost });
             return;
           }
         } else if (currentHost) {
-          if (isPlayerOffline(currentHost, nowServerMs)) {
+          if (isHostDisconnected(currentHost, nowServerMs)) {
             const hostTimeoutMs = getHostDisconnectTimeoutMs(currentHost);
             const awaySince =
               getPlayerDeviceType(currentHost) === 'mobile'
@@ -8999,7 +9150,7 @@ class FirebaseRoomService implements RoomService {
                     : null;
             const elapsedMs =
               awaySince !== null ? Math.max(0, nowServerMs - awaySince) : hostTimeoutMs;
-            if (elapsedMs >= hostTimeoutMs) {
+            if (elapsedMs >= hostTimeoutMs - 50) {
               void this.transferHostIfTimedOut(code);
             }
           }
@@ -9014,6 +9165,7 @@ class FirebaseRoomService implements RoomService {
     return () => {
       unsubscribe();
       this.lastSyncedStrokes.delete(code);
+      this.lastHostTransferAt.delete(code);
     };
   }
 }
@@ -9115,7 +9267,8 @@ class LocalRoomService implements RoomService {
     }
 
     if (!room.hostId || !players[room.hostId] || isAutomatedPlayer(players[room.hostId])) {
-      const fallbackHost = getNextHostId(players, '');
+      const fallbackHost =
+        getNextConnectedHostId(players, '') ?? getNextHostId(players, '');
       if (fallbackHost) {
         room = { ...room, hostId: fallbackHost };
         rooms[code] = room;
@@ -9124,7 +9277,7 @@ class LocalRoomService implements RoomService {
         } catch {
           // Ignore quota errors
         }
-      } else if (room.status === 'lobby') {
+      } else if (room.status === 'lobby' && Object.values(players).every(isAutomatedPlayer)) {
         delete rooms[code];
         try {
           localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(rooms));
@@ -9534,6 +9687,7 @@ class LocalRoomService implements RoomService {
 
       const curEntry = updatedPlayers[p.id];
       if (
+        p.id !== existing.hostId &&
         replaceWithBotInMatch &&
         curEntry &&
         !curEntry.isTemporaryBot &&
@@ -9566,20 +9720,21 @@ class LocalRoomService implements RoomService {
     const existing = normalizeRoom(existingRaw);
     const now = Date.now();
 
-    const replaceWithBotInMatch = shouldReplaceLeaverWithBotInActiveGame(existing);
-    const nextHost = replaceWithBotInMatch
-      ? getNextConnectedHostId(existing.players, playerId, now) ??
-        Object.values(existing.players)
-          .filter((p) => p.id !== playerId && !isAutomatedPlayer(p))
-          .sort((a, b) => a.joinedAt - b.joinedAt)[0]?.id ??
-        null
-      : getNextHostId(existing.players, playerId, now);
+    const remainingHumans = Object.values(existing.players)
+      .filter((p) => p.id !== playerId && !isAutomatedPlayer(p))
+      .sort((a, b) => a.joinedAt - b.joinedAt);
 
-    if (!nextHost) {
+    if (remainingHumans.length === 0) {
       delete rooms[code];
       this.writeAllRooms(rooms, code);
       return;
     }
+
+    const replaceWithBotInMatch = shouldReplaceLeaverWithBotInActiveGame(existing);
+    const nextHost = replaceWithBotInMatch
+      ? getNextConnectedHostId(existing.players, playerId, now) ??
+        remainingHumans[0].id
+      : getNextHostId(existing.players, playerId, now) ?? remainingHumans[0].id;
 
     const updatedPlayers = { ...existing.players };
     if (replaceWithBotInMatch && updatedPlayers[playerId]) {
@@ -9595,9 +9750,13 @@ class LocalRoomService implements RoomService {
     const isHostLeaving = existing.hostId === playerId;
     const nextHostId = isHostLeaving ? nextHost : existing.hostId;
     if (isHostLeaving && updatedPlayers[nextHostId]) {
+      const { disconnectedAt: _drop, ...promotedRest } = updatedPlayers[nextHostId];
       updatedPlayers[nextHostId] = {
-        ...updatedPlayers[nextHostId],
-        lastSeen: Math.max(updatedPlayers[nextHostId].lastSeen ?? 0, now),
+        ...promotedRest,
+        isOnline: true,
+        isConnected: true,
+        status: 'connected',
+        lastSeen: Math.max(promotedRest.lastSeen ?? 0, now),
       };
     }
 
@@ -9653,56 +9812,10 @@ class LocalRoomService implements RoomService {
     const existingRaw = rooms[code];
     if (!existingRaw) return;
     const existing = normalizeRoom(existingRaw);
-    const players = existing.players;
     const now = Date.now();
-    const curHost = existing.hostId ? players[existing.hostId] : undefined;
-
-    const hostMissingOrPermanentBot =
-      !curHost || (Boolean(curHost.isBot) && !curHost.isTemporaryBot);
-    const hostDisconnected = Boolean(
-      curHost && isPlayerOffline(curHost, now),
-    );
-    if (!hostMissingOrPermanentBot && !hostDisconnected) return;
-
-    if (!hostMissingOrPermanentBot && curHost) {
-      const hostTimeoutMs = getHostDisconnectTimeoutMs(curHost);
-      const awaySince =
-        getPlayerDeviceType(curHost) === 'mobile'
-          ? getMobileAwaySinceMs(curHost)
-          : typeof curHost.disconnectedAt === 'number'
-            ? curHost.disconnectedAt
-            : typeof curHost.lastSeen === 'number'
-              ? curHost.lastSeen
-              : null;
-      const elapsedMs = awaySince !== null ? Math.max(0, now - awaySince) : hostTimeoutMs;
-      if (elapsedMs < hostTimeoutMs - 300) return;
-    }
-
-    const nextHostId =
-      getNextConnectedHostId(players, existing.hostId, now) ??
-      (hostMissingOrPermanentBot ? getNextHostId(players, existing.hostId, now) : null);
-    if (!nextHostId || nextHostId === existing.hostId) return;
-
-    const updatedPlayers = { ...players };
-    if (updatedPlayers[nextHostId]) {
-      updatedPlayers[nextHostId] = {
-        ...updatedPlayers[nextHostId],
-        lastSeen: Math.max(updatedPlayers[nextHostId].lastSeen ?? 0, now),
-      };
-    }
-
-    rooms[code] = {
-      ...existing,
-      players: updatedPlayers,
-      hostId: nextHostId,
-      hostTransferEvent: buildHostTransferEvent(
-        curHost,
-        updatedPlayers[nextHostId],
-        nextHostId,
-        hostMissingOrPermanentBot ? 'left' : 'timeout',
-      ),
-      updatedAt: now,
-    };
+    const result = applyHostTimeoutFailover(existing, now);
+    if (!result) return;
+    rooms[code] = result.nextRoom;
     this.writeAllRooms(rooms, code);
   }
 
@@ -14109,10 +14222,12 @@ class LocalRoomService implements RoomService {
     const game = existing.royalRumbleGame;
     if (existing.hostId !== hostId || !game || game.phase !== 'review') return;
 
-    const nextGame = applyNextRoyalRumbleRound(existing, game);
+    const nextPatch = buildRoyalRumbleNextRoundPatch(existing, game, Date.now());
     rooms[code] = {
       ...existing,
-      royalRumbleGame: nextGame,
+      royalRumbleGame: nextPatch.royalRumbleGame,
+      usedRoyalRumblePromptIds: nextPatch.usedRoyalRumblePromptIds,
+      usedQuizPrompts: nextPatch.usedQuizPrompts,
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);

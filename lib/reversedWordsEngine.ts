@@ -33,7 +33,7 @@ import type {
 
 export const REVERSED_WORDS_MIN_PLAYERS = 2;
 export const REVERSED_WORDS_DEFAULT_ROUND_SEC = 25;
-export const REVERSED_WORDS_TYPING_PHASE_MS = 5000;
+export const REVERSED_WORDS_TYPING_PHASE_MS = 0;
 
 const ARABIC_DIGIT_MAP: Record<string, string> = {
   '٠': '0',
@@ -113,7 +113,6 @@ export function computeReversedWordRevealTiming(
   questionDurationSec: number,
   timerEnabled: boolean,
   letterSpeed?: ReversedWordsSettings['letterSpeed'],
-  typingPhaseMs = REVERSED_WORDS_TYPING_PHASE_MS,
 ): {
   letterVisibleMs: number;
   letterIntervalMs: number;
@@ -129,20 +128,19 @@ export function computeReversedWordRevealTiming(
   const letterIntervalMs = speedConfig.visibleMs + speedConfig.gapMs;
   // Each letter is visible for `letterVisibleMs`, then hidden for `gapMs`.
   // Multiplying by `len` guarantees the final letter both finishes displaying
-  // AND completely disappears before `inputUnlockAt` opens typing.
+  // AND completely disappears before `inputUnlockAt` opens typing and submission.
   const revealDurationMs = len * letterIntervalMs;
-  const safeTypingPhaseMs = Math.max(0, Math.round(typingPhaseMs));
   const inputUnlockAt = startedAt + revealDurationMs;
-  const submitUnlockAt = inputUnlockAt + safeTypingPhaseMs;
+  const submitUnlockAt = inputUnlockAt;
   const roundEndsAt = timerEnabled
-    ? submitUnlockAt + questionDurationSec * 1000
+    ? inputUnlockAt + questionDurationSec * 1000
     : null;
   return {
     letterVisibleMs,
     letterIntervalMs,
     revealDurationMs,
     inputUnlockAt,
-    typingPhaseMs: safeTypingPhaseMs,
+    typingPhaseMs: 0,
     submitUnlockAt,
     roundEndsAt,
   };
@@ -154,18 +152,7 @@ export function getReversedWordsSubmitUnlockAt(
     'inputUnlockAt' | 'submitUnlockAt' | 'typingPhaseMs'
   >,
 ): number {
-  if (
-    typeof game.submitUnlockAt === 'number' &&
-    Number.isFinite(game.submitUnlockAt)
-  ) {
-    return game.submitUnlockAt;
-  }
-  const typingMs =
-    typeof game.typingPhaseMs === 'number' &&
-    Number.isFinite(game.typingPhaseMs)
-      ? Math.max(0, game.typingPhaseMs)
-      : REVERSED_WORDS_TYPING_PHASE_MS;
-  return game.inputUnlockAt + typingMs;
+  return game.inputUnlockAt;
 }
 
 function resolveSecretEntryForQuestion(
@@ -382,7 +369,7 @@ export function applyReversedWordsGuess(
     return { status: 'ignored', reversedWordsGame: game };
   }
 
-  // Strict fairness guard: block any submission during letter reveal OR the 5s typing-only phase.
+  // Strict fairness guard: block any submission while letters are still revealing.
   const submitUnlockAt = getReversedWordsSubmitUnlockAt(game);
   if (nowMs < submitUnlockAt) {
     return { status: 'locked', reversedWordsGame: game };
@@ -681,17 +668,9 @@ export function normalizeReversedWordsGame(
         : currentQuestion.reversedChars.length * defaultIntervalMs,
     inputUnlockAt:
       typeof g.inputUnlockAt === 'number' ? g.inputUnlockAt : Date.now(),
-    typingPhaseMs:
-      typeof g.typingPhaseMs === 'number' && Number.isFinite(g.typingPhaseMs)
-        ? Math.max(0, g.typingPhaseMs)
-        : REVERSED_WORDS_TYPING_PHASE_MS,
+    typingPhaseMs: 0,
     submitUnlockAt:
-      typeof g.submitUnlockAt === 'number' && Number.isFinite(g.submitUnlockAt)
-        ? g.submitUnlockAt
-        : (typeof g.inputUnlockAt === 'number' ? g.inputUnlockAt : Date.now()) +
-          (typeof g.typingPhaseMs === 'number' && Number.isFinite(g.typingPhaseMs)
-            ? Math.max(0, g.typingPhaseMs)
-            : REVERSED_WORDS_TYPING_PHASE_MS),
+      typeof g.inputUnlockAt === 'number' ? g.inputUnlockAt : Date.now(),
     timerEnabled: typeof g.timerEnabled === 'boolean' ? g.timerEnabled : true,
     roundEndsAt: typeof g.roundEndsAt === 'number' ? g.roundEndsAt : null,
     lastWrongAttemptByPlayer:

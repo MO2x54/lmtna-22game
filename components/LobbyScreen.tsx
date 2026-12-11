@@ -1748,8 +1748,8 @@ export function LobbyScreen({
                         : 'bg-[#0F1117] border-white/[0.06]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 min-w-0">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1 basis-[170px]">
                         <div
                           className={`relative w-9 h-9 rounded-xl ${avatar.bgClass} border border-white/10 flex items-center justify-center text-lg shrink-0 select-none ${
                             isOfflineHuman ? 'opacity-65 grayscale-[35%]' : ''
@@ -1772,7 +1772,7 @@ export function LobbyScreen({
                             />
                           )}
                         </div>
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1">
                             <span
                               className={`font-semibold text-sm truncate ${
@@ -1841,7 +1841,7 @@ export function LobbyScreen({
                             <X className="w-4 h-4" />
                           </button>
                         ) : (
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex flex-wrap items-center justify-end gap-1 shrink-0 mr-auto">
                             {!isOfflineHuman && !isTempBot && (
                               <button
                                 type="button"
@@ -2076,6 +2076,14 @@ export function LobbyScreen({
                     <input
                       ref={gameSearchInputRef}
                       type="text"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      aria-autocomplete="none"
+                      data-form-type="other"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
                       value={gameSearchQuery}
                       onChange={(e) => setGameSearchQuery(e.target.value)}
                       placeholder="ابحث عن لعبة..."
@@ -3158,6 +3166,14 @@ export function LobbyScreen({
                       <div className="flex items-center gap-2 min-w-0">
                         <input
                           type="text"
+                          autoComplete="off"
+                          autoCorrect="off"
+                          autoCapitalize="off"
+                          spellCheck={false}
+                          aria-autocomplete="none"
+                          data-form-type="other"
+                          data-lpignore="true"
+                          data-1p-ignore="true"
                           value={customLetterCategoryInput}
                           maxLength={22}
                           disabled={letterSettings.categories.length >= 8}

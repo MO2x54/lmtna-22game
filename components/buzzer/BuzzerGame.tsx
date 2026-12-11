@@ -725,7 +725,7 @@ export function BuzzerGame({
                   </div>
                 )
               ) : isMyAnswerTurn ? (
-                <form onSubmit={handleTypedSubmit} className="space-y-2.5">
+                <form onSubmit={handleTypedSubmit} autoComplete="off" className="space-y-2.5">
                   <div className="flex flex-col sm:flex-row gap-3">
                     <input
                       ref={typingInputRef}
@@ -738,6 +738,8 @@ export function BuzzerGame({
                       spellCheck={false}
                       aria-autocomplete="none"
                       data-form-type="other"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
                       enterKeyHint="send"
                       value={typedAnswer}
                       onChange={(e) => setTypedAnswer(e.target.value)}

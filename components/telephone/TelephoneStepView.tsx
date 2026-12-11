@@ -378,6 +378,7 @@ export function TelephoneStepView({
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           onSubmit={handleTextFormSubmit}
+          autoComplete="off"
           className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-7 space-y-5"
         >
           <div className="space-y-2">
@@ -400,7 +401,16 @@ export function TelephoneStepView({
 
             <input
               id="telephone-start-sentence"
+              name={`telephone_write_${game.roundNumber}_${stepIndex}`}
               type="text"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              aria-autocomplete="none"
+              data-form-type="other"
+              data-lpignore="true"
+              data-1p-ignore="true"
               value={draftText}
               onChange={(e) => setDraftText(e.target.value)}
               maxLength={90}
@@ -472,6 +482,7 @@ export function TelephoneStepView({
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           onSubmit={handleTextFormSubmit}
+          autoComplete="off"
           className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-5"
         >
           <div className="space-y-3">
@@ -503,7 +514,16 @@ export function TelephoneStepView({
             <div className="flex flex-col sm:flex-row gap-3">
               <input
                 id="telephone-guess-input"
+                name={`telephone_guess_${game.roundNumber}_${stepIndex}`}
                 type="text"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                aria-autocomplete="none"
+                data-form-type="other"
+                data-lpignore="true"
+                data-1p-ignore="true"
                 value={draftText}
                 onChange={(e) => setDraftText(e.target.value)}
                 maxLength={90}

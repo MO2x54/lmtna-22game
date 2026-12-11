@@ -403,10 +403,19 @@ export function FlagsGame({
           {isTypingRound ? (
             <div className="space-y-3">
               {game.phase === 'question' ? (
-                <form onSubmit={handleTypingSubmit} className="flex flex-col sm:flex-row gap-3">
+                <form onSubmit={handleTypingSubmit} autoComplete="off" className="flex flex-col sm:flex-row gap-3">
                   <input
                     ref={typingInputRef}
+                    name={`flags_country_${game.roundNumber}_${game.startedAt ?? 0}`}
                     type="text"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    aria-autocomplete="none"
+                    data-form-type="other"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     enterKeyHint="send"
                     value={typedCountry}
                     onChange={(e) => setTypedCountry(e.target.value)}

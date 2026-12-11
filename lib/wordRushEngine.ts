@@ -266,6 +266,24 @@ export function applyStartWordRushLetterRound(
   };
 }
 
+function hashWordRushKey(input: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+export function buildWordRushWordId(
+  startedAt: number,
+  roundNumber: number,
+  playerId: string,
+  normalizedWord: string,
+): string {
+  return `w-${startedAt}-${roundNumber}-${hashWordRushKey(`${playerId}:${normalizedWord}`)}`;
+}
+
 export function applyAddWordRushWord(
   room: RoomState,
   game: WordRushGameState,
@@ -286,7 +304,12 @@ export function applyAddWordRushWord(
 
   const autoFlagReason = detectWordAutoFlagReason(trimmed, game.currentLetter);
   const item: WordRushWordItem = {
-    id: `w-${now}-${Math.random().toString(36).slice(2, 7)}`,
+    id: buildWordRushWordId(
+      game.startedAt,
+      game.roundNumber,
+      playerId,
+      check.normalized,
+    ),
     text: trimmed,
     normalized: check.normalized,
     submittedAt: now,
@@ -610,13 +633,35 @@ export function normalizeWordRushGame(raw: unknown): WordRushGameState | null {
     g.wordsByPlayer && typeof g.wordsByPlayer === 'object'
       ? g.wordsByPlayer
       : {};
+  const startedAt = Number(g.startedAt) || Date.now();
+  const roundNumber = Math.max(1, Number(g.roundNumber) || 1);
   const wordsByPlayer: Record<string, WordRushWordItem[]> = {};
   for (const [pid, list] of Object.entries(rawWordsByPlayer)) {
-    wordsByPlayer[pid] = Array.isArray(list)
+    const rawItems = Array.isArray(list)
       ? list.filter(Boolean)
       : list && typeof list === 'object'
         ? (Object.values(list) as WordRushWordItem[]).filter(Boolean)
         : [];
+    wordsByPlayer[pid] = rawItems.map((item, idx) => {
+      const normalized =
+        typeof item.normalized === 'string' && item.normalized
+          ? item.normalized
+          : normalizeWordRushWord(item.text ?? '');
+      const id =
+        typeof item.id === 'string' && item.id
+          ? item.id
+          : buildWordRushWordId(
+              startedAt,
+              roundNumber,
+              pid,
+              normalized || `idx-${idx}`,
+            );
+      return {
+        ...item,
+        id,
+        normalized,
+      };
+    });
   }
 
   const roundSummary = g.roundSummary

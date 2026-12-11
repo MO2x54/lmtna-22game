@@ -506,10 +506,18 @@ export function LetterChallengeGame({
                             inputRefs.current[idx] = el;
                           }}
                           id={`letter-cat-${cat.id}`}
+                          name={`letter_${game.roundNumber}_${cat.id}`}
                           type="text"
                           value={value}
                           maxLength={42}
                           autoComplete="off"
+                          autoCorrect="off"
+                          autoCapitalize="off"
+                          spellCheck={false}
+                          aria-autocomplete="none"
+                          data-form-type="other"
+                          data-lpignore="true"
+                          data-1p-ignore="true"
                           placeholder={`كلمة لـ ${cat.label} بحرف «${game.currentLetter}»...`}
                           onChange={(e) => {
                             const nextVal = e.target.value;

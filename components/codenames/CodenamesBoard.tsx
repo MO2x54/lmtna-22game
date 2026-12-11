@@ -689,10 +689,19 @@ export function CodenamesBoard({
             {canGiveClue && (
               <form
                 onSubmit={handleClueSubmit}
+                autoComplete="off"
                 className="relative rounded-2xl bg-[#0B0C10] border border-white/15 p-2 sm:p-2.5 flex flex-wrap sm:flex-nowrap items-center gap-2 shadow-xl shadow-black/35"
               >
                 <input
                   type="text"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  aria-autocomplete="none"
+                  data-form-type="other"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   maxLength={24}
                   value={clueWord}
                   onChange={(e) => {

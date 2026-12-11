@@ -534,6 +534,7 @@ export function MazadGame({
                         aria-autocomplete="none"
                         data-form-type="other"
                         data-lpignore="true"
+                        data-1p-ignore="true"
                         enterKeyHint="send"
                         value={customBidInput}
                         onChange={(e) =>
@@ -797,15 +798,23 @@ export function MazadGame({
 
               {/* Input Form for Active Bidder */}
               {isHighestBidder ? (
-                <form onSubmit={handleAnswerSubmit} className="space-y-3">
+                <form onSubmit={handleAnswerSubmit} autoComplete="off" className="space-y-3">
                   <div className="flex items-center gap-2.5">
                     <input
                       ref={answerInputRef}
+                      name={`mazad_answer_${game.roundNumber}_${game.answers?.length ?? 0}`}
                       type="text"
                       value={answerInput}
                       onChange={(e) => setAnswerInput(e.target.value)}
                       placeholder={`اكتب إجابة (${game.currentPrompt.hint.replace('مثل: ', '')})...`}
                       autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      aria-autocomplete="none"
+                      data-form-type="other"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
                       className="flex-1 min-h-[52px] px-4 rounded-2xl bg-[#0F1117] border border-amber-400/40 text-white placeholder:text-slate-500 text-base focus:outline-none focus:border-amber-300"
                     />
                     <motion.button

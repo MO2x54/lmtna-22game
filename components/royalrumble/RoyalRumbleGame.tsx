@@ -367,6 +367,7 @@ export function RoyalRumbleGame({
           {!hasSubmitted || isEditingAnswer ? (
             <form
               onSubmit={handleSubmit}
+              autoComplete="off"
               className="rounded-3xl bg-[#131B2E] border border-white/[0.08] p-4 sm:p-5 space-y-3"
             >
               <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
@@ -382,11 +383,19 @@ export function RoyalRumbleGame({
               <div className="flex flex-col sm:flex-row gap-2.5">
                 <input
                   ref={inputRef}
+                  name={`royal_rumble_${game.roundNumber}_${game.startedAt ?? 0}`}
                   type="text"
                   value={answerInput}
                   onChange={(e) => setAnswerInput(e.target.value.slice(0, 60))}
                   placeholder="اكتب اختيارك المختلف عن الكل هنا..."
                   autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  aria-autocomplete="none"
+                  data-form-type="other"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   className="flex-1 min-w-0 h-12 px-4 rounded-2xl bg-[#0B0C10] border border-white/15 text-white placeholder:text-slate-500 text-base font-semibold focus:outline-none focus:border-red-500 focus:ring-2 focus:ring-red-500/20 transition-all"
                 />
                 <div className="flex items-center gap-2 shrink-0">

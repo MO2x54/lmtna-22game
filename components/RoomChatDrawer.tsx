@@ -211,12 +211,21 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
             {/* Input composer */}
             <form
               onSubmit={handleSubmit}
+              autoComplete="off"
               className="p-2.5 border-t border-white/10 bg-[#1B1E28] shrink-0"
             >
               <div className="flex items-center gap-2">
                 <input
                   ref={inputRef}
                   type="text"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  aria-autocomplete="none"
+                  data-form-type="other"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   value={draft}
                   onChange={(e) => setDraft(e.target.value.slice(0, MAX_CHAT_LENGTH))}
                   maxLength={MAX_CHAT_LENGTH}
