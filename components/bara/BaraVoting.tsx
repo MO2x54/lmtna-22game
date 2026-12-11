@@ -9,7 +9,13 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
-import { isPlayerOffline } from '../../lib/playerPresence';
+import {
+  getAwayRemainingSec,
+  getSyncedServerNow,
+  isPlayerAway,
+  isPlayerExplicitlyDisconnected,
+  isPlayerOffline,
+} from '../../lib/playerPresence';
 import { sound } from '../../lib/sound';
 import type { BaraGameState, ConnectionMode, Player } from '../../types/game';
 
@@ -35,14 +41,34 @@ export function BaraVoting({
   onSimulateDemoVotes: _onSimulateDemoVotes,
 }: BaraVotingProps) {
   const [draftTargetId, setDraftTargetId] = useState<string | null>(null);
+  const [presenceNowMs, setPresenceNowMs] = useState(() => getSyncedServerNow());
   const autoFinalizedRef = useRef(false);
+
+  const hasFastPresenceUpdates = useMemo(
+    () =>
+      players.some(
+        (p) =>
+          !p.isBot &&
+          (isPlayerExplicitlyDisconnected(p) || isPlayerOffline(p, presenceNowMs)),
+      ),
+    [players, presenceNowMs],
+  );
+
+  useEffect(() => {
+    if (!hasFastPresenceUpdates) return;
+    setPresenceNowMs(getSyncedServerNow());
+    const id = window.setInterval(() => setPresenceNowMs(getSyncedServerNow()), 1000);
+    return () => window.clearInterval(id);
+  }, [hasFastPresenceUpdates]);
 
   const myVoteTargetId = game.votes[currentPlayerId] ?? null;
   const hasVoted = Boolean(myVoteTargetId);
   const activeVoters = useMemo(() => {
-    const connected = players.filter((p) => p.isBot || !isPlayerOffline(p));
+    const connected = players.filter(
+      (p) => p.isBot || !isPlayerOffline(p, presenceNowMs),
+    );
     return connected.length > 0 ? connected : players;
-  }, [players]);
+  }, [players, presenceNowMs]);
   const voteCount = activeVoters.filter((p) => Boolean(game.votes[p.id])).length;
   const everyoneVoted = activeVoters.length > 0 && voteCount === activeVoters.length;
   const candidates = players.filter((p) => p.id !== currentPlayerId);
@@ -179,7 +205,11 @@ export function BaraVoting({
           {players.map((player) => {
             const avatar = getAvatarById(player.avatarId);
             const playerVoted = Boolean(game.votes[player.id]);
-            const playerOffline = !player.isBot && isPlayerOffline(player);
+            const playerAway = !player.isBot && isPlayerAway(player, presenceNowMs);
+            const awayRemainingSec = playerAway
+              ? getAwayRemainingSec(player, presenceNowMs)
+              : 0;
+            const playerOffline = !player.isBot && isPlayerOffline(player, presenceNowMs);
             return (
               <li
                 key={player.id}
@@ -188,7 +218,11 @@ export function BaraVoting({
                 <div className="flex items-center gap-3 min-w-0">
                   <div
                     className={`w-10 h-10 rounded-xl ${avatar.bgClass} flex items-center justify-center text-lg shrink-0 ${
-                      playerOffline ? 'opacity-65 grayscale-[35%]' : ''
+                      playerOffline
+                        ? 'opacity-65 grayscale-[35%]'
+                        : playerAway
+                          ? 'opacity-85'
+                          : ''
                     }`}
                     aria-hidden="true"
                   >
@@ -208,6 +242,11 @@ export function BaraVoting({
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-300 shrink-0">
                     <WifiOff className="w-3.5 h-3.5" />
                     <span>غير متصل</span>
+                  </span>
+                ) : playerAway ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 tabular-nums shrink-0">
+                    <Clock className="w-3.5 h-3.5 animate-pulse" />
+                    <span>في الخارج · {awayRemainingSec}ث</span>
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 text-xs text-slate-400 shrink-0">

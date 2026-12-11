@@ -17,6 +17,7 @@ import {
   pickUnusedAvatarId,
 } from '../data/avatars';
 import {
+  AWAY_GRACE_PERIOD_MS,
   DESKTOP_HOST_DISCONNECT_TIMEOUT_MS,
   DESKTOP_STALE_HEARTBEAT_MS,
   HOST_DISCONNECT_TIMEOUT_MS,
@@ -29,15 +30,21 @@ import {
   PRESENCE_TEMP_BOT_TAKEOVER_MS,
   detectClientDeviceType,
   formatOfflineDurationArabic,
+  getAwayRemainingSec,
   getHostDisconnectTimeoutMs,
   getMobileAwaySinceMs,
   getOfflineElapsedSec,
+  getPlayerAwaySinceMs,
   getPlayerDeviceType,
+  getPlayerPresenceState,
   getStaleHeartbeatMs,
   getSyncedServerNow,
   isHostDisconnected,
+  isPlayerAway,
+  isPlayerExplicitlyDisconnected,
   isPlayerOffline,
   setSyncedServerTimeOffset,
+  type PlayerPresenceState,
 } from '../lib/playerPresence';
 import { DEFAULT_BARA_SETTINGS } from '../data/baraWords';
 import { DEFAULT_DRAW_SETTINGS, DRAW_WORDS } from '../data/drawWords';
@@ -513,6 +520,7 @@ export function normalizeRoomCode(raw: string): string {
 }
 
 export {
+  AWAY_GRACE_PERIOD_MS,
   DESKTOP_HOST_DISCONNECT_TIMEOUT_MS,
   DESKTOP_STALE_HEARTBEAT_MS,
   HOST_DISCONNECT_TIMEOUT_MS,
@@ -525,14 +533,20 @@ export {
   PRESENCE_TEMP_BOT_TAKEOVER_MS,
   detectClientDeviceType,
   formatOfflineDurationArabic,
+  getAwayRemainingSec,
   getHostDisconnectTimeoutMs,
   getMobileAwaySinceMs,
   getOfflineElapsedSec,
+  getPlayerAwaySinceMs,
   getPlayerDeviceType,
+  getPlayerPresenceState,
   getStaleHeartbeatMs,
   getSyncedServerNow,
   isHostDisconnected,
+  isPlayerAway,
+  isPlayerExplicitlyDisconnected,
   isPlayerOffline,
+  type PlayerPresenceState,
 };
 export const KICK_COOLDOWN_MS = 60_000;
 export const MAX_ROOM_CHAT_MESSAGES = 80;
@@ -706,7 +720,7 @@ function getNextConnectedHostId(
       (p) =>
         p.id !== excludeId &&
         !isAutomatedPlayer(p) &&
-        !isPlayerOffline(p, now),
+        getPlayerPresenceState(p, now) === 'online',
     )
     .sort((a, b) => a.joinedAt - b.joinedAt);
   return connectedHumans[0]?.id ?? null;
@@ -771,14 +785,7 @@ function applyHostTimeoutFailover(
 
   if (!hostMissingOrPermanentBot && curHost) {
     const hostTimeoutMs = getHostDisconnectTimeoutMs(curHost);
-    const awaySince =
-      getPlayerDeviceType(curHost) === 'mobile'
-        ? getMobileAwaySinceMs(curHost)
-        : typeof curHost.disconnectedAt === 'number'
-          ? curHost.disconnectedAt
-          : typeof curHost.lastSeen === 'number'
-            ? curHost.lastSeen
-            : null;
+    const awaySince = getPlayerAwaySinceMs(curHost);
     const elapsedMs =
       awaySince !== null ? Math.max(0, nowMs - awaySince) : hostTimeoutMs;
     if (elapsedMs < hostTimeoutMs - 50) {
@@ -1070,7 +1077,7 @@ function validateAndResolveJoinTarget(
       (p) =>
         !p.isDemo &&
         (!p.isBot || p.isTemporaryBot) &&
-        isPlayerOffline(p, serverNow) &&
+        getPlayerPresenceState(p, serverNow) !== 'online' &&
         normalizePlayerName(p.originalName ?? p.name) === normalizedIncoming,
     );
     if (matchingOfflineSeat) {
@@ -4419,7 +4426,11 @@ class FirebaseRoomService implements RoomService {
 
       const nowServerMs = this.getServerNow();
       const target = room.players[targetPlayerId];
-      if (!target || isAutomatedPlayer(target) || isPlayerOffline(target, nowServerMs)) {
+      if (
+        !target ||
+        isAutomatedPlayer(target) ||
+        getPlayerPresenceState(target, nowServerMs) !== 'online'
+      ) {
         return;
       }
 
@@ -9140,14 +9151,7 @@ class FirebaseRoomService implements RoomService {
         } else if (currentHost) {
           if (isHostDisconnected(currentHost, nowServerMs)) {
             const hostTimeoutMs = getHostDisconnectTimeoutMs(currentHost);
-            const awaySince =
-              getPlayerDeviceType(currentHost) === 'mobile'
-                ? getMobileAwaySinceMs(currentHost)
-                : typeof currentHost.disconnectedAt === 'number'
-                  ? currentHost.disconnectedAt
-                  : typeof currentHost.lastSeen === 'number'
-                    ? currentHost.lastSeen
-                    : null;
+            const awaySince = getPlayerAwaySinceMs(currentHost);
             const elapsedMs =
               awaySince !== null ? Math.max(0, nowServerMs - awaySince) : hostTimeoutMs;
             if (elapsedMs >= hostTimeoutMs - 50) {
@@ -9833,7 +9837,11 @@ class LocalRoomService implements RoomService {
 
     const now = Date.now();
     const target = existing.players[targetPlayerId];
-    if (!target || isAutomatedPlayer(target) || isPlayerOffline(target, now)) {
+    if (
+      !target ||
+      isAutomatedPlayer(target) ||
+      getPlayerPresenceState(target, now) !== 'online'
+    ) {
       return;
     }
 

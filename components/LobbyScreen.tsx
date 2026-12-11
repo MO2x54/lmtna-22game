@@ -201,8 +201,11 @@ import { filterGamesByQuery } from '../lib/gameSearch';
 import { sound } from '../lib/sound';
 import {
   formatOfflineDurationArabic,
+  getAwayRemainingSec,
   getOfflineElapsedSec,
   getSyncedServerNow,
+  isPlayerAway,
+  isPlayerExplicitlyDisconnected,
   isPlayerOffline,
 } from '../services/roomService';
 import { QuizRoundSettingsPanel } from './QuizRoundSettingsPanel';
@@ -463,6 +466,15 @@ export function LobbyScreen({
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
   const [presenceNowMs, setPresenceNowMs] = useState(() => getSyncedServerNow());
 
+  const awayHumanPlayers = useMemo(
+    () =>
+      players.filter(
+        (p) => (!p.isBot || p.isTemporaryBot) && isPlayerAway(p, presenceNowMs),
+      ),
+    [players, presenceNowMs],
+  );
+  const awayHumanCount = awayHumanPlayers.length;
+
   const offlineHumanPlayers = useMemo(
     () =>
       players.filter(
@@ -472,11 +484,24 @@ export function LobbyScreen({
   );
   const offlineHumanCount = offlineHumanPlayers.length;
 
+  const hasFastPresenceUpdates = useMemo(
+    () =>
+      players.some(
+        (p) =>
+          (!p.isBot || p.isTemporaryBot) &&
+          (isPlayerExplicitlyDisconnected(p) || isPlayerOffline(p, presenceNowMs)),
+      ),
+    [players, presenceNowMs],
+  );
+
   useEffect(() => {
     setPresenceNowMs(getSyncedServerNow());
-    const id = window.setInterval(() => setPresenceNowMs(getSyncedServerNow()), 2000);
+    const id = window.setInterval(
+      () => setPresenceNowMs(getSyncedServerNow()),
+      hasFastPresenceUpdates ? 1000 : 5000,
+    );
     return () => window.clearInterval(id);
-  }, []);
+  }, [hasFastPresenceUpdates]);
 
   useEffect(() => {
     if (!pendingModeration) return;
@@ -1458,11 +1483,15 @@ export function LobbyScreen({
               ? 'bg-[#C81E2B] text-white shadow-sm shadow-[#C81E2B]/30'
               : offlineHumanCount > 0
                 ? 'text-rose-200 bg-rose-500/10'
-                : 'text-slate-300 hover:text-white'
+                : awayHumanCount > 0
+                  ? 'text-amber-200 bg-amber-500/12'
+                  : 'text-slate-300 hover:text-white'
           }`}
         >
           {offlineHumanCount > 0 ? (
             <WifiOff className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+          ) : awayHumanCount > 0 ? (
+            <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0 animate-pulse" />
           ) : (
             <Users className="w-4 h-4 shrink-0" />
           )}
@@ -1507,6 +1536,12 @@ export function LobbyScreen({
                 <span className="text-xs font-bold text-slate-400 tabular-nums whitespace-nowrap">
                   ({players.length} / {maxPlayersForSelectedGame})
                 </span>
+                {awayHumanCount > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-[11px] font-bold text-amber-300 tabular-nums whitespace-nowrap">
+                    <Clock className="w-3 h-3 shrink-0 animate-pulse" />
+                    <span>{awayHumanCount} في الخارج</span>
+                  </span>
+                )}
                 {offlineHumanCount > 0 && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/12 border border-rose-400/30 text-[11px] font-bold text-rose-300 tabular-nums whitespace-nowrap">
                     <WifiOff className="w-3 h-3 shrink-0" />
@@ -1691,6 +1726,30 @@ export function LobbyScreen({
               )}
             </AnimatePresence>
 
+            {awayHumanCount > 0 && (
+              <div
+                role="status"
+                className="rounded-2xl bg-amber-500/12 border border-amber-400/40 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-100 leading-relaxed"
+              >
+                <Clock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5 animate-pulse" />
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-bold text-amber-100 tabular-nums">
+                    في الخارج مؤقتاً ({awayHumanCount}):{' '}
+                    <span className="font-semibold text-amber-200">
+                      {awayHumanPlayers
+                        .map(
+                          (p) => `${p.name} (${getAwayRemainingSec(p, presenceNowMs)}ث)`,
+                        )
+                        .join('، ')}
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-amber-200/85">
+                    مهلة 15 ثانية قبل اعتبار الاتصال منقطعاً — إذا عاد خلال المهلة يرجع متصلاً فوراً.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {isHost && offlineHumanCount > 0 && (
               <div
                 role="status"
@@ -1719,6 +1778,11 @@ export function LobbyScreen({
                 const isBot = Boolean(player.isBot);
                 const isTempBot = Boolean(player.isTemporaryBot);
                 const isPermanentBot = isBot && !isTempBot;
+                const isAwayHuman =
+                  !isPermanentBot && isPlayerAway(player, presenceNowMs);
+                const awayRemainingSec = isAwayHuman
+                  ? getAwayRemainingSec(player, presenceNowMs)
+                  : 0;
                 const isOfflineHuman =
                   !isPermanentBot && isPlayerOffline(player, presenceNowMs);
                 const offlineElapsedSec = isOfflineHuman
@@ -1745,14 +1809,20 @@ export function LobbyScreen({
                     className={`min-w-0 rounded-2xl border px-3 py-2 flex flex-col gap-2 transition-colors ${
                       isOfflineHuman
                         ? 'bg-rose-950/20 border-rose-500/45'
-                        : 'bg-[#0F1117] border-white/[0.06]'
+                        : isAwayHuman
+                          ? 'bg-amber-500/10 border-amber-400/45'
+                          : 'bg-[#0F1117] border-white/[0.06]'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                       <div className="flex items-center gap-2.5 min-w-0 flex-1 basis-[170px]">
                         <div
                           className={`relative w-9 h-9 rounded-xl ${avatar.bgClass} border border-white/10 flex items-center justify-center text-lg shrink-0 select-none ${
-                            isOfflineHuman ? 'opacity-65 grayscale-[35%]' : ''
+                            isOfflineHuman
+                              ? 'opacity-65 grayscale-[35%]'
+                              : isAwayHuman
+                                ? 'opacity-85'
+                                : ''
                           }`}
                           aria-hidden="true"
                         >
@@ -1763,11 +1833,19 @@ export function LobbyScreen({
                             </span>
                           ) : (
                             <span
-                              title={isOfflineHuman ? 'غير متصل' : 'متصل الآن'}
+                              title={
+                                isOfflineHuman
+                                  ? 'غير متصل'
+                                  : isAwayHuman
+                                    ? `في الخارج · ${awayRemainingSec}ث`
+                                    : 'متصل الآن'
+                              }
                               className={`absolute -bottom-0.5 -left-0.5 w-3 h-3 rounded-full ring-2 ring-[#0F1117] ${
                                 isOfflineHuman
                                   ? 'bg-rose-500 animate-pulse'
-                                  : 'bg-emerald-400'
+                                  : isAwayHuman
+                                    ? 'bg-amber-400 animate-pulse'
+                                    : 'bg-emerald-400'
                               }`}
                             />
                           )}
@@ -1776,7 +1854,11 @@ export function LobbyScreen({
                           <div className="flex items-center gap-1">
                             <span
                               className={`font-semibold text-sm truncate ${
-                                isOfflineHuman ? 'text-slate-300' : 'text-white'
+                                isOfflineHuman
+                                  ? 'text-slate-300'
+                                  : isAwayHuman
+                                    ? 'text-amber-100'
+                                    : 'text-white'
                               }`}
                             >
                               {player.name}
@@ -1795,6 +1877,11 @@ export function LobbyScreen({
                                 <span>
                                   غير متصل · {formatOfflineDurationArabic(offlineElapsedSec)}
                                 </span>
+                              </span>
+                            ) : isAwayHuman ? (
+                              <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
+                                <Clock className="w-3 h-3 shrink-0" />
+                                <span>في الخارج · {awayRemainingSec}ث</span>
                               </span>
                             ) : (
                               <>
@@ -1842,7 +1929,7 @@ export function LobbyScreen({
                           </button>
                         ) : (
                           <div className="flex flex-wrap items-center justify-end gap-1 shrink-0 mr-auto">
-                            {!isOfflineHuman && !isTempBot && (
+                            {!isOfflineHuman && !isAwayHuman && !isTempBot && (
                               <button
                                 type="button"
                                 onClick={() => {

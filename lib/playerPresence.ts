@@ -1,16 +1,19 @@
 import type { Player, PlayerDeviceType } from '../types/game';
 
+export const AWAY_GRACE_PERIOD_MS = 15_000;
 export const DESKTOP_HOST_DISCONNECT_TIMEOUT_MS = 10_000;
-export const MOBILE_GRACE_PERIOD_MS = 28_000;
+export const MOBILE_GRACE_PERIOD_MS = AWAY_GRACE_PERIOD_MS;
 export const MOBILE_HOST_DISCONNECT_TIMEOUT_MS = 10_000;
 export const HOST_DISCONNECT_TIMEOUT_MS = DESKTOP_HOST_DISCONNECT_TIMEOUT_MS;
 
 export const PRESENCE_HEARTBEAT_INTERVAL_MS = 5_000;
-export const MOBILE_STALE_HEARTBEAT_MS = 28_000;
+export const MOBILE_STALE_HEARTBEAT_MS = 20_000;
 export const DESKTOP_STALE_HEARTBEAT_MS = 75_000;
 export const PRESENCE_STALE_HEARTBEAT_MS = DESKTOP_STALE_HEARTBEAT_MS;
 export const PRESENCE_TEMP_BOT_TAKEOVER_MS = 30_000;
-export const PRESENCE_GRACE_PERIOD_MS = MOBILE_GRACE_PERIOD_MS;
+export const PRESENCE_GRACE_PERIOD_MS = AWAY_GRACE_PERIOD_MS;
+
+export type PlayerPresenceState = 'online' | 'away' | 'offline';
 
 let syncedServerTimeOffsetMs = 0;
 
@@ -69,12 +72,25 @@ export function getHostDisconnectTimeoutMs(player: Player | undefined): number {
     : DESKTOP_HOST_DISCONNECT_TIMEOUT_MS;
 }
 
-export function getMobileAwaySinceMs(player: Player | undefined): number | null {
+export function isPlayerExplicitlyDisconnected(player: Player | undefined): boolean {
+  if (!player) return true;
+  return (
+    player.isOnline === false ||
+    player.isConnected === false ||
+    player.status === 'disconnected' ||
+    typeof player.disconnectedAt === 'number'
+  );
+}
+
+export function getPlayerAwaySinceMs(player: Player | undefined): number | null {
   if (!player) return null;
   if (typeof player.disconnectedAt === 'number' && typeof player.lastSeen === 'number') {
-    // Cap disconnectedAt with lastSeen + one heartbeat interval so delayed Firebase
-    // onDisconnect socket teardown cannot reset/extend the grace window.
-    return Math.min(player.disconnectedAt, player.lastSeen + PRESENCE_HEARTBEAT_INTERVAL_MS);
+    // Cap disconnectedAt with lastSeen + two heartbeat intervals so normal 5-8s timer
+    // jitter preserves the full 15s countdown while delayed socket teardown cannot extend it.
+    return Math.min(
+      player.disconnectedAt,
+      player.lastSeen + PRESENCE_HEARTBEAT_INTERVAL_MS * 2,
+    );
   }
   if (typeof player.disconnectedAt === 'number') {
     return player.disconnectedAt;
@@ -85,48 +101,61 @@ export function getMobileAwaySinceMs(player: Player | undefined): number | null 
   return null;
 }
 
+export function getMobileAwaySinceMs(player: Player | undefined): number | null {
+  return getPlayerAwaySinceMs(player);
+}
+
+export function getPlayerPresenceState(
+  player: Player | undefined,
+  now = getSyncedServerNow(),
+): PlayerPresenceState {
+  if (!player) return 'offline';
+  if (player.isBot && !player.isTemporaryBot) return 'online';
+  if (player.isTemporaryBot) return 'offline';
+
+  if (isPlayerExplicitlyDisconnected(player)) {
+    const awaySince = getPlayerAwaySinceMs(player);
+    if (awaySince !== null && now - awaySince < AWAY_GRACE_PERIOD_MS) {
+      return 'away';
+    }
+    return 'offline';
+  }
+
+  const staleMs = getStaleHeartbeatMs(player);
+  if (typeof player.lastSeen === 'number' && now - player.lastSeen >= staleMs) {
+    return 'offline';
+  }
+
+  return 'online';
+}
+
+export function isPlayerAway(
+  player: Player | undefined,
+  now = getSyncedServerNow(),
+): boolean {
+  return getPlayerPresenceState(player, now) === 'away';
+}
+
+export function getAwayRemainingSec(
+  player: Player | undefined,
+  now = getSyncedServerNow(),
+): number {
+  if (!player || !isPlayerAway(player, now)) return 0;
+  const awaySince = getPlayerAwaySinceMs(player);
+  if (awaySince === null) return 0;
+  const remainingMs = AWAY_GRACE_PERIOD_MS - Math.max(0, now - awaySince);
+  if (remainingMs <= 0) return 0;
+  return Math.max(
+    1,
+    Math.min(Math.ceil(AWAY_GRACE_PERIOD_MS / 1000), Math.ceil(remainingMs / 1000)),
+  );
+}
+
 export function isPlayerOffline(
   player: Player | undefined,
   now = getSyncedServerNow(),
 ): boolean {
-  if (!player) return true;
-  if (player.isBot && !player.isTemporaryBot) return false;
-  if (player.isTemporaryBot) return true;
-
-  const isMobile = getPlayerDeviceType(player) === 'mobile';
-  const isExplicitlyDisconnected =
-    player.isOnline === false ||
-    player.isConnected === false ||
-    player.status === 'disconnected' ||
-    typeof player.disconnectedAt === 'number';
-
-  if (isMobile) {
-    if (isExplicitlyDisconnected) {
-      const awaySince = getMobileAwaySinceMs(player);
-      if (awaySince !== null && now - awaySince < MOBILE_GRACE_PERIOD_MS) {
-        return false;
-      }
-      return true;
-    }
-    if (
-      typeof player.lastSeen === 'number' &&
-      now - player.lastSeen >= MOBILE_STALE_HEARTBEAT_MS
-    ) {
-      return true;
-    }
-    return false;
-  }
-
-  // Desktop: only considered offline on real tab-close / network disconnect,
-  // or if heartbeats completely stopped for longer than browser background throttling.
-  if (isExplicitlyDisconnected) return true;
-  if (
-    typeof player.lastSeen === 'number' &&
-    now - player.lastSeen > DESKTOP_STALE_HEARTBEAT_MS
-  ) {
-    return true;
-  }
-  return false;
+  return getPlayerPresenceState(player, now) === 'offline';
 }
 
 export function isHostDisconnected(
@@ -136,12 +165,7 @@ export function isHostDisconnected(
   if (!player) return true;
   if (player.isBot && !player.isTemporaryBot) return false;
   if (player.isTemporaryBot) return true;
-  if (
-    player.isOnline === false ||
-    player.isConnected === false ||
-    player.status === 'disconnected' ||
-    typeof player.disconnectedAt === 'number'
-  ) {
+  if (isPlayerExplicitlyDisconnected(player)) {
     return true;
   }
   return isPlayerOffline(player, now);
@@ -152,11 +176,9 @@ export function getOfflineElapsedSec(
   now = getSyncedServerNow(),
 ): number {
   if (!player || !isPlayerOffline(player, now)) return 0;
-  if (getPlayerDeviceType(player) === 'mobile') {
-    const awaySince = getMobileAwaySinceMs(player);
-    if (awaySince !== null) {
-      return Math.max(0, Math.floor((now - awaySince) / 1000));
-    }
+  const awaySince = getPlayerAwaySinceMs(player);
+  if (awaySince !== null) {
+    return Math.max(0, Math.floor((now - awaySince) / 1000));
   }
   if (typeof player.disconnectedAt === 'number') {
     return Math.max(0, Math.floor((now - player.disconnectedAt) / 1000));
@@ -176,8 +198,8 @@ export function formatOfflineDurationArabic(elapsedSec: number): string {
 }
 
 /**
- * Returns IDs of players who are actively participating (online humans + bots).
- * Excludes disconnected humans so rounds never hang waiting for an offline player.
+ * Returns IDs of players who are actively participating (online/away humans + bots).
+ * Excludes fully offline humans (past 15s away grace) so rounds never hang waiting for them.
  * Falls back to all player IDs if every player appears offline.
  */
 export function getConnectedOrBotPlayerIds(

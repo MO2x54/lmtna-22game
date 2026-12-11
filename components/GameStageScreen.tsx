@@ -19,8 +19,11 @@ import { getGameById } from '../data/games';
 import { sound } from '../lib/sound';
 import {
   formatOfflineDurationArabic,
+  getAwayRemainingSec,
   getOfflineElapsedSec,
   getSyncedServerNow,
+  isPlayerAway,
+  isPlayerExplicitlyDisconnected,
   isPlayerOffline,
 } from '../services/roomService';
 import type {
@@ -498,13 +501,15 @@ export function GameStageScreen({
 
   const [presenceNowMs, setPresenceNowMs] = useState(() => getSyncedServerNow());
 
-  useEffect(() => {
-    setPresenceNowMs(getSyncedServerNow());
-    const id = window.setInterval(() => setPresenceNowMs(getSyncedServerNow()), 2000);
-    return () => window.clearInterval(id);
-  }, []);
-
   const safePlayers = useMemo(() => (Array.isArray(players) ? players : []), [players]);
+
+  const awayHumans = useMemo(
+    () =>
+      safePlayers.filter(
+        (p) => (!p.isBot || p.isTemporaryBot) && isPlayerAway(p, presenceNowMs),
+      ),
+    [safePlayers, presenceNowMs],
+  );
 
   const offlineHumans = useMemo(
     () =>
@@ -513,6 +518,25 @@ export function GameStageScreen({
       ),
     [safePlayers, presenceNowMs],
   );
+
+  const hasFastPresenceUpdates = useMemo(
+    () =>
+      safePlayers.some(
+        (p) =>
+          (!p.isBot || p.isTemporaryBot) &&
+          (isPlayerExplicitlyDisconnected(p) || isPlayerOffline(p, presenceNowMs)),
+      ),
+    [safePlayers, presenceNowMs],
+  );
+
+  useEffect(() => {
+    setPresenceNowMs(getSyncedServerNow());
+    const id = window.setInterval(
+      () => setPresenceNowMs(getSyncedServerNow()),
+      hasFastPresenceUpdates ? 1000 : 5000,
+    );
+    return () => window.clearInterval(id);
+  }, [hasFastPresenceUpdates]);
 
   const playerNameMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -1440,20 +1464,71 @@ export function GameStageScreen({
                 } rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   offlineHumans.length > 0
                     ? 'bg-rose-500/15 border-rose-400/45 text-rose-100 hover:bg-rose-500/25'
-                    : 'bg-[#15171E] border-white/10 hover:border-red-500/45 text-slate-200 hover:text-red-200'
+                    : awayHumans.length > 0
+                      ? 'bg-amber-500/15 border-amber-400/45 text-amber-100 hover:bg-amber-500/25'
+                      : 'bg-[#15171E] border-white/10 hover:border-red-500/45 text-slate-200 hover:text-red-200'
                 }`}
               >
                 {offlineHumans.length > 0 ? (
                   <WifiOff className="w-3.5 h-3.5 text-rose-300 shrink-0 animate-pulse" />
+                ) : awayHumans.length > 0 ? (
+                  <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0 animate-pulse" />
                 ) : (
                   <Users className="w-3.5 h-3.5 text-red-400 shrink-0" />
                 )}
                 <span>إدارة اللاعبين ({safePlayers.length})</span>
+                {awayHumans.length > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-100 tabular-nums">
+                    {awayHumans.length} في الخارج
+                  </span>
+                )}
                 {offlineHumans.length > 0 && (
                   <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-100 tabular-nums">
                     {offlineHumans.length} غير متصل
                   </span>
                 )}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {awayHumans.length > 0 && (
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-2.5">
+          <div
+            role="status"
+            className="rounded-2xl bg-amber-500/12 border border-amber-400/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Clock className="w-4 h-4 text-amber-300 shrink-0 animate-pulse" />
+              <div className="min-w-0 text-xs text-amber-100 leading-snug tabular-nums">
+                <span className="font-bold">
+                  في الخارج ({awayHumans.length}):{' '}
+                </span>
+                <span className="font-semibold text-amber-200">
+                  {awayHumans
+                    .map(
+                      (p) => `${p.name} (${getAwayRemainingSec(p, presenceNowMs)}ث)`,
+                    )
+                    .join('، ')}
+                </span>
+                <span className="hidden sm:inline text-amber-200/80">
+                  {' '}
+                  — مهلة 15 ثانية ويعود متصلاً فوراً عند رجوعه.
+                </span>
+              </div>
+            </div>
+            {isHost && (
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmModAction(null);
+                  setKickModalOpen(true);
+                }}
+                className="min-h-[32px] px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>إدارة اللاعبين</span>
               </button>
             )}
           </div>
@@ -1552,6 +1627,11 @@ export function GameStageScreen({
                   const isSelf = player.id === currentPlayerId;
                   const playerIsHost = player.id === room.hostId;
                   const isPermanentBot = Boolean(player.isBot) && !player.isTemporaryBot;
+                  const isAwayHuman =
+                    !isPermanentBot && isPlayerAway(player, presenceNowMs);
+                  const awayRemainingSec = isAwayHuman
+                    ? getAwayRemainingSec(player, presenceNowMs)
+                    : 0;
                   const isOfflineHuman =
                     !isPermanentBot && isPlayerOffline(player, presenceNowMs);
                   const offlineElapsedSec = isOfflineHuman
@@ -1566,31 +1646,50 @@ export function GameStageScreen({
                       className={`rounded-2xl border px-3 py-2.5 flex flex-col gap-2 ${
                         isOfflineHuman
                           ? 'bg-rose-950/20 border-rose-500/45'
-                          : 'bg-[#0F1117] border-white/[0.07]'
+                          : isAwayHuman
+                            ? 'bg-amber-500/10 border-amber-400/45'
+                            : 'bg-[#0F1117] border-white/[0.07]'
                       }`}
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 min-w-0">
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <div
                             className={`relative w-9 h-9 rounded-xl ${avatar.bgClass} flex items-center justify-center text-lg shrink-0 ${
-                              isOfflineHuman ? 'opacity-65 grayscale-[35%]' : ''
+                              isOfflineHuman
+                                ? 'opacity-65 grayscale-[35%]'
+                                : isAwayHuman
+                                  ? 'opacity-85'
+                                  : ''
                             }`}
                             aria-hidden="true"
                           >
                             {avatar.emoji}
                             {!isPermanentBot && (
                               <span
+                                title={
+                                  isOfflineHuman
+                                    ? 'غير متصل'
+                                    : isAwayHuman
+                                      ? `في الخارج · ${awayRemainingSec}ث`
+                                      : 'متصل الآن'
+                                }
                                 className={`absolute -bottom-0.5 -left-0.5 w-3 h-3 rounded-full ring-2 ring-[#0F1117] ${
                                   isOfflineHuman
                                     ? 'bg-rose-500 animate-pulse'
-                                    : 'bg-emerald-400'
+                                    : isAwayHuman
+                                      ? 'bg-amber-400 animate-pulse'
+                                      : 'bg-emerald-400'
                                 }`}
                               />
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="text-sm font-bold text-white truncate">
+                              <span
+                                className={`text-sm font-bold truncate ${
+                                  isAwayHuman ? 'text-amber-100' : 'text-white'
+                                }`}
+                              >
                                 {player.name}
                               </span>
                               {playerIsHost && (
@@ -1602,7 +1701,11 @@ export function GameStageScreen({
                             </div>
                             <span
                               className={`text-[11px] flex flex-wrap items-center gap-1 tabular-nums leading-snug ${
-                                isOfflineHuman ? 'text-rose-300 font-semibold' : 'text-slate-400'
+                                isOfflineHuman
+                                  ? 'text-rose-300 font-semibold'
+                                  : isAwayHuman
+                                    ? 'text-amber-300 font-semibold'
+                                    : 'text-slate-400'
                               }`}
                             >
                               {isOfflineHuman ? (
@@ -1612,6 +1715,11 @@ export function GameStageScreen({
                                     غير متصل · {formatOfflineDurationArabic(offlineElapsedSec)}
                                     {player.isTemporaryBot ? ' · بوت بديل مؤقت' : ''}
                                   </span>
+                                </>
+                              ) : isAwayHuman ? (
+                                <>
+                                  <Clock className="w-3 h-3 shrink-0" />
+                                  <span>في الخارج · {awayRemainingSec}ث</span>
                                 </>
                               ) : isSelf ? (
                                 'أنت (الهوست)'
@@ -1640,7 +1748,7 @@ export function GameStageScreen({
                             </div>
                           ) : (
                             <div className="flex flex-wrap items-center justify-end gap-1.5 w-full sm:w-auto sm:shrink-0">
-                              {!isOfflineHuman && !player.isTemporaryBot && (
+                              {!isOfflineHuman && !isAwayHuman && !player.isTemporaryBot && (
                                 <button
                                   type="button"
                                   onClick={() =>

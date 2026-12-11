@@ -14,13 +14,12 @@ import {
   detectClientDeviceType,
   getHostDisconnectTimeoutMs,
   getKickCooldownRemainingSec,
-  getMobileAwaySinceMs,
-  getPlayerDeviceType,
+  getPlayerAwaySinceMs,
+  getPlayerPresenceState,
   getRoomService,
   getStaleHeartbeatMs,
   isHostDisconnected,
   isPlayerBannedFromRoom,
-  isPlayerOffline,
   normalizeRoomCode,
 } from '../services/roomService';
 import type {
@@ -995,7 +994,7 @@ export function useRoom() {
     if (!activeRoomCode || !room || !service.transferHostIfTimedOut) return;
     const now = service.getServerNow ? service.getServerNow() : Date.now();
     const mySeat = room.players?.[profile.id];
-    if (!mySeat || isPlayerOffline(mySeat, now)) {
+    if (!mySeat || getPlayerPresenceState(mySeat, now) !== 'online') {
       return;
     }
 
@@ -1012,14 +1011,7 @@ export function useRoom() {
 
     const hostTimeoutMs = getHostDisconnectTimeoutMs(hostPlayer);
     const hostStaleMs = getStaleHeartbeatMs(hostPlayer);
-    const hostAwaySince =
-      getPlayerDeviceType(hostPlayer) === 'mobile'
-        ? getMobileAwaySinceMs(hostPlayer)
-        : typeof hostPlayer.disconnectedAt === 'number'
-          ? hostPlayer.disconnectedAt
-          : typeof hostPlayer.lastSeen === 'number'
-            ? hostPlayer.lastSeen
-            : null;
+    const hostAwaySince = getPlayerAwaySinceMs(hostPlayer);
 
     if (isHostDisconnected(hostPlayer, now)) {
       const elapsed =
@@ -1047,7 +1039,7 @@ export function useRoom() {
     if (connectionStatus !== 'connected') return;
     const now = service.getServerNow ? service.getServerNow() : Date.now();
     const mySeat = room.players?.[profile.id];
-    if (!mySeat || isPlayerOffline(mySeat, now)) return;
+    if (!mySeat || getPlayerPresenceState(mySeat, now) !== 'online') return;
 
     let earliestDelayMs: number | null = null;
 
