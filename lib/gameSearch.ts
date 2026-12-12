@@ -8,9 +8,6 @@ const GAME_SEARCH_KEYWORDS: Record<GameId, string> = {
   telephone: 'تليفون قديم هاتف رسم جمل كوميديا gartic phone telephone',
   'would-you-rather': 'لو خيرت خيارات اختيارات نقاش محير wyr',
   'letter-challenge': 'اتوبيس كومبليت حروف انسان حيوان نبات جماد بلاد سرعة',
-  'snakes-ladders': 'السلم والثعبان سلم ثعبان نرد زهر لوح snakes ladders',
-  'bank-alhaz': 'بنك الحظ مونوبولي عقارات فنادق فلوس لوح monopoly bank',
-  ludo: 'لودو زهر نرد قطع لوح ludo',
   domino: 'دومينو احجار طاولة لوح domino',
   shayeb: 'الشايب شايب كوتشينة ورق اوراق بطاقات',
   spades: 'سبيدس كوتشينة ورق اوراق بستوني spades',
@@ -28,6 +25,10 @@ const GAME_SEARCH_KEYWORDS: Record<GameId, string> = {
   'reversed-words': 'الكلمات المعكوسة كلمات معكوسة مقلوبة عكس حروف سرعة بديهة تحدي reversed words',
   billiards: 'بلياردو سنوكر بليارد 8 ball 9 ball speed pool عصا طاولة تصويب كرات لوح',
   uno: 'اونو أونو uno ورق اوراق بطاقات كروت +2 +4 الوان بطاقة',
+  connect4: 'كونكت 4 كونكت ٤ connect 4 connect4 اربعة صف اقراص ذكاء لوح',
+  xo: 'إكس أو اكس او xo tic tac toe تيك تاك تو شبكة ذكاء سريع',
+  chess: 'شطرنج الشطرنج chess ملك وزير رخ فيل حصان جندي كش مات لوحة ذكاء استراتيجية',
+  'with-or-against': 'مع ام ضد مع أم ضد مواقف اسئلة جريئة تصويت نقاش صراحة with or against',
 };
 
 export function normalizeArabicSearch(text: string): string {

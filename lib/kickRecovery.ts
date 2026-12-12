@@ -1,11 +1,7 @@
 import type {
-  BankPropertyState,
   MafiaTeam,
   RoomState,
 } from '../types/game';
-import {
-  getActiveBankTurnOrder,
-} from './bankEngine';
 import {
   haveAllPlayersVoted,
   resolveOutsiderGuessTransition,
@@ -59,6 +55,10 @@ import {
   haveAllActiveWyrPlayersVoted,
   resolveWyrRoundReveal,
 } from './wyrEngine';
+import {
+  haveAllActiveWithOrAgainstVoted,
+  resolveWithOrAgainstRound,
+} from './withOrAgainstEngine';
 
 /**
  * Ensures any active game progresses gracefully when a player leaves or is kicked
@@ -436,68 +436,73 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
     }
   }
 
-  // 12) Snakes & Ladders
+  // 12) Connect 4
   if (
-    roomAfterRemoval.selectedGameId === 'snakes-ladders' &&
-    roomAfterRemoval.snakesGame
+    roomAfterRemoval.selectedGameId === 'connect4' &&
+    roomAfterRemoval.connect4Game
   ) {
-    const game = roomAfterRemoval.snakesGame;
-    if (game.phase === 'playing') {
-      const activeTurnOrder = game.turnOrder.filter((id) => Boolean(players[id]));
-      if (activeTurnOrder.length === 1) {
-        patch.snakesGame = {
-          ...game,
-          turnOrder: activeTurnOrder,
-          currentTurnIndex: 0,
-          phase: 'finished',
-          winnerId: activeTurnOrder[0],
-        };
-      } else if (
-        game.turnOrder[game.currentTurnIndex % Math.max(1, game.turnOrder.length)] ===
-          removedPlayerId &&
-        activeTurnOrder.length > 1
-      ) {
-        const nextIdx = activeTurnOrder.findIndex((id) => Boolean(players[id]));
-        patch.snakesGame = {
-          ...game,
-          turnOrder: activeTurnOrder,
-          currentTurnIndex: Math.max(0, nextIdx),
-        };
-      }
+    const game = roomAfterRemoval.connect4Game;
+    if (game.phase !== 'finished' && game.playerIds.includes(removedPlayerId)) {
+      const remainingId = game.playerIds.find((id) => id !== removedPlayerId && Boolean(players[id])) ?? null;
+      patch.connect4Game = {
+        ...game,
+        phase: 'finished',
+        turnEndsAt: null,
+        winnerId: remainingId,
+        roundWinnerId: remainingId,
+      };
     }
   }
 
-  // 13) Ludo
-  if (roomAfterRemoval.selectedGameId === 'ludo' && roomAfterRemoval.ludoGame) {
-    const game = roomAfterRemoval.ludoGame;
-    if (game.phase === 'playing') {
-      const activeTurnOrder = game.turnOrder.filter((id) => Boolean(players[id]));
-      if (activeTurnOrder.length === 1) {
-        patch.ludoGame = {
-          ...game,
-          phase: 'finished',
-          winnerId: activeTurnOrder[0],
-        };
-      } else if (
-        game.turnOrder.length > 0 &&
-        game.turnOrder[game.currentTurnIndex % game.turnOrder.length] ===
-          removedPlayerId
-      ) {
-        let nextIdx = game.currentTurnIndex % game.turnOrder.length;
-        for (let offset = 1; offset <= game.turnOrder.length; offset++) {
-          const candidateIdx = (game.currentTurnIndex + offset) % game.turnOrder.length;
-          if (players[game.turnOrder[candidateIdx]]) {
-            nextIdx = candidateIdx;
-            break;
-          }
-        }
-        patch.ludoGame = {
-          ...game,
-          currentTurnIndex: nextIdx,
-          turnStage: 'roll',
-          consecutiveSixes: 0,
-        };
-      }
+  // 13) XO
+  if (roomAfterRemoval.selectedGameId === 'xo' && roomAfterRemoval.xoGame) {
+    const game = roomAfterRemoval.xoGame;
+    if (game.phase !== 'finished' && game.playerIds.includes(removedPlayerId)) {
+      const remainingId = game.playerIds.find((id) => id !== removedPlayerId && Boolean(players[id])) ?? null;
+      patch.xoGame = {
+        ...game,
+        phase: 'finished',
+        turnEndsAt: null,
+        winnerId: remainingId,
+        roundWinnerId: remainingId,
+      };
+    }
+  }
+
+  // 13b) Chess
+  if (roomAfterRemoval.selectedGameId === 'chess' && roomAfterRemoval.chessGame) {
+    const game = roomAfterRemoval.chessGame;
+    if (
+      game.phase !== 'finished' &&
+      (game.whitePlayerId === removedPlayerId || game.blackPlayerId === removedPlayerId)
+    ) {
+      const whiteRemoved = game.whitePlayerId === removedPlayerId;
+      const winnerColor = whiteRemoved ? 'b' : 'w';
+      const remainingId = whiteRemoved ? game.blackPlayerId : game.whitePlayerId;
+      const validWinnerId = players[remainingId] ? remainingId : null;
+      patch.chessGame = {
+        ...game,
+        phase: 'finished',
+        winnerId: validWinnerId,
+        winnerColor: validWinnerId ? winnerColor : null,
+        endReason: 'forfeit',
+      };
+    }
+  }
+
+  // 13c) With or Against
+  if (
+    roomAfterRemoval.selectedGameId === 'with-or-against' &&
+    roomAfterRemoval.withOrAgainstGame
+  ) {
+    const game = roomAfterRemoval.withOrAgainstGame;
+    if (
+      game.phase === 'voting' &&
+      haveAllActiveWithOrAgainstVoted(players, game.votes ?? {})
+    ) {
+      const res = resolveWithOrAgainstRound(roomAfterRemoval, game);
+      patch.withOrAgainstGame = res.withOrAgainstGame;
+      currentScores = res.scores;
     }
   }
 
@@ -668,59 +673,7 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
     }
   }
 
-  // 16) Bank Al-Haz
-  if (roomAfterRemoval.selectedGameId === 'bank-alhaz' && roomAfterRemoval.bankGame) {
-    const game = roomAfterRemoval.bankGame;
-    if (game.phase === 'playing') {
-      const nextBankrupt = { ...game.bankruptIds, [removedPlayerId]: true };
-      const remainingProps: Record<string, BankPropertyState> = {};
-      for (const [k, prop] of Object.entries(game.properties ?? {})) {
-        if (prop.ownerId !== removedPlayerId) {
-          remainingProps[k] = prop;
-        }
-      }
-      const nextPendingTrade =
-        game.pendingTrade &&
-        (game.pendingTrade.fromPlayerId === removedPlayerId ||
-          game.pendingTrade.toPlayerId === removedPlayerId)
-          ? null
-          : game.pendingTrade ?? null;
 
-      let nextGame = {
-        ...game,
-        bankruptIds: nextBankrupt,
-        properties: remainingProps,
-        debtCreditorId:
-          game.debtCreditorId === removedPlayerId
-            ? null
-            : game.debtCreditorId ?? null,
-        pendingTrade: nextPendingTrade,
-      };
-
-      const remaining = getActiveBankTurnOrder(roomAfterRemoval, nextGame);
-      if (game.turnOrder[game.currentTurnIndex] === removedPlayerId && remaining.length > 0) {
-        const nextIdx = Math.max(0, game.turnOrder.indexOf(remaining[0]));
-        nextGame = {
-          ...nextGame,
-          currentTurnIndex: nextIdx,
-          turnStage: 'roll',
-          consecutiveDoubles: 0,
-          hasPendingExtraRoll: false,
-        };
-      }
-
-      if (remaining.length <= 1) {
-        nextGame = {
-          ...nextGame,
-          phase: 'finished',
-          winnerId: remaining[0] ?? null,
-          pendingTrade: null,
-        };
-      }
-
-      patch.bankGame = nextGame;
-    }
-  }
 
   if (currentScores) {
     patch.scores = currentScores;

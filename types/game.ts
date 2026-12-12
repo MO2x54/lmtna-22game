@@ -8,9 +8,6 @@ export type GameId =
   | 'telephone'
   | 'would-you-rather'
   | 'letter-challenge'
-  | 'snakes-ladders'
-  | 'bank-alhaz'
-  | 'ludo'
   | 'domino'
   | 'shayeb'
   | 'spades'
@@ -27,7 +24,11 @@ export type GameId =
   | 'word-rush'
   | 'reversed-words'
   | 'billiards'
-  | 'uno';
+  | 'uno'
+  | 'connect4'
+  | 'xo'
+  | 'chess'
+  | 'with-or-against';
 
 export type RoomStatus = 'lobby' | 'playing';
 
@@ -947,6 +948,239 @@ export interface UnoGameState {
   turnCount: number;
   startedAt: number;
   turnStartedAt: number;
+}
+
+// ---------- Connect 4 (كونكت 4) Types ----------
+
+export type Connect4Cell = 0 | 1 | 2;
+export type Connect4BestOfOption = 1 | 3 | 5;
+export type Connect4TurnDurationOption = 0 | 15 | 20 | 30;
+
+export interface Connect4Settings {
+  bestOf: Connect4BestOfOption;
+  turnDurationSec: Connect4TurnDurationOption;
+}
+
+export interface Connect4MoveRecord {
+  id: string;
+  playerId: string;
+  slot: 1 | 2;
+  row: number;
+  col: number;
+  timedOut?: boolean;
+  timestamp: number;
+}
+
+export interface Connect4GameState {
+  phase: 'playing' | 'round-end' | 'finished';
+  rows: 6;
+  cols: 7;
+  /** Row-major 42 cells: 0 = empty, 1 = player1 (red), 2 = player2 (amber) */
+  board: Connect4Cell[];
+  playerIds: [string, string];
+  starterSlot: 1 | 2;
+  currentTurnId: string;
+  roundNumber: number;
+  bestOf: Connect4BestOfOption;
+  targetWins: number;
+  turnDurationSec: Connect4TurnDurationOption;
+  turnEndsAt: number | null;
+  roundWins: Record<string, number>;
+  draws: number;
+  winningCells: number[];
+  roundWinnerId: string | null;
+  isDraw: boolean;
+  winnerId: string | null;
+  lastMove: Connect4MoveRecord | null;
+  turnCount: number;
+  startedAt: number;
+  turnStartedAt: number;
+}
+
+// ---------- XO / Tic-Tac-Toe (إكس أو) Types ----------
+
+export type XoCell = 0 | 1 | 2;
+export type XoBestOfOption = 1 | 3 | 5;
+export type XoTurnDurationOption = 0 | 10 | 15 | 20;
+
+export interface XoSettings {
+  bestOf: XoBestOfOption;
+  turnDurationSec: XoTurnDurationOption;
+}
+
+export interface XoMoveRecord {
+  id: string;
+  playerId: string;
+  slot: 1 | 2;
+  cellIndex: number;
+  timedOut?: boolean;
+  timestamp: number;
+}
+
+export interface XoGameState {
+  phase: 'playing' | 'round-end' | 'finished';
+  /** 9 cells row-major: 0 = empty, 1 = X, 2 = O */
+  board: XoCell[];
+  playerIds: [string, string];
+  starterSlot: 1 | 2;
+  currentTurnId: string;
+  roundNumber: number;
+  bestOf: XoBestOfOption;
+  targetWins: number;
+  turnDurationSec: XoTurnDurationOption;
+  turnEndsAt: number | null;
+  roundWins: Record<string, number>;
+  draws: number;
+  winningCells: number[];
+  roundWinnerId: string | null;
+  isDraw: boolean;
+  winnerId: string | null;
+  lastMove: XoMoveRecord | null;
+  turnCount: number;
+  startedAt: number;
+  turnStartedAt: number;
+}
+
+// ---------- Chess (الشطرنج) Types ----------
+
+export type ChessColor = 'w' | 'b';
+
+export type ChessPieceType = 'P' | 'N' | 'B' | 'R' | 'Q' | 'K';
+
+export type ChessPromotionType = 'Q' | 'R' | 'B' | 'N';
+
+export type ChessTimeControlMinutes = 0 | 3 | 5 | 10;
+
+export interface ChessSettings {
+  /** Minutes per player (0 = unlimited) */
+  timeControlMin: ChessTimeControlMinutes;
+}
+
+export interface ChessCastlingRights {
+  wK: boolean;
+  wQ: boolean;
+  bK: boolean;
+  bQ: boolean;
+}
+
+export interface ChessMoveRecord {
+  id: string;
+  playerId: string;
+  color: ChessColor;
+  piece: ChessPieceType;
+  pieceToken: string;
+  from: number;
+  to: number;
+  captured?: ChessPieceType | null;
+  capturedToken?: string | null;
+  promotion?: ChessPromotionType | null;
+  castle?: 'K' | 'Q' | null;
+  enPassant?: boolean;
+  givesCheck?: boolean;
+  givesCheckmate?: boolean;
+  notation: string;
+  timestamp: number;
+}
+
+export type ChessEndReason =
+  | 'checkmate'
+  | 'stalemate'
+  | 'insufficient'
+  | 'fifty-move'
+  | 'repetition'
+  | 'resign'
+  | 'timeout'
+  | 'forfeit';
+
+export interface ChessGameState {
+  phase: 'playing' | 'finished';
+  /** 64 cells row-major (0 = a8 .. 63 = h1): "" or "{color}{type}{id}" e.g. "wP0", "bK0" */
+  board: string[];
+  whitePlayerId: string;
+  blackPlayerId: string;
+  turn: ChessColor;
+  castling: ChessCastlingRights;
+  /** Target en-passant capture square index (0..63) or null */
+  enPassantSquare: number | null;
+  halfMoveClock: number;
+  fullMoveNumber: number;
+  /** Position key counts for threefold repetition detection */
+  positionCounts: Record<string, number>;
+  /** Captured piece types captured BY white (black pieces lost) */
+  capturedByWhite: ChessPieceType[];
+  /** Captured piece types captured BY black (white pieces lost) */
+  capturedByBlack: ChessPieceType[];
+  inCheck: ChessColor | null;
+  winnerId: string | null;
+  winnerColor: ChessColor | null;
+  endReason: ChessEndReason | null;
+  lastMove: ChessMoveRecord | null;
+  moveHistory: ChessMoveRecord[];
+  timeControlMin: ChessTimeControlMinutes;
+  whiteTimeMs: number;
+  blackTimeMs: number;
+  turnStartedAt: number;
+  startedAt: number;
+}
+
+// ---------- With or Against (مع أم ضد) Types ----------
+
+export type WithOrAgainstCategoryId =
+  | 'all'
+  | 'social'
+  | 'bold'
+  | 'comedy'
+  | 'personal'
+  | 'challenges';
+
+export type WithOrAgainstBoldness = 'normal' | 'bold' | 'spicy';
+
+export type WithOrAgainstBoldnessFilter = 'all' | WithOrAgainstBoldness;
+
+export type WithOrAgainstRoundsOption = 10 | 15 | 20 | 30;
+
+export type WithOrAgainstDurationOption = 0 | 15 | 20 | 30;
+
+export type WithOrAgainstChoice = 'with' | 'against';
+
+export interface WithOrAgainstQuestion {
+  id: string;
+  text: string;
+  category: Exclude<WithOrAgainstCategoryId, 'all'>;
+  boldness: WithOrAgainstBoldness;
+}
+
+export interface WithOrAgainstSettings {
+  category: WithOrAgainstCategoryId;
+  boldness: WithOrAgainstBoldnessFilter;
+  totalRounds: WithOrAgainstRoundsOption;
+  votingDurationSec: WithOrAgainstDurationOption;
+}
+
+export interface WithOrAgainstRoundResult {
+  withCount: number;
+  againstCount: number;
+  totalVotes: number;
+  majorityChoice: WithOrAgainstChoice | 'tie';
+  boldVoicePlayerId: string | null;
+  pointsAwarded: Record<string, number>;
+}
+
+export interface WithOrAgainstGameState {
+  phase: 'voting' | 'reveal' | 'finished';
+  roundNumber: number;
+  totalRounds: number;
+  category: WithOrAgainstCategoryId;
+  boldness: WithOrAgainstBoldnessFilter;
+  votingDurationSec: WithOrAgainstDurationOption;
+  currentQuestion: WithOrAgainstQuestion;
+  votes: Record<string, WithOrAgainstChoice>;
+  votingEndsAt: number | null;
+  roundScores: Record<string, number>;
+  lastResult: WithOrAgainstRoundResult | null;
+  skipsUsed: number;
+  startedAt: number;
+  roundStartedAt: number;
 }
 
 // ---------- Spades (سبيدس) Types ----------
@@ -2348,6 +2582,14 @@ export interface RoomState {
   billiardsGame?: BilliardsGameState | null;
   unoSettings?: UnoSettings;
   unoGame?: UnoGameState | null;
+  connect4Settings?: Connect4Settings;
+  connect4Game?: Connect4GameState | null;
+  xoSettings?: XoSettings;
+  xoGame?: XoGameState | null;
+  chessSettings?: ChessSettings;
+  chessGame?: ChessGameState | null;
+  withOrAgainstSettings?: WithOrAgainstSettings;
+  withOrAgainstGame?: WithOrAgainstGameState | null;
   scores?: Record<string, number>;
   usedBaraWords?: string[];
   usedMeenQuestionIds?: string[];
@@ -2366,6 +2608,7 @@ export interface RoomState {
   usedProverbIds?: string[];
   usedRoyalRumblePromptIds?: string[];
   usedReversedWordIds?: string[];
+  usedWithOrAgainstIds?: string[];
   usedQuizPrompts?: Partial<Record<GameId, string[]>>;
 }
 
@@ -2454,6 +2697,26 @@ export interface RoomService {
     code: string,
     hostId: string,
     settings: UnoSettings,
+  ): Promise<void>;
+  updateConnect4Settings(
+    code: string,
+    hostId: string,
+    settings: Connect4Settings,
+  ): Promise<void>;
+  updateXoSettings(
+    code: string,
+    hostId: string,
+    settings: XoSettings,
+  ): Promise<void>;
+  updateChessSettings(
+    code: string,
+    hostId: string,
+    settings: ChessSettings,
+  ): Promise<void>;
+  updateWithOrAgainstSettings(
+    code: string,
+    hostId: string,
+    settings: WithOrAgainstSettings,
   ): Promise<void>;
   updateIkhdaahomSettings(
     code: string,
@@ -2720,6 +2983,37 @@ export interface RoomService {
   timeoutUnoTurn(code: string): Promise<void>;
   nextUnoRound(code: string, hostId: string): Promise<void>;
   restartUnoGame(code: string, hostId: string): Promise<void>;
+  // Connect 4 (كونكت 4) actions
+  dropConnect4Disc(code: string, actorId: string, col: number): Promise<void>;
+  timeoutConnect4Turn(code: string): Promise<void>;
+  nextConnect4Round(code: string, hostId: string): Promise<void>;
+  restartConnect4Game(code: string, hostId: string): Promise<void>;
+  // XO (إكس أو) actions
+  placeXoMark(code: string, actorId: string, cellIndex: number): Promise<void>;
+  timeoutXoTurn(code: string): Promise<void>;
+  nextXoRound(code: string, hostId: string): Promise<void>;
+  restartXoGame(code: string, hostId: string): Promise<void>;
+  // Chess (الشطرنج) actions
+  makeChessMove(
+    code: string,
+    actorId: string,
+    from: number,
+    to: number,
+    promotion?: ChessPromotionType,
+  ): Promise<void>;
+  resignChessGame(code: string, actorId: string): Promise<void>;
+  timeoutChessGame(code: string): Promise<void>;
+  restartChessGame(code: string, hostId: string): Promise<void>;
+  // With or Against (مع أم ضد) actions
+  castWithOrAgainstVote(
+    code: string,
+    playerId: string,
+    choice: WithOrAgainstChoice,
+  ): Promise<void>;
+  revealWithOrAgainstRound(code: string, hostId: string): Promise<void>;
+  skipWithOrAgainstQuestion(code: string, hostId: string): Promise<void>;
+  nextWithOrAgainstRound(code: string, hostId: string): Promise<void>;
+  restartWithOrAgainstGame(code: string, hostId: string): Promise<void>;
   // Spades (سبيدس) actions
   submitSpadesBid(
     code: string,

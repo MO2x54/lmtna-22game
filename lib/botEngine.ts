@@ -47,19 +47,22 @@ import {
   buildBotLetterAnswers,
 } from './letterEngine';
 import {
-  applySnakesLaddersRoll,
-  getActiveSnakesTurnPlayerId,
-} from './snakesLaddersEngine';
+  applyConnect4Drop,
+  chooseConnect4BotColumn,
+} from './connect4Engine';
 import {
-  applyBankBotStep,
-  getActiveBankTurnPlayerId,
-} from './bankEngine';
+  applyXoMove,
+  chooseXoBotCell,
+} from './xoEngine';
 import {
-  applyLudoMovePiece,
-  applyLudoRoll,
-  chooseBestLudoMove,
-  getActiveLudoTurnPlayerId,
-} from './ludoEngine';
+  applyChessMove,
+  chooseChessBotMove,
+  getActiveChessPlayerId,
+} from './chessEngine';
+import {
+  applyWithOrAgainstVote,
+  chooseWithOrAgainstBotChoice,
+} from './withOrAgainstEngine';
 import {
   applyDominoDraw,
   applyDominoPass,
@@ -909,31 +912,31 @@ export function hasPendingBotAction(room: RoomState | null): boolean {
     return false;
   }
 
-  if (room.selectedGameId === 'snakes-ladders' && room.snakesGame) {
-    const game = room.snakesGame;
+  if (room.selectedGameId === 'connect4' && room.connect4Game) {
+    const game = room.connect4Game;
     if (game.phase !== 'playing') return false;
-    const activeId = getActiveSnakesTurnPlayerId(players, game);
+    return Boolean(game.currentTurnId && isAutomatedPlayer(players[game.currentTurnId]));
+  }
+
+  if (room.selectedGameId === 'xo' && room.xoGame) {
+    const game = room.xoGame;
+    if (game.phase !== 'playing') return false;
+    return Boolean(game.currentTurnId && isAutomatedPlayer(players[game.currentTurnId]));
+  }
+
+  if (room.selectedGameId === 'chess' && room.chessGame) {
+    const game = room.chessGame;
+    if (game.phase !== 'playing') return false;
+    const activeId = getActiveChessPlayerId(game);
     return Boolean(activeId && isAutomatedPlayer(players[activeId]));
   }
 
-  if (room.selectedGameId === 'bank-alhaz' && room.bankGame) {
-    const game = room.bankGame;
-    if (game.phase !== 'playing') return false;
-    if (
-      game.pendingTrade &&
-      isAutomatedPlayer(players[game.pendingTrade.toPlayerId])
-    ) {
-      return true;
-    }
-    const activeId = getActiveBankTurnPlayerId(room, game);
-    return Boolean(activeId && isAutomatedPlayer(players[activeId]));
-  }
-
-  if (room.selectedGameId === 'ludo' && room.ludoGame) {
-    const game = room.ludoGame;
-    if (game.phase !== 'playing') return false;
-    const activeId = getActiveLudoTurnPlayerId(players, game);
-    return Boolean(activeId && isAutomatedPlayer(players[activeId]));
+  if (room.selectedGameId === 'with-or-against' && room.withOrAgainstGame) {
+    const game = room.withOrAgainstGame;
+    if (game.phase !== 'voting') return false;
+    return bots.some(
+      (b) => game.votes[b.id] !== 'with' && game.votes[b.id] !== 'against',
+    );
   }
 
   if (room.selectedGameId === 'domino' && room.dominoGame) {
@@ -1799,112 +1802,125 @@ export function applySingleBotTick(room: RoomState): {
     };
   }
 
-  // ---------------- 8) SNAKES & LADDERS (السلم والثعبان) ----------------
-  if (room.selectedGameId === 'snakes-ladders' && room.snakesGame) {
-    const game = room.snakesGame;
+  // ---------------- 8) CONNECT 4 (كونكت 4) ----------------
+  if (room.selectedGameId === 'connect4' && room.connect4Game) {
+    const game = room.connect4Game;
     if (game.phase !== 'playing') return { changed: false, nextRoom: room };
 
-    const activeId = getActiveSnakesTurnPlayerId(players, game);
-    if (!activeId || !isAutomatedPlayer(players[activeId])) {
-      return { changed: false, nextRoom: room };
-    }
-
-    const resolved = applySnakesLaddersRoll(room, game, activeId);
-    return {
-      changed: true,
-      nextRoom: {
-        ...room,
-        snakesGame: resolved.snakesGame,
-        scores: resolved.scores,
-        updatedAt: Date.now(),
-      },
-    };
-  }
-
-  // ---------------- 9) BANK AL-HAZ (بنك الحظ) ----------------
-  if (room.selectedGameId === 'bank-alhaz' && room.bankGame) {
-    const game = room.bankGame;
-    if (game.phase !== 'playing') return { changed: false, nextRoom: room };
-
-    // Handle pending trade targeted at a bot even during a human turn
-    if (
-      game.pendingTrade &&
-      isAutomatedPlayer(players[game.pendingTrade.toPlayerId])
-    ) {
-      const targetBotId = game.pendingTrade.toPlayerId;
-      const difficulty = getEffectiveBotDifficulty(players[targetBotId]);
-      const resolved = applyBankBotStep(room, game, targetBotId, difficulty);
-      return {
-        changed: true,
-        nextRoom: {
-          ...room,
-          bankGame: resolved.bankGame,
-          scores: resolved.scores,
-          updatedAt: Date.now(),
-        },
-      };
-    }
-
-    const activeId = getActiveBankTurnPlayerId(room, game);
+    const activeId = game.currentTurnId;
     if (!activeId || !isAutomatedPlayer(players[activeId])) {
       return { changed: false, nextRoom: room };
     }
 
     const difficulty = getEffectiveBotDifficulty(players[activeId]);
-    const resolved = applyBankBotStep(room, game, activeId, difficulty);
+    const col = chooseConnect4BotColumn(game, activeId, difficulty);
+    const resolved = applyConnect4Drop(room, game, activeId, col);
+    if (resolved.connect4Game === game) {
+      return { changed: false, nextRoom: room };
+    }
     return {
       changed: true,
       nextRoom: {
         ...room,
-        bankGame: resolved.bankGame,
+        connect4Game: resolved.connect4Game,
         scores: resolved.scores,
         updatedAt: Date.now(),
       },
     };
   }
 
-  // ---------------- 10) LUDO (لودو) ----------------
-  if (room.selectedGameId === 'ludo' && room.ludoGame) {
-    const game = room.ludoGame;
+  // ---------------- 9) XO (إكس أو) ----------------
+  if (room.selectedGameId === 'xo' && room.xoGame) {
+    const game = room.xoGame;
     if (game.phase !== 'playing') return { changed: false, nextRoom: room };
 
-    const activeId = getActiveLudoTurnPlayerId(players, game);
+    const activeId = game.currentTurnId;
     if (!activeId || !isAutomatedPlayer(players[activeId])) {
       return { changed: false, nextRoom: room };
     }
 
-    if (game.turnStage === 'roll') {
-      const resolved = applyLudoRoll(room, game, activeId);
-      return {
-        changed: true,
-        nextRoom: {
-          ...room,
-          ludoGame: resolved.ludoGame,
-          scores: resolved.scores,
-          updatedAt: Date.now(),
-        },
-      };
+    const difficulty = getEffectiveBotDifficulty(players[activeId]);
+    const cellIndex = chooseXoBotCell(game, activeId, difficulty);
+    const resolved = applyXoMove(room, game, activeId, cellIndex);
+    if (resolved.xoGame === game) {
+      return { changed: false, nextRoom: room };
+    }
+    return {
+      changed: true,
+      nextRoom: {
+        ...room,
+        xoGame: resolved.xoGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      },
+    };
+  }
+
+  // ---------------- 9b) CHESS (الشطرنج) ----------------
+  if (room.selectedGameId === 'chess' && room.chessGame) {
+    const game = room.chessGame;
+    if (game.phase !== 'playing') return { changed: false, nextRoom: room };
+
+    const activeId = getActiveChessPlayerId(game);
+    if (!activeId || !isAutomatedPlayer(players[activeId])) {
+      return { changed: false, nextRoom: room };
     }
 
-    if (game.turnStage === 'choose-piece') {
-      const difficulty = getEffectiveBotDifficulty(players[activeId]);
-      const pieceIndex = chooseBestLudoMove(room, game, activeId, difficulty);
-      if (pieceIndex === null) {
-        return { changed: false, nextRoom: room };
-      }
-      const resolved = applyLudoMovePiece(room, game, activeId, pieceIndex);
-      return {
-        changed: true,
-        nextRoom: {
-          ...room,
-          ludoGame: resolved.ludoGame,
-          scores: resolved.scores,
-          updatedAt: Date.now(),
-        },
-      };
-    }
+    const difficulty = getEffectiveBotDifficulty(players[activeId]);
+    const bestMove = chooseChessBotMove(game, difficulty);
+    if (!bestMove) return { changed: false, nextRoom: room };
 
-    return { changed: false, nextRoom: room };
+    const resolved = applyChessMove(
+      room,
+      game,
+      activeId,
+      bestMove.from,
+      bestMove.to,
+      bestMove.promotion ?? 'Q',
+    );
+    if (resolved.chessGame === game) {
+      return { changed: false, nextRoom: room };
+    }
+    return {
+      changed: true,
+      nextRoom: {
+        ...room,
+        chessGame: resolved.chessGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      },
+    };
+  }
+
+  // ---------------- 9c) WITH OR AGAINST (مع أم ضد) ----------------
+  if (room.selectedGameId === 'with-or-against' && room.withOrAgainstGame) {
+    const game = room.withOrAgainstGame;
+    if (game.phase !== 'voting') return { changed: false, nextRoom: room };
+
+    const pendingBot = bots.find(
+      (b) => game.votes[b.id] !== 'with' && game.votes[b.id] !== 'against',
+    );
+    if (!pendingBot) return { changed: false, nextRoom: room };
+
+    const difficulty = getEffectiveBotDifficulty(pendingBot);
+    const choice = chooseWithOrAgainstBotChoice(
+      game.currentQuestion,
+      pendingBot.id,
+      difficulty,
+    );
+    const resolved = applyWithOrAgainstVote(room, game, pendingBot.id, choice);
+    if (resolved.withOrAgainstGame === game) {
+      return { changed: false, nextRoom: room };
+    }
+    return {
+      changed: true,
+      nextRoom: {
+        ...room,
+        withOrAgainstGame: resolved.withOrAgainstGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      },
+    };
   }
 
   // ---------------- 11) DOMINO (دومينو) ----------------

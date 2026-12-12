@@ -70,16 +70,6 @@ import {
   getPresetCategories,
   LETTER_PRESET_PACKS,
 } from '../data/letterCategories';
-import {
-  DEFAULT_SNAKES_SETTINGS,
-  SNAKES_SPEED_OPTIONS,
-} from '../data/snakesLaddersBoard';
-import {
-  BANK_MAX_TURNS_OPTIONS,
-  BANK_STARTING_CASH_OPTIONS,
-  DEFAULT_BANK_SETTINGS,
-} from '../data/bankBoard';
-import { BANK_MIN_PLAYERS } from '../lib/bankEngine';
 import { BARA_MIN_PLAYERS } from '../lib/baraEngine';
 import {
   BOT_DIFFICULTY_OPTIONS,
@@ -87,13 +77,45 @@ import {
 } from '../lib/botEngine';
 import { CODENAMES_MIN_PLAYERS } from '../lib/codenamesEngine';
 import {
+  CONNECT4_BEST_OF_OPTIONS,
+  CONNECT4_MIN_PLAYERS,
+  CONNECT4_TURN_DURATION_OPTIONS,
+  DEFAULT_CONNECT4_SETTINGS,
+  normalizeConnect4Settings,
+} from '../lib/connect4Engine';
+import {
+  DEFAULT_XO_SETTINGS,
+  normalizeXoSettings,
+  XO_BEST_OF_OPTIONS,
+  XO_MIN_PLAYERS,
+  XO_TURN_DURATION_OPTIONS,
+} from '../lib/xoEngine';
+import {
+  CHESS_MIN_PLAYERS,
+  CHESS_TIME_CONTROL_OPTIONS,
+  DEFAULT_CHESS_SETTINGS,
+  normalizeChessSettings,
+} from '../lib/chessEngine';
+import {
+  DEFAULT_WITH_OR_AGAINST_SETTINGS,
+  getWithOrAgainstBoldnessLabel,
+  getWithOrAgainstCategoryLabel,
+  WITH_OR_AGAINST_BOLDNESS_OPTIONS,
+  WITH_OR_AGAINST_CATEGORIES,
+  WITH_OR_AGAINST_DURATION_OPTIONS,
+  WITH_OR_AGAINST_ROUNDS_OPTIONS,
+} from '../data/withOrAgainstQuestions';
+import {
+  normalizeWithOrAgainstSettings,
+  WITH_OR_AGAINST_MIN_PLAYERS,
+} from '../lib/withOrAgainstEngine';
+import {
   DEFAULT_DOMINO_SETTINGS,
   DOMINO_MIN_PLAYERS,
   DOMINO_TARGET_SCORE_OPTIONS,
 } from '../lib/dominoEngine';
 import { DRAW_MIN_PLAYERS } from '../lib/drawEngine';
 import { LETTER_MIN_PLAYERS } from '../lib/letterEngine';
-import { LUDO_MIN_PLAYERS } from '../lib/ludoEngine';
 import { MEEN_MIN_PLAYERS } from '../lib/meenEngine';
 import { SHAYEB_MIN_PLAYERS } from '../lib/shayebEngine';
 import {
@@ -104,7 +126,6 @@ import {
   UNO_TOTAL_ROUNDS_OPTIONS,
   UNO_TURN_DURATION_OPTIONS,
 } from '../lib/unoEngine';
-import { SNAKES_MIN_PLAYERS } from '../lib/snakesLaddersEngine';
 import {
   DEFAULT_SPADES_SETTINGS,
   SPADES_MIN_PLAYERS,
@@ -218,9 +239,6 @@ import {
 } from '../services/roomService';
 import { QuizRoundSettingsPanel } from './QuizRoundSettingsPanel';
 import type {
-  BankMaxTurnsOption,
-  BankSettings,
-  BankStartingCashOption,
   BaraCategoryId,
   BaraDurationMinutes,
   BaraSettings,
@@ -235,6 +253,7 @@ import type {
   BuzzerAnswerMode,
   BuzzerRoundsOption,
   BuzzerSettings,
+  Connect4Settings,
   DominoSettings,
   DominoTargetScoreOption,
   DrawCategoryId,
@@ -277,8 +296,6 @@ import type {
   RoyalRumbleCategoryId,
   RoyalRumbleSettings,
   SharedQuizCategoryId,
-  SnakesLaddersSettings,
-  SnakesLaddersSpeed,
   SpadesSettings,
   SpadesTargetScoreOption,
   TelephoneDrawDurationOption,
@@ -300,6 +317,9 @@ import type {
   WyrDurationOption,
   WyrRoundsOption,
   WyrSettings,
+  XoSettings,
+  ChessSettings,
+  WithOrAgainstSettings,
 } from '../types/game';
 import { BrandLogo } from './BrandLogo';
 import { GameArtwork } from './GameArtwork';
@@ -334,9 +354,10 @@ const GAME_LOBBY_CATEGORY: Record<GameId, Exclude<LobbyCategoryFilter, 'all'>> =
   'royal-rumble': 'party',
   'word-rush': 'quiz',
   'reversed-words': 'quiz',
-  'snakes-ladders': 'board',
-  'bank-alhaz': 'board',
-  ludo: 'board',
+  connect4: 'board',
+  xo: 'board',
+  chess: 'board',
+  'with-or-against': 'party',
   domino: 'board',
   shayeb: 'board',
   spades: 'board',
@@ -358,8 +379,10 @@ interface LobbyScreenProps {
   onUpdateTelephoneSettings: (settings: TelephoneSettings) => void;
   onUpdateWyrSettings: (settings: WyrSettings) => void;
   onUpdateLetterSettings: (settings: LetterSettings) => void;
-  onUpdateSnakesSettings: (settings: SnakesLaddersSettings) => void;
-  onUpdateBankSettings: (settings: BankSettings) => void;
+  onUpdateConnect4Settings: (settings: Connect4Settings) => void;
+  onUpdateXoSettings: (settings: XoSettings) => void;
+  onUpdateChessSettings: (settings: ChessSettings) => void;
+  onUpdateWithOrAgainstSettings: (settings: WithOrAgainstSettings) => void;
   onUpdateDominoSettings: (settings: DominoSettings) => void;
   onUpdateSpadesSettings: (settings: SpadesSettings) => void;
   onUpdateUnoSettings: (settings: UnoSettings) => void;
@@ -430,8 +453,10 @@ export function LobbyScreen({
   onUpdateTelephoneSettings,
   onUpdateWyrSettings,
   onUpdateLetterSettings,
-  onUpdateSnakesSettings,
-  onUpdateBankSettings,
+  onUpdateConnect4Settings,
+  onUpdateXoSettings,
+  onUpdateChessSettings,
+  onUpdateWithOrAgainstSettings,
   onUpdateDominoSettings,
   onUpdateSpadesSettings,
   onUpdateUnoSettings,
@@ -561,9 +586,19 @@ export function LobbyScreen({
     room.telephoneSettings ?? DEFAULT_TELEPHONE_SETTINGS;
   const wyrSettings: WyrSettings = room.wyrSettings ?? DEFAULT_WYR_SETTINGS;
   const letterSettings: LetterSettings = room.letterSettings ?? DEFAULT_LETTER_SETTINGS;
-  const snakesSettings: SnakesLaddersSettings =
-    room.snakesSettings ?? DEFAULT_SNAKES_SETTINGS;
-  const bankSettings: BankSettings = room.bankSettings ?? DEFAULT_BANK_SETTINGS;
+  const connect4Settings: Connect4Settings = normalizeConnect4Settings(
+    room.connect4Settings ?? DEFAULT_CONNECT4_SETTINGS,
+  );
+  const xoSettings: XoSettings = normalizeXoSettings(
+    room.xoSettings ?? DEFAULT_XO_SETTINGS,
+  );
+  const chessSettings: ChessSettings = normalizeChessSettings(
+    room.chessSettings ?? DEFAULT_CHESS_SETTINGS,
+  );
+  const withOrAgainstSettings: WithOrAgainstSettings =
+    normalizeWithOrAgainstSettings(
+      room.withOrAgainstSettings ?? DEFAULT_WITH_OR_AGAINST_SETTINGS,
+    );
   const dominoSettings: DominoSettings =
     room.dominoSettings ?? DEFAULT_DOMINO_SETTINGS;
   const spadesSettings: SpadesSettings =
@@ -605,9 +640,10 @@ export function LobbyScreen({
   const isTelephoneSelected = room.selectedGameId === 'telephone';
   const isWyrSelected = room.selectedGameId === 'would-you-rather';
   const isLetterSelected = room.selectedGameId === 'letter-challenge';
-  const isSnakesSelected = room.selectedGameId === 'snakes-ladders';
-  const isBankSelected = room.selectedGameId === 'bank-alhaz';
-  const isLudoSelected = room.selectedGameId === 'ludo';
+  const isConnect4Selected = room.selectedGameId === 'connect4';
+  const isXoSelected = room.selectedGameId === 'xo';
+  const isChessSelected = room.selectedGameId === 'chess';
+  const isWithOrAgainstSelected = room.selectedGameId === 'with-or-against';
   const isDominoSelected = room.selectedGameId === 'domino';
   const isShayebSelected = room.selectedGameId === 'shayeb';
   const isSpadesSelected = room.selectedGameId === 'spades';
@@ -647,14 +683,16 @@ export function LobbyScreen({
               ? WYR_MIN_PLAYERS
               : isLetterSelected
                 ? LETTER_MIN_PLAYERS
-                : isSnakesSelected
-                  ? SNAKES_MIN_PLAYERS
-                  : isBankSelected
-                    ? BANK_MIN_PLAYERS
-                    : isLudoSelected
-                      ? LUDO_MIN_PLAYERS
-                      : isDominoSelected
-                        ? DOMINO_MIN_PLAYERS
+                : isConnect4Selected
+                  ? CONNECT4_MIN_PLAYERS
+                  : isXoSelected
+                    ? XO_MIN_PLAYERS
+                    : isChessSelected
+                      ? CHESS_MIN_PLAYERS
+                      : isWithOrAgainstSelected
+                        ? WITH_OR_AGAINST_MIN_PLAYERS
+                    : isDominoSelected
+                      ? DOMINO_MIN_PLAYERS
                         : isShayebSelected
                           ? SHAYEB_MIN_PLAYERS
                           : isSpadesSelected
@@ -702,9 +740,10 @@ export function LobbyScreen({
       isTelephoneSelected ||
       isWyrSelected ||
       isLetterSelected ||
-      isSnakesSelected ||
-      isBankSelected ||
-      isLudoSelected ||
+      isConnect4Selected ||
+      isXoSelected ||
+      isChessSelected ||
+      isWithOrAgainstSelected ||
       isDominoSelected ||
       isShayebSelected ||
       isSpadesSelected ||
@@ -905,26 +944,6 @@ export function LobbyScreen({
       ...letterSettings,
       categories: letterSettings.categories.filter((c) => c.id !== catId),
     });
-  };
-
-  const handleSnakesSpeedChange = (speed: SnakesLaddersSpeed) => {
-    if (!isHost) return;
-    onUpdateSnakesSettings({ ...snakesSettings, speed });
-  };
-
-  const handleSnakesExactFinishChange = (exactFinish: boolean) => {
-    if (!isHost) return;
-    onUpdateSnakesSettings({ ...snakesSettings, exactFinish });
-  };
-
-  const handleBankStartingCashChange = (startingCash: BankStartingCashOption) => {
-    if (!isHost) return;
-    onUpdateBankSettings({ ...bankSettings, startingCash });
-  };
-
-  const handleBankMaxTurnsChange = (maxTurns: BankMaxTurnsOption) => {
-    if (!isHost) return;
-    onUpdateBankSettings({ ...bankSettings, maxTurns });
   };
 
   const handleDominoTargetScoreChange = (targetScore: DominoTargetScoreOption) => {
@@ -1363,9 +1382,11 @@ export function LobbyScreen({
     if (!isHost || isAddingBot) return;
     const targetCount = isBilliardsSelected
       ? getBilliardsMinPlayers(billiardsSettings)
-      : isCodenamesSelected || isLudoSelected || isDominoSelected || isSpadesSelected
+      : isCodenamesSelected || isDominoSelected || isSpadesSelected
         ? 4
-        : Math.max(requiredMinPlayers, 3);
+        : isConnect4Selected || isXoSelected || isChessSelected
+          ? 2
+          : Math.max(requiredMinPlayers, 3);
     const needed = Math.min(
       maxPlayersForSelectedGame - players.length,
       Math.max(0, targetCount - players.length),
@@ -2367,9 +2388,11 @@ export function LobbyScreen({
                         </div>
 
                         <div className="flex items-center justify-between gap-1 sm:gap-2 pt-1.5 sm:pt-2 border-t border-white/[0.07] min-w-0">
-                          <div className="flex items-center gap-1 sm:gap-1.5 text-[10px] sm:text-[11px] text-slate-400 tabular-nums min-w-0">
+                          <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] text-slate-400 tabular-nums min-w-0">
                             <span className="whitespace-nowrap">
-                              {game.minPlayers}–{game.maxPlayers}
+                              <bdi dir="ltr">
+                                {game.minPlayers}–{game.maxPlayers}
+                              </bdi>
                               <span className="hidden min-[380px]:inline"> لاعبين</span>
                             </span>
                             <span className="hidden sm:inline" aria-hidden="true">
@@ -2495,12 +2518,12 @@ export function LobbyScreen({
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
                     إعدادات لعبة سباي
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -2601,12 +2624,12 @@ export function LobbyScreen({
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
                     إعدادات لعبة مين فينا؟
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -2757,12 +2780,12 @@ export function LobbyScreen({
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
                     إعدادات لعبة رسم وتخمين
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -2913,12 +2936,12 @@ export function LobbyScreen({
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-lg text-white">
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
                     إعدادات لعبة تليفون قديم
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -3059,12 +3082,12 @@ export function LobbyScreen({
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
                     إعدادات لعبة لو خُيّرت
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء (ويمكنك إضافة أسئلة مخصصة!)
                     </span>
                   )}
@@ -3160,12 +3183,12 @@ export function LobbyScreen({
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
                     إعدادات لعبة أتوبيس كومبليت
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -3319,174 +3342,52 @@ export function LobbyScreen({
             )}
           </AnimatePresence>
 
-          {/* Snakes & Ladders Pre-Game Settings Panel */}
+          {/* Connect 4 Pre-Game Settings Panel */}
           <AnimatePresence initial={false}>
-            {isSnakesSelected && (
+            {isConnect4Selected && (
               <motion.div
-                key="snakes-settings-panel"
+                key="connect4-settings-panel"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="space-y-2.5"
+                className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 space-y-4"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
-                    إعدادات لعبة السلم والثعبان
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
+                    إعدادات كونكت 4
                   </h3>
-                  {!isHost && (
-                    <span className="text-xs text-slate-400">
-                      يحددها صاحب الغرفة قبل البدء
-                    </span>
-                  )}
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    {players.length < 2
+                      ? 'يمكنك البدء فوراً ضد بوت ذكي أو انتظار صديق'
+                      : 'مواجهة مباشرة 1\u00A0ضد\u00A01'}
+                  </p>
                 </div>
 
-                {/* Game Speed */}
+                {/* Best Of Rounds */}
                 <div className="space-y-2.5">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
-                    <Clock className="w-4 h-4 text-red-400" />
-                    <span>سرعة اللعب والحركة</span>
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+                    <Hash className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>نظام الجولات</span>
                   </div>
-
                   {isHost ? (
-                    <div
-                      className="grid grid-cols-2 gap-2.5"
-                      role="radiogroup"
-                      aria-label="اختيار سرعة لعبة السلم والثعبان"
-                    >
-                      {SNAKES_SPEED_OPTIONS.map((opt) => {
-                        const active = snakesSettings.speed === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            onClick={() => handleSnakesSpeedChange(opt.id)}
-                            className={`min-h-[54px] px-4 py-2.5 rounded-2xl text-right transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
-                              active
-                                ? 'bg-[#C81E2B]/18 border border-[#E12D39] text-red-100'
-                                : 'bg-[#0F1117] border border-white/[0.08] text-slate-200 hover:border-white/20'
-                            }`}
-                          >
-                            <div className="text-sm font-bold">{opt.label}</div>
-                            <div className="text-xs text-slate-400">{opt.hint}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-red-300 font-semibold">
-                      {snakesSettings.speed === 'fast' ? 'سريع' : 'عادي'}
-                    </p>
-                  )}
-                </div>
-
-                {/* Finish Rule */}
-                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
-                    <Sparkles className="w-4 h-4 text-red-400" />
-                    <span>قاعدة الوصول للمربع ١٠٠</span>
-                  </div>
-
-                  {isHost ? (
-                    <div
-                      className="grid grid-cols-1 gap-2.5"
-                      role="radiogroup"
-                      aria-label="اختيار قاعدة الفوز في السلم والثعبان"
-                    >
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={!snakesSettings.exactFinish}
-                        onClick={() => handleSnakesExactFinishChange(false)}
-                        className={`min-h-[54px] px-4 py-2.5 rounded-2xl text-right transition-colors cursor-pointer ${
-                          !snakesSettings.exactFinish
-                            ? 'bg-[#C81E2B]/18 border border-[#E12D39] text-red-100'
-                            : 'bg-[#0F1117] border border-white/[0.08] text-slate-200 hover:border-white/20'
-                        }`}
-                      >
-                        <div className="text-sm font-bold">أي رقم يصل أو يتجاوز ١٠٠</div>
-                        <div className="text-xs text-slate-400">إنهاء سريع وحماسي</div>
-                      </button>
-
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={snakesSettings.exactFinish}
-                        onClick={() => handleSnakesExactFinishChange(true)}
-                        className={`min-h-[54px] px-4 py-2.5 rounded-2xl text-right transition-colors cursor-pointer ${
-                          snakesSettings.exactFinish
-                            ? 'bg-[#C81E2B]/18 border border-[#E12D39] text-red-100'
-                            : 'bg-[#0F1117] border border-white/[0.08] text-slate-200 hover:border-white/20'
-                        }`}
-                      >
-                        <div className="text-sm font-bold">رقم مطابق لـ ١٠٠ بالضبط</div>
-                        <div className="text-xs text-slate-400">
-                          تجاوز ١٠٠ يرتد للخلف (كلاسيكي)
-                        </div>
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-red-300 font-semibold">
-                      {snakesSettings.exactFinish
-                        ? 'يتطلب رقماً مطابقاً لـ ١٠٠ بالضبط'
-                        : 'أي رقم يصل أو يتجاوز ١٠٠ يفوز'}
-                    </p>
-                  )}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Bank Al-Haz Pre-Game Settings Panel */}
-          <AnimatePresence initial={false}>
-            {isBankSelected && (
-              <motion.div
-                key="bank-settings-panel"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="space-y-2.5"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
-                    إعدادات لعبة بنك الحظ
-                  </h3>
-                  {!isHost && (
-                    <span className="text-xs text-slate-400">
-                      يحددها صاحب الغرفة قبل البدء
-                    </span>
-                  )}
-                </div>
-
-                {/* Starting Cash */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
-                    <Sparkles className="w-4 h-4 text-red-400" />
-                    <span>رصيد البداية لكل لاعب</span>
-                  </div>
-
-                  {isHost ? (
-                    <div
-                      className="grid grid-cols-2 gap-2.5"
-                      role="radiogroup"
-                      aria-label="اختيار رصيد البداية في بنك الحظ"
-                    >
-                      {BANK_STARTING_CASH_OPTIONS.map((opt) => {
-                        const active = bankSettings.startingCash === opt.value;
+                    <div className="grid grid-cols-3 gap-2">
+                      {CONNECT4_BEST_OF_OPTIONS.map((opt) => {
+                        const active = connect4Settings.bestOf === opt.value;
                         return (
                           <button
                             key={opt.value}
                             type="button"
-                            role="radio"
-                            aria-checked={active}
-                            onClick={() => handleBankStartingCashChange(opt.value)}
-                            className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-semibold transition-colors tabular-nums cursor-pointer ${
+                            onClick={() =>
+                              onUpdateConnect4Settings({
+                                ...connect4Settings,
+                                bestOf: opt.value,
+                              })
+                            }
+                            className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-xs font-bold whitespace-nowrap tabular-nums transition-colors cursor-pointer ${
                               active
-                                ? 'bg-[#C81E2B]/18 border border-[#E12D39] text-red-100 font-bold'
-                                : 'bg-[#0F1117] border border-white/[0.08] text-slate-200 hover:border-white/20'
+                                ? 'bg-[#C81E2B] text-white border-[#E12D39]'
+                                : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
                             }`}
                           >
                             {opt.label}
@@ -3496,37 +3397,318 @@ export function LobbyScreen({
                     </div>
                   ) : (
                     <p className="text-sm text-red-300 font-semibold tabular-nums">
-                      {bankSettings.startingCash}
+                      {CONNECT4_BEST_OF_OPTIONS.find(
+                        (o) => o.value === connect4Settings.bestOf,
+                      )?.label ?? 'أفضل من ٣'}
                     </p>
                   )}
                 </div>
 
-                {/* Game Duration / Max Turns */}
+                {/* Turn Timer */}
                 <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
-                    <Hash className="w-4 h-4 text-red-400" />
-                    <span>طول الجولة</span>
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+                    <Clock className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>مؤقت الدور</span>
                   </div>
-
                   {isHost ? (
-                    <div
-                      className="grid grid-cols-1 sm:grid-cols-2 gap-2"
-                      role="radiogroup"
-                      aria-label="اختيار عدد أدوار بنك الحظ"
-                    >
-                      {BANK_MAX_TURNS_OPTIONS.map((opt) => {
-                        const active = bankSettings.maxTurns === opt.value;
+                    <div className="grid grid-cols-2 gap-2">
+                      {CONNECT4_TURN_DURATION_OPTIONS.map((opt) => {
+                        const active = connect4Settings.turnDurationSec === opt.value;
                         return (
                           <button
                             key={opt.value}
                             type="button"
-                            role="radio"
-                            aria-checked={active}
-                            onClick={() => handleBankMaxTurnsChange(opt.value)}
-                            className={`min-h-[46px] px-3.5 rounded-2xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                            onClick={() =>
+                              onUpdateConnect4Settings({
+                                ...connect4Settings,
+                                turnDurationSec: opt.value,
+                              })
+                            }
+                            className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold whitespace-nowrap tabular-nums transition-colors cursor-pointer ${
                               active
-                                ? 'bg-[#C81E2B]/18 border border-[#E12D39] text-red-100 font-bold'
-                                : 'bg-[#0F1117] border border-white/[0.08] text-slate-200 hover:border-white/20'
+                                ? 'bg-[#C81E2B] text-white border-[#E12D39]'
+                                : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-red-300 font-semibold tabular-nums">
+                      {CONNECT4_TURN_DURATION_OPTIONS.find(
+                        (o) => o.value === connect4Settings.turnDurationSec,
+                      )?.label ?? '20 ثانية'}
+                    </p>
+                  )}
+                </div>
+
+                {players.length > 2 && (
+                  <p className="text-xs text-amber-300/90 leading-relaxed">
+                    ملاحظة: يشارك أول لاعبين في الغرفة داخل لوحة كونكت 4، ويشاهد الباقون المواجهة مباشرة.
+                  </p>
+                )}
+              </motion.div>
+            )}
+
+            {isXoSelected && (
+              <motion.div
+                key="xo-settings-panel"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 space-y-4"
+              >
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
+                    إعدادات إكس أو
+                  </h3>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    {players.length < 2
+                      ? 'يمكنك البدء فوراً ضد بوت ذكي أو انتظار صديق'
+                      : 'مواجهة سريعة 1\u00A0ضد\u00A01'}
+                  </p>
+                </div>
+
+                {/* Best Of Rounds */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+                    <Hash className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>نظام الجولات</span>
+                  </div>
+                  {isHost ? (
+                    <div className="grid grid-cols-3 gap-2">
+                      {XO_BEST_OF_OPTIONS.map((opt) => {
+                        const active = xoSettings.bestOf === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              onUpdateXoSettings({
+                                ...xoSettings,
+                                bestOf: opt.value,
+                              })
+                            }
+                            className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-xs font-bold whitespace-nowrap tabular-nums transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#C81E2B] text-white border-[#E12D39]'
+                                : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-red-300 font-semibold tabular-nums">
+                      {XO_BEST_OF_OPTIONS.find(
+                        (o) => o.value === xoSettings.bestOf,
+                      )?.label ?? 'أفضل من ٣'}
+                    </p>
+                  )}
+                </div>
+
+                {/* Turn Timer */}
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+                    <Clock className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>مؤقت الدور</span>
+                  </div>
+                  {isHost ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      {XO_TURN_DURATION_OPTIONS.map((opt) => {
+                        const active = xoSettings.turnDurationSec === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              onUpdateXoSettings({
+                                ...xoSettings,
+                                turnDurationSec: opt.value,
+                              })
+                            }
+                            className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold whitespace-nowrap tabular-nums transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#C81E2B] text-white border-[#E12D39]'
+                                : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-red-300 font-semibold tabular-nums">
+                      {XO_TURN_DURATION_OPTIONS.find(
+                        (o) => o.value === xoSettings.turnDurationSec,
+                      )?.label ?? '15 ثانية'}
+                    </p>
+                  )}
+                </div>
+
+                {players.length > 2 && (
+                  <p className="text-xs text-amber-300/90 leading-relaxed">
+                    ملاحظة: يشارك أول لاعبين في الغرفة داخل شبكة <bdi dir="ltr">XO</bdi>، ويشاهد الباقون المواجهة مباشرة.
+                  </p>
+                )}
+              </motion.div>
+            )}
+
+            {isChessSelected && (
+              <motion.div
+                key="chess-settings-panel"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 space-y-4"
+              >
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
+                    إعدادات الشطرنج
+                  </h3>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    {players.length < 2
+                      ? 'يمكنك البدء فوراً ضد بوت شطرنج ذكي أو انتظار صديق'
+                      : 'مواجهة شطرنج كاملة 1\u00A0ضد\u00A01'}
+                  </p>
+                </div>
+
+                {/* Chess Clock */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+                    <Clock className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>ساعة الشطرنج لكل لاعب</span>
+                  </div>
+                  {isHost ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      {CHESS_TIME_CONTROL_OPTIONS.map((opt) => {
+                        const active = chessSettings.timeControlMin === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              onUpdateChessSettings({
+                                ...chessSettings,
+                                timeControlMin: opt.value,
+                              })
+                            }
+                            className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold whitespace-nowrap tabular-nums transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#C81E2B] text-white border-[#E12D39]'
+                                : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-red-300 font-semibold tabular-nums">
+                      {CHESS_TIME_CONTROL_OPTIONS.find(
+                        (o) => o.value === chessSettings.timeControlMin,
+                      )?.label ?? '5 دقائق'}
+                    </p>
+                  )}
+                </div>
+
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  يدعم جميع قواعد الشطرنج الرسمية: التبييت، الأخذ بالتجاوز، ترقية الجندي، وكشف الكش مات والتعادل.
+                </p>
+
+                {players.length > 2 && (
+                  <p className="text-xs text-amber-300/90 leading-relaxed">
+                    ملاحظة: يشارك أول لاعبين في الغرفة داخل لوحة الشطرنج، ويشاهد الباقون المباراة مباشرة.
+                  </p>
+                )}
+              </motion.div>
+            )}
+
+            {isWithOrAgainstSelected && (
+              <motion.div
+                key="with-or-against-settings-panel"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 space-y-4"
+              >
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
+                    إعدادات مع أم ضد
+                  </h3>
+                </div>
+
+                {/* Category */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+                    <Layers className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>فئة الأسئلة</span>
+                  </div>
+                  {isHost ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      {WITH_OR_AGAINST_CATEGORIES.map((cat) => {
+                        const active = withOrAgainstSettings.category === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() =>
+                              onUpdateWithOrAgainstSettings({
+                                ...withOrAgainstSettings,
+                                category: cat.id,
+                              })
+                            }
+                            className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#C81E2B] text-white border-[#E12D39]'
+                                : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
+                            }`}
+                          >
+                            {cat.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-red-300 font-semibold">
+                      {getWithOrAgainstCategoryLabel(withOrAgainstSettings.category)}
+                    </p>
+                  )}
+                </div>
+
+                {/* Boldness */}
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+                    <Sparkles className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>مستوى الجرأة</span>
+                  </div>
+                  {isHost ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      {WITH_OR_AGAINST_BOLDNESS_OPTIONS.map((opt) => {
+                        const active = withOrAgainstSettings.boldness === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              onUpdateWithOrAgainstSettings({
+                                ...withOrAgainstSettings,
+                                boldness: opt.id,
+                              })
+                            }
+                            className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#C81E2B] text-white border-[#E12D39]'
+                                : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
                             }`}
                           >
                             {opt.label}
@@ -3536,45 +3718,86 @@ export function LobbyScreen({
                     </div>
                   ) : (
                     <p className="text-sm text-red-300 font-semibold">
-                      {bankSettings.maxTurns === 0
-                        ? 'مفتوح (حتى الإفلاس)'
-                        : `${bankSettings.maxTurns} دور`}
+                      {getWithOrAgainstBoldnessLabel(withOrAgainstSettings.boldness)}
                     </p>
                   )}
                 </div>
 
-                {players.length > 6 && (
-                  <p className="text-xs text-red-300 pt-1">
-                    ملاحظة: يدعم بنك الحظ أول ٦ لاعبين في الغرفة داخل اللوحة.
-                  </p>
-                )}
-              </motion.div>
-            )}
-
-            {isLudoSelected && (
-              <motion.div
-                key="ludo-settings"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <p className="font-display font-bold text-sm text-white">
-                    إعدادات لودو
-                  </p>
-                  <span className="text-xs text-red-300 font-semibold">
-                    من ٢ إلى ٤ لاعبين (أحمر · أخضر · أصفر · أزرق)
-                  </span>
+                {/* Total Rounds */}
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+                    <Hash className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>عدد الجولات</span>
+                  </div>
+                  {isHost ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      {WITH_OR_AGAINST_ROUNDS_OPTIONS.map((rounds) => {
+                        const active = withOrAgainstSettings.totalRounds === rounds;
+                        return (
+                          <button
+                            key={rounds}
+                            type="button"
+                            onClick={() =>
+                              onUpdateWithOrAgainstSettings({
+                                ...withOrAgainstSettings,
+                                totalRounds: rounds,
+                              })
+                            }
+                            className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold whitespace-nowrap tabular-nums transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#C81E2B] text-white border-[#E12D39]'
+                                : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
+                            }`}
+                          >
+                            {rounds} جولات
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-red-300 font-semibold tabular-nums">
+                      {withOrAgainstSettings.totalRounds} جولات
+                    </p>
+                  )}
                 </div>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  أخرج قطعك بالرقم ٦، استغل المربعات الآمنة، واضرب قطع الخصوم لتحصل على رمية إضافية وتصل للبيت أولاً.
-                </p>
-                {players.length > 4 && (
-                  <p className="text-xs text-red-300 pt-0.5">
-                    ملاحظة: تشارك أول ٤ لاعبين في الغرفة داخل لوحة لودو.
-                  </p>
-                )}
+
+                {/* Voting Duration */}
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.07]">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+                    <Clock className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>مدة التصويت</span>
+                  </div>
+                  {isHost ? (
+                    <div className="grid grid-cols-3 gap-2">
+                      {WITH_OR_AGAINST_DURATION_OPTIONS.map((sec) => {
+                        const active = withOrAgainstSettings.votingDurationSec === sec;
+                        return (
+                          <button
+                            key={sec}
+                            type="button"
+                            onClick={() =>
+                              onUpdateWithOrAgainstSettings({
+                                ...withOrAgainstSettings,
+                                votingDurationSec: sec,
+                              })
+                            }
+                            className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-xs font-bold whitespace-nowrap tabular-nums transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#C81E2B] text-white border-[#E12D39]'
+                                : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
+                            }`}
+                          >
+                            {sec} ثانية
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-red-300 font-semibold tabular-nums">
+                      {withOrAgainstSettings.votingDurationSec} ثانية
+                    </p>
+                  )}
+                </div>
               </motion.div>
             )}
 
@@ -3687,19 +3910,19 @@ export function LobbyScreen({
                 className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 space-y-4"
               >
                 {/* Turn Timer Setting */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="space-y-2.5">
+                  <div className="flex flex-col gap-0.5">
                     <p className="text-xs font-semibold text-slate-300">
                       مدة الدور (المؤقت)
                     </p>
-                    <span className="text-[11px] text-slate-400">
+                    <span className="text-[11px] text-slate-400 leading-relaxed">
                       {unoSettings.turnDurationSec === 0
                         ? 'مفتوح بدون وقت'
                         : 'عند انتهاء الوقت يُسحب كرت ويمر الدور'}
                     </span>
                   </div>
                   {isHost ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       {UNO_TURN_DURATION_OPTIONS.map((opt) => (
                         <button
                           key={opt.value}
@@ -3710,7 +3933,7 @@ export function LobbyScreen({
                               turnDurationSec: opt.value,
                             })
                           }
-                          className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                          className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold whitespace-nowrap tabular-nums transition-colors cursor-pointer ${
                             unoSettings.turnDurationSec === opt.value
                               ? 'bg-[#C81E2B] text-white border-[#E12D39]'
                               : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
@@ -3721,7 +3944,7 @@ export function LobbyScreen({
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs font-bold text-white">
+                    <p className="text-xs font-bold text-white tabular-nums">
                       {UNO_TURN_DURATION_OPTIONS.find(
                         (o) => o.value === unoSettings.turnDurationSec,
                       )?.label ?? '20 ثانية'}
@@ -3911,12 +4134,12 @@ export function LobbyScreen({
                 exit={{ opacity: 0, y: -6 }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
                     إعدادات لعبة اخدعهم
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -4006,15 +4229,13 @@ export function LobbyScreen({
                 exit={{ opacity: 0, y: -6 }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
-                    إعدادات لعبة مافيا (٥ إلى ١٤ لاعباً)
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
+                    إعدادات لعبة مافيا
                   </h3>
-                  {!isHost && (
-                    <span className="text-xs text-slate-400">
-                      يحددها صاحب الغرفة قبل البدء
-                    </span>
-                  )}
+                  <span className="text-xs text-slate-400 leading-relaxed">
+                    {!isHost ? 'يحددها صاحب الغرفة قبل البدء' : '٥ إلى ١٤ لاعباً'}
+                  </span>
                 </div>
 
                 {/* Balanced Roles Preview */}
@@ -4168,12 +4389,12 @@ export function LobbyScreen({
                 exit={{ opacity: 0, y: -6 }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
-                    إعدادات لعبة مين الأقرب (٢ إلى ١٦ لاعباً)
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
+                    إعدادات لعبة مين الأقرب
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -4263,12 +4484,12 @@ export function LobbyScreen({
                 exit={{ opacity: 0, y: -6 }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
-                    إعدادات لعبة من أنا؟ (٢ إلى ١٦ لاعباً)
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
+                    إعدادات لعبة من أنا؟
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -4358,12 +4579,12 @@ export function LobbyScreen({
                 exit={{ opacity: 0, y: -6 }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
-                    إعدادات لعبة مزاد (٢ إلى ١٦ لاعباً)
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
+                    إعدادات لعبة مزاد
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -4454,12 +4675,12 @@ export function LobbyScreen({
                 exit={{ opacity: 0, y: -6 }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
-                    إعدادات معلومات عامة (٢ إلى ١٦ لاعباً)
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
+                    إعدادات معلومات عامة
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -4549,12 +4770,12 @@ export function LobbyScreen({
                 exit={{ opacity: 0, y: -6 }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white">
-                    إعدادات لعبة الجرس (٢ إلى ١٦ لاعباً)
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug">
+                    إعدادات لعبة الجرس
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -4690,13 +4911,13 @@ export function LobbyScreen({
                 exit={{ opacity: 0, y: -6 }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
-                    <Flag className="w-5 h-5 text-red-400" />
-                    <span>إعدادات لعبة أعلام (٢ إلى ١٦ لاعباً)</span>
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug flex items-center gap-2">
+                    <Flag className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>إعدادات لعبة أعلام</span>
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -4830,13 +5051,13 @@ export function LobbyScreen({
                 exit={{ opacity: 0, y: -6 }}
                 className="space-y-2.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
-                    <ScrollText className="w-5 h-5 text-red-400" />
-                    <span>إعدادات أكمل المثل (٢ إلى ١٦ لاعباً)</span>
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug flex items-center gap-2">
+                    <ScrollText className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>إعدادات أكمل المثل</span>
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -5371,13 +5592,13 @@ export function LobbyScreen({
                 exit={{ opacity: 0, y: -6 }}
                 className="space-y-3"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-red-400" />
-                    <span>إعدادات الكلمات المعكوسة (٢ إلى ١٦ لاعباً)</span>
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-display font-bold text-base text-white leading-snug flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>إعدادات الكلمات المعكوسة</span>
                   </h3>
                   {!isHost && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 leading-relaxed">
                       يحددها صاحب الغرفة قبل البدء
                     </span>
                   )}
@@ -6087,11 +6308,12 @@ export function LobbyScreen({
                       const targetCount = isBilliardsSelected
                         ? getBilliardsMinPlayers(billiardsSettings)
                         : isCodenamesSelected ||
-                            isLudoSelected ||
                             isDominoSelected ||
                             isSpadesSelected
                           ? 4
-                          : Math.max(requiredMinPlayers, 3);
+                          : isConnect4Selected || isXoSelected || isChessSelected
+                            ? 2
+                            : Math.max(requiredMinPlayers, 3);
                       if (
                         players.length < targetCount &&
                         players.length < maxPlayersForSelectedGame

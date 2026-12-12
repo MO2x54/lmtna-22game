@@ -220,6 +220,47 @@ import {
   normalizeUnoSettings,
 } from '../lib/unoEngine';
 import {
+  applyConnect4Drop,
+  applyConnect4Timeout,
+  CONNECT4_COLS,
+  CONNECT4_ROWS,
+  createConnect4GamePatch,
+  DEFAULT_CONNECT4_SETTINGS,
+  getConnect4TargetWins,
+  normalizeConnect4Board,
+  normalizeConnect4Settings,
+} from '../lib/connect4Engine';
+import {
+  applyXoMove,
+  applyXoTimeout,
+  createXoGamePatch,
+  DEFAULT_XO_SETTINGS,
+  getXoTargetWins,
+  normalizeXoBoard,
+  normalizeXoSettings,
+} from '../lib/xoEngine';
+import {
+  applyChessMove,
+  applyChessResign,
+  applyChessTimeout,
+  createChessGamePatch,
+  DEFAULT_CHESS_SETTINGS,
+  normalizeChessBoard,
+  normalizeChessSettings,
+} from '../lib/chessEngine';
+import {
+  DEFAULT_WITH_OR_AGAINST_SETTINGS,
+  WITH_OR_AGAINST_QUESTIONS,
+} from '../data/withOrAgainstQuestions';
+import {
+  applyWithOrAgainstNextRound,
+  applyWithOrAgainstSkip,
+  applyWithOrAgainstVote,
+  createWithOrAgainstGamePatch,
+  normalizeWithOrAgainstSettings,
+  resolveWithOrAgainstRound,
+} from '../lib/withOrAgainstEngine';
+import {
   applySpadesBid,
   applySpadesPlayCard,
   createSpadesGamePatch,
@@ -427,10 +468,16 @@ import type {
   BuzzerQuestion,
   BuzzerQuestionType,
   BuzzerSettings,
+  ChessGameState,
+  ChessPieceType,
+  ChessPromotionType,
+  ChessSettings,
   CodenamesGameState,
   CodenamesRole,
   CodenamesSettings,
   CodenamesTeam,
+  Connect4GameState,
+  Connect4Settings,
   DominoGameState,
   DominoPlacedTile,
   DominoSettings,
@@ -507,11 +554,16 @@ import type {
   WhoAmIGuessEntry,
   WhoAmIQuestionEntry,
   WhoAmISettings,
+  WithOrAgainstChoice,
+  WithOrAgainstGameState,
+  WithOrAgainstSettings,
   WordRushSettings,
   WyrChoice,
   WyrGameState,
   WyrQuestion,
   WyrSettings,
+  XoGameState,
+  XoSettings,
 } from '../types/game';
 
 /** Unambiguous 4-character alphabet (omits O/0 and I/1 to avoid voice confusion) */
@@ -569,12 +621,9 @@ export const MAX_ROOM_CHAT_LENGTH = 200;
 
 /** Games whose turn/team/board structure requires keeping the seat occupied by a bot if a human leaves mid-game */
 const NON_DROPPABLE_MIDGAME_IDS = new Set<GameId>([
-  'bank-alhaz',
-  'ludo',
   'domino',
   'shayeb',
   'spades',
-  'snakes-ladders',
   'bara-elsalfa',
   'mafia',
   'codenames',
@@ -582,6 +631,9 @@ const NON_DROPPABLE_MIDGAME_IDS = new Set<GameId>([
   'draw-guess',
   'billiards',
   'uno',
+  'connect4',
+  'xo',
+  'chess',
 ]);
 
 function shouldReplaceLeaverWithBotInActiveGame(room: RoomState): boolean {
@@ -3284,6 +3336,280 @@ function ensurePlayersForUno(room: RoomState): {
   };
 }
 
+const REMOVED_LEGACY_GAME_IDS = new Set<string>([
+  'snakes-ladders',
+  'bank-alhaz',
+  'ludo',
+]);
+
+function ensureTwoPlayersForDuel(room: RoomState): {
+  players: Record<string, Player>;
+  scores: Record<string, number>;
+  roomForDuel: RoomState;
+} {
+  const players = { ...(room.players ?? {}) };
+  const scores = { ...(room.scores ?? {}) };
+  if (Object.keys(players).length < 2) {
+    const bot = createBotPlayerRecord(players, 'medium');
+    players[bot.id] = bot;
+    scores[bot.id] = scores[bot.id] ?? 0;
+  }
+  return {
+    players,
+    scores,
+    roomForDuel: {
+      ...room,
+      players,
+      scores,
+    },
+  };
+}
+
+function ensurePlayersForWithOrAgainst(room: RoomState): {
+  players: Record<string, Player>;
+  scores: Record<string, number>;
+  roomForParty: RoomState;
+} {
+  const players = { ...(room.players ?? {}) };
+  const scores = { ...(room.scores ?? {}) };
+  while (Object.keys(players).length < 3) {
+    if (Object.keys(room.players ?? {}).length >= 2) break;
+    const bot = createBotPlayerRecord(players, 'medium');
+    players[bot.id] = bot;
+    scores[bot.id] = scores[bot.id] ?? 0;
+  }
+  return {
+    players,
+    scores,
+    roomForParty: {
+      ...room,
+      players,
+      scores,
+    },
+  };
+}
+
+function normalizeConnect4Game(
+  raw?: Connect4GameState | null,
+): Connect4GameState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawPair = Array.isArray(raw.playerIds)
+    ? raw.playerIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  if (rawPair.length < 2) return null;
+  const bestOf =
+    raw.bestOf === 1 || raw.bestOf === 3 || raw.bestOf === 5 ? raw.bestOf : 3;
+  const winningCells = Array.isArray(raw.winningCells)
+    ? raw.winningCells.filter((n): n is number => typeof n === 'number')
+    : [];
+  const rawWins = raw.roundWins && typeof raw.roundWins === 'object' ? raw.roundWins : {};
+  return {
+    phase:
+      raw.phase === 'round-end' || raw.phase === 'finished' ? raw.phase : 'playing',
+    rows: CONNECT4_ROWS,
+    cols: CONNECT4_COLS,
+    board: normalizeConnect4Board(raw.board),
+    playerIds: [rawPair[0], rawPair[1]],
+    starterSlot: raw.starterSlot === 2 ? 2 : 1,
+    currentTurnId: typeof raw.currentTurnId === 'string' ? raw.currentTurnId : rawPair[0],
+    roundNumber: typeof raw.roundNumber === 'number' && raw.roundNumber >= 1 ? raw.roundNumber : 1,
+    bestOf,
+    targetWins:
+      typeof raw.targetWins === 'number' && raw.targetWins >= 1
+        ? raw.targetWins
+        : getConnect4TargetWins(bestOf),
+    turnDurationSec:
+      raw.turnDurationSec === 0 ||
+      raw.turnDurationSec === 15 ||
+      raw.turnDurationSec === 20 ||
+      raw.turnDurationSec === 30
+        ? raw.turnDurationSec
+        : DEFAULT_CONNECT4_SETTINGS.turnDurationSec,
+    turnEndsAt: typeof raw.turnEndsAt === 'number' ? raw.turnEndsAt : null,
+    roundWins: {
+      [rawPair[0]]: typeof rawWins[rawPair[0]] === 'number' ? rawWins[rawPair[0]] : 0,
+      [rawPair[1]]: typeof rawWins[rawPair[1]] === 'number' ? rawWins[rawPair[1]] : 0,
+    },
+    draws: typeof raw.draws === 'number' && raw.draws >= 0 ? raw.draws : 0,
+    winningCells,
+    roundWinnerId: typeof raw.roundWinnerId === 'string' ? raw.roundWinnerId : null,
+    isDraw: Boolean(raw.isDraw),
+    winnerId: typeof raw.winnerId === 'string' ? raw.winnerId : null,
+    lastMove: raw.lastMove && typeof raw.lastMove === 'object' ? raw.lastMove : null,
+    turnCount: typeof raw.turnCount === 'number' ? raw.turnCount : 0,
+    startedAt: typeof raw.startedAt === 'number' ? raw.startedAt : Date.now(),
+    turnStartedAt: typeof raw.turnStartedAt === 'number' ? raw.turnStartedAt : Date.now(),
+  };
+}
+
+function normalizeXoGame(raw?: XoGameState | null): XoGameState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawPair = Array.isArray(raw.playerIds)
+    ? raw.playerIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  if (rawPair.length < 2) return null;
+  const bestOf =
+    raw.bestOf === 1 || raw.bestOf === 3 || raw.bestOf === 5 ? raw.bestOf : 3;
+  const winningCells = Array.isArray(raw.winningCells)
+    ? raw.winningCells.filter((n): n is number => typeof n === 'number')
+    : [];
+  const rawWins = raw.roundWins && typeof raw.roundWins === 'object' ? raw.roundWins : {};
+  return {
+    phase:
+      raw.phase === 'round-end' || raw.phase === 'finished' ? raw.phase : 'playing',
+    board: normalizeXoBoard(raw.board),
+    playerIds: [rawPair[0], rawPair[1]],
+    starterSlot: raw.starterSlot === 2 ? 2 : 1,
+    currentTurnId: typeof raw.currentTurnId === 'string' ? raw.currentTurnId : rawPair[0],
+    roundNumber: typeof raw.roundNumber === 'number' && raw.roundNumber >= 1 ? raw.roundNumber : 1,
+    bestOf,
+    targetWins:
+      typeof raw.targetWins === 'number' && raw.targetWins >= 1
+        ? raw.targetWins
+        : getXoTargetWins(bestOf),
+    turnDurationSec:
+      raw.turnDurationSec === 0 ||
+      raw.turnDurationSec === 10 ||
+      raw.turnDurationSec === 15 ||
+      raw.turnDurationSec === 20
+        ? raw.turnDurationSec
+        : DEFAULT_XO_SETTINGS.turnDurationSec,
+    turnEndsAt: typeof raw.turnEndsAt === 'number' ? raw.turnEndsAt : null,
+    roundWins: {
+      [rawPair[0]]: typeof rawWins[rawPair[0]] === 'number' ? rawWins[rawPair[0]] : 0,
+      [rawPair[1]]: typeof rawWins[rawPair[1]] === 'number' ? rawWins[rawPair[1]] : 0,
+    },
+    draws: typeof raw.draws === 'number' && raw.draws >= 0 ? raw.draws : 0,
+    winningCells,
+    roundWinnerId: typeof raw.roundWinnerId === 'string' ? raw.roundWinnerId : null,
+    isDraw: Boolean(raw.isDraw),
+    winnerId: typeof raw.winnerId === 'string' ? raw.winnerId : null,
+    lastMove: raw.lastMove && typeof raw.lastMove === 'object' ? raw.lastMove : null,
+    turnCount: typeof raw.turnCount === 'number' ? raw.turnCount : 0,
+    startedAt: typeof raw.startedAt === 'number' ? raw.startedAt : Date.now(),
+    turnStartedAt: typeof raw.turnStartedAt === 'number' ? raw.turnStartedAt : Date.now(),
+  };
+}
+
+function normalizeChessGame(raw?: ChessGameState | null): ChessGameState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  if (typeof raw.whitePlayerId !== 'string' || typeof raw.blackPlayerId !== 'string') {
+    return null;
+  }
+  const validPieces = new Set<ChessPieceType>(['P', 'N', 'B', 'R', 'Q', 'K']);
+  const filterPieces = (list: unknown): ChessPieceType[] =>
+    Array.isArray(list)
+      ? list.filter((p): p is ChessPieceType => validPieces.has(p as ChessPieceType))
+      : [];
+  const rawCastling =
+    raw.castling && typeof raw.castling === 'object' ? raw.castling : null;
+  const timeControlMin =
+    raw.timeControlMin === 0 ||
+    raw.timeControlMin === 3 ||
+    raw.timeControlMin === 5 ||
+    raw.timeControlMin === 10
+      ? raw.timeControlMin
+      : DEFAULT_CHESS_SETTINGS.timeControlMin;
+  return {
+    phase: raw.phase === 'finished' ? 'finished' : 'playing',
+    board: normalizeChessBoard(raw.board),
+    whitePlayerId: raw.whitePlayerId,
+    blackPlayerId: raw.blackPlayerId,
+    turn: raw.turn === 'b' ? 'b' : 'w',
+    castling: {
+      wK: Boolean(rawCastling?.wK),
+      wQ: Boolean(rawCastling?.wQ),
+      bK: Boolean(rawCastling?.bK),
+      bQ: Boolean(rawCastling?.bQ),
+    },
+    enPassantSquare:
+      typeof raw.enPassantSquare === 'number' &&
+      raw.enPassantSquare >= 0 &&
+      raw.enPassantSquare < 64
+        ? raw.enPassantSquare
+        : null,
+    halfMoveClock: typeof raw.halfMoveClock === 'number' ? raw.halfMoveClock : 0,
+    fullMoveNumber:
+      typeof raw.fullMoveNumber === 'number' && raw.fullMoveNumber >= 1
+        ? raw.fullMoveNumber
+        : 1,
+    positionCounts:
+      raw.positionCounts && typeof raw.positionCounts === 'object'
+        ? raw.positionCounts
+        : {},
+    capturedByWhite: filterPieces(raw.capturedByWhite),
+    capturedByBlack: filterPieces(raw.capturedByBlack),
+    inCheck: raw.inCheck === 'w' || raw.inCheck === 'b' ? raw.inCheck : null,
+    winnerId: typeof raw.winnerId === 'string' ? raw.winnerId : null,
+    winnerColor:
+      raw.winnerColor === 'w' || raw.winnerColor === 'b' ? raw.winnerColor : null,
+    endReason: raw.endReason ?? null,
+    lastMove: raw.lastMove && typeof raw.lastMove === 'object' ? raw.lastMove : null,
+    moveHistory: Array.isArray(raw.moveHistory) ? raw.moveHistory : [],
+    timeControlMin,
+    whiteTimeMs:
+      typeof raw.whiteTimeMs === 'number' ? raw.whiteTimeMs : timeControlMin * 60_000,
+    blackTimeMs:
+      typeof raw.blackTimeMs === 'number' ? raw.blackTimeMs : timeControlMin * 60_000,
+    turnStartedAt: typeof raw.turnStartedAt === 'number' ? raw.turnStartedAt : Date.now(),
+    startedAt: typeof raw.startedAt === 'number' ? raw.startedAt : Date.now(),
+  };
+}
+
+function normalizeWithOrAgainstGame(
+  raw?: WithOrAgainstGameState | null,
+): WithOrAgainstGameState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const fallbackQ = WITH_OR_AGAINST_QUESTIONS[0];
+  const currentQuestion =
+    raw.currentQuestion &&
+    typeof raw.currentQuestion === 'object' &&
+    typeof raw.currentQuestion.text === 'string'
+      ? raw.currentQuestion
+      : fallbackQ;
+  const normalizedSettings = normalizeWithOrAgainstSettings({
+    category: raw.category,
+    boldness: raw.boldness,
+    totalRounds: raw.totalRounds as 10 | 15 | 20 | 30,
+    votingDurationSec: raw.votingDurationSec,
+  });
+  const votes: Record<string, WithOrAgainstChoice> = {};
+  if (raw.votes && typeof raw.votes === 'object') {
+    for (const [k, v] of Object.entries(raw.votes)) {
+      if (v === 'with' || v === 'against') votes[k] = v;
+    }
+  }
+  const roundScores: Record<string, number> = {};
+  if (raw.roundScores && typeof raw.roundScores === 'object') {
+    for (const [k, v] of Object.entries(raw.roundScores)) {
+      if (typeof v === 'number' && Number.isFinite(v)) roundScores[k] = v;
+    }
+  }
+  return {
+    phase:
+      raw.phase === 'reveal' || raw.phase === 'finished' ? raw.phase : 'voting',
+    roundNumber:
+      typeof raw.roundNumber === 'number' && raw.roundNumber >= 1 ? raw.roundNumber : 1,
+    totalRounds:
+      typeof raw.totalRounds === 'number' && raw.totalRounds >= 1
+        ? raw.totalRounds
+        : normalizedSettings.totalRounds,
+    category: normalizedSettings.category,
+    boldness: normalizedSettings.boldness,
+    votingDurationSec: normalizedSettings.votingDurationSec,
+    currentQuestion,
+    votes,
+    votingEndsAt: typeof raw.votingEndsAt === 'number' ? raw.votingEndsAt : null,
+    roundScores,
+    lastResult:
+      raw.lastResult && typeof raw.lastResult === 'object' ? raw.lastResult : null,
+    skipsUsed: typeof raw.skipsUsed === 'number' ? raw.skipsUsed : 0,
+    startedAt: typeof raw.startedAt === 'number' ? raw.startedAt : Date.now(),
+    roundStartedAt:
+      typeof raw.roundStartedAt === 'number' ? raw.roundStartedAt : Date.now(),
+  };
+}
+
 function sanitizePlayersMap(
   rawPlayers: Record<string, Player> | undefined | null,
   kickedPlayerIds: Record<string, number>,
@@ -3371,8 +3697,19 @@ function normalizeRoom(data: RoomState): RoomState {
       }
     : DEFAULT_LETTER_SETTINGS;
 
+  const isRemovedLegacyGame = REMOVED_LEGACY_GAME_IDS.has(
+    String(data.selectedGameId ?? ''),
+  );
+  const safeSelectedGameId: GameId = isRemovedLegacyGame
+    ? DEFAULT_GAME_ID
+    : data.selectedGameId;
+  const safeStatus =
+    isRemovedLegacyGame && data.status === 'playing' ? 'lobby' : data.status;
+
   return {
     ...data,
+    selectedGameId: safeSelectedGameId,
+    status: safeStatus,
     players,
     kickedPlayerIds,
     kickedSessionIds,
@@ -3443,6 +3780,15 @@ function normalizeRoom(data: RoomState): RoomState {
     shayebGame: normalizeShayebGame(data.shayebGame),
     unoSettings: normalizeUnoSettings(data.unoSettings),
     unoGame: normalizeUnoGame(data.unoGame),
+    connect4Settings: normalizeConnect4Settings(data.connect4Settings),
+    connect4Game: normalizeConnect4Game(data.connect4Game),
+    xoSettings: normalizeXoSettings(data.xoSettings),
+    xoGame: normalizeXoGame(data.xoGame),
+    chessSettings: normalizeChessSettings(data.chessSettings),
+    chessGame: normalizeChessGame(data.chessGame),
+    withOrAgainstSettings: normalizeWithOrAgainstSettings(data.withOrAgainstSettings),
+    withOrAgainstGame: normalizeWithOrAgainstGame(data.withOrAgainstGame),
+    usedWithOrAgainstIds: normalizeStringArray(data.usedWithOrAgainstIds),
     spadesSettings: {
       ...DEFAULT_SPADES_SETTINGS,
       ...(data.spadesSettings ?? {}),
@@ -4064,6 +4410,15 @@ class FirebaseRoomService implements RoomService {
         billiardsSettings: { ...DEFAULT_BILLIARDS_SETTINGS },
         billiardsGame: null,
         unoGame: null,
+        connect4Settings: { ...DEFAULT_CONNECT4_SETTINGS },
+        connect4Game: null,
+        xoSettings: { ...DEFAULT_XO_SETTINGS },
+        xoGame: null,
+        chessSettings: { ...DEFAULT_CHESS_SETTINGS },
+        chessGame: null,
+        withOrAgainstSettings: { ...DEFAULT_WITH_OR_AGAINST_SETTINGS },
+        withOrAgainstGame: null,
+        usedWithOrAgainstIds: [],
         scores: { [player.id]: 0 },
         usedBaraWords: [],
         usedMeenQuestionIds: [],
@@ -4972,6 +5327,70 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  async updateConnect4Settings(
+    code: string,
+    hostId: string,
+    settings: Connect4Settings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      connect4Settings: normalizeConnect4Settings(settings),
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateXoSettings(
+    code: string,
+    hostId: string,
+    settings: XoSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      xoSettings: normalizeXoSettings(settings),
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateChessSettings(
+    code: string,
+    hostId: string,
+    settings: ChessSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      chessSettings: normalizeChessSettings(settings),
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateWithOrAgainstSettings(
+    code: string,
+    hostId: string,
+    settings: WithOrAgainstSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      withOrAgainstSettings: normalizeWithOrAgainstSettings(settings),
+      updatedAt: Date.now(),
+    });
+  }
+
   async updateIkhdaahomSettings(
     code: string,
     hostId: string,
@@ -5223,6 +5642,10 @@ class FirebaseRoomService implements RoomService {
       reversedWordsGame: null,
       billiardsGame: null,
       unoGame: null,
+      connect4Game: null,
+      xoGame: null,
+      chessGame: null,
+      withOrAgainstGame: null,
     };
 
     if (room.selectedGameId === 'bara-elsalfa') {
@@ -5316,36 +5739,58 @@ class FirebaseRoomService implements RoomService {
       return;
     }
 
-    if (room.selectedGameId === 'snakes-ladders') {
-      const snakesPatch = createSnakesGamePatch(room);
+    if (room.selectedGameId === 'connect4') {
+      const filled = ensureTwoPlayersForDuel(room);
+      const patch = createConnect4GamePatch(filled.roomForDuel, 1);
       await this.safeUpdate(code, {
         ...resetAllGames,
         status: 'playing',
-        snakesGame: snakesPatch.snakesGame,
-        scores: snakesPatch.scores,
+        players: filled.players,
+        scores: filled.scores,
+        connect4Game: patch.connect4Game,
         updatedAt: Date.now(),
       });
       return;
     }
 
-    if (room.selectedGameId === 'bank-alhaz') {
-      const bankPatch = createBankGamePatch(room);
+    if (room.selectedGameId === 'xo') {
+      const filled = ensureTwoPlayersForDuel(room);
+      const patch = createXoGamePatch(filled.roomForDuel, 1);
       await this.safeUpdate(code, {
         ...resetAllGames,
         status: 'playing',
-        bankSettings: bankPatch.bankSettings,
-        bankGame: bankPatch.bankGame,
+        players: filled.players,
+        scores: filled.scores,
+        xoGame: patch.xoGame,
         updatedAt: Date.now(),
       });
       return;
     }
 
-    if (room.selectedGameId === 'ludo') {
-      const ludoPatch = createLudoGamePatch(room);
+    if (room.selectedGameId === 'chess') {
+      const filled = ensureTwoPlayersForDuel(room);
+      const patch = createChessGamePatch(filled.roomForDuel);
       await this.safeUpdate(code, {
         ...resetAllGames,
         status: 'playing',
-        ludoGame: ludoPatch.ludoGame,
+        players: filled.players,
+        scores: filled.scores,
+        chessGame: patch.chessGame,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'with-or-against') {
+      const filled = ensurePlayersForWithOrAgainst(room);
+      const patch = createWithOrAgainstGamePatch(filled.roomForParty);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        players: filled.players,
+        scores: filled.scores,
+        withOrAgainstGame: patch.withOrAgainstGame,
+        usedWithOrAgainstIds: patch.usedWithOrAgainstIds,
         updatedAt: Date.now(),
       });
       return;
@@ -7431,6 +7876,367 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  // ---------- Connect 4 (كونكت 4) ----------
+
+  async dropConnect4Disc(
+    code: string,
+    actorId: string,
+    col: number,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.connect4Game;
+      if (!game || game.phase !== 'playing') return;
+
+      const resolved = applyConnect4Drop(room, game, actorId, col);
+      if (resolved.connect4Game === game) return;
+
+      return stripUndefined({
+        ...room,
+        connect4Game: resolved.connect4Game,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async timeoutConnect4Turn(code: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.connect4Game;
+      if (!game || game.phase !== 'playing' || !game.turnEndsAt) return;
+      if (Date.now() < game.turnEndsAt - 300) return;
+
+      const resolved = applyConnect4Timeout(room, game);
+      if (resolved.connect4Game === game) return;
+
+      return stripUndefined({
+        ...room,
+        connect4Game: resolved.connect4Game,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextConnect4Round(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+    const prev = room.connect4Game;
+    if (!prev || prev.phase !== 'round-end') return;
+
+    const filled = ensureTwoPlayersForDuel(room);
+    const nextStarter: 1 | 2 = prev.starterSlot === 1 ? 2 : 1;
+    const patch = createConnect4GamePatch(
+      filled.roomForDuel,
+      (prev.roundNumber ?? 1) + 1,
+      prev.roundWins,
+      prev.draws ?? 0,
+      nextStarter,
+      prev.playerIds,
+    );
+    await this.safeUpdate(code, {
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      connect4Game: patch.connect4Game,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartConnect4Game(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const filled = ensureTwoPlayersForDuel(room);
+    const patch = createConnect4GamePatch(filled.roomForDuel, 1);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      connect4Game: patch.connect4Game,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- XO (إكس أو) ----------
+
+  async placeXoMark(
+    code: string,
+    actorId: string,
+    cellIndex: number,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.xoGame;
+      if (!game || game.phase !== 'playing') return;
+
+      const resolved = applyXoMove(room, game, actorId, cellIndex);
+      if (resolved.xoGame === game) return;
+
+      return stripUndefined({
+        ...room,
+        xoGame: resolved.xoGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async timeoutXoTurn(code: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.xoGame;
+      if (!game || game.phase !== 'playing' || !game.turnEndsAt) return;
+      if (Date.now() < game.turnEndsAt - 300) return;
+
+      const resolved = applyXoTimeout(room, game);
+      if (resolved.xoGame === game) return;
+
+      return stripUndefined({
+        ...room,
+        xoGame: resolved.xoGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextXoRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+    const prev = room.xoGame;
+    if (!prev || prev.phase !== 'round-end') return;
+
+    const filled = ensureTwoPlayersForDuel(room);
+    const nextStarter: 1 | 2 = prev.starterSlot === 1 ? 2 : 1;
+    const patch = createXoGamePatch(
+      filled.roomForDuel,
+      (prev.roundNumber ?? 1) + 1,
+      prev.roundWins,
+      prev.draws ?? 0,
+      nextStarter,
+      prev.playerIds,
+    );
+    await this.safeUpdate(code, {
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      xoGame: patch.xoGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartXoGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const filled = ensureTwoPlayersForDuel(room);
+    const patch = createXoGamePatch(filled.roomForDuel, 1);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      xoGame: patch.xoGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- Chess (الشطرنج) ----------
+
+  async makeChessMove(
+    code: string,
+    actorId: string,
+    from: number,
+    to: number,
+    promotion?: ChessPromotionType,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.chessGame;
+      if (!game || game.phase !== 'playing') return;
+
+      const resolved = applyChessMove(room, game, actorId, from, to, promotion);
+      if (resolved.chessGame === game) return;
+
+      return stripUndefined({
+        ...room,
+        chessGame: resolved.chessGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async resignChessGame(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.chessGame;
+      if (!game || game.phase !== 'playing') return;
+
+      const resolved = applyChessResign(room, game, actorId);
+      if (resolved.chessGame === game) return;
+
+      return stripUndefined({
+        ...room,
+        chessGame: resolved.chessGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async timeoutChessGame(code: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.chessGame;
+      if (!game || game.phase !== 'playing' || game.timeControlMin <= 0) return;
+
+      const resolved = applyChessTimeout(room, game);
+      if (resolved.chessGame === game) return;
+
+      return stripUndefined({
+        ...room,
+        chessGame: resolved.chessGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async restartChessGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const prev = room.chessGame;
+    const filled = ensureTwoPlayersForDuel(room);
+    // Swap colors on rematch so players alternate White & Black fairly
+    const patch = createChessGamePatch(filled.roomForDuel, prev);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      chessGame: patch.chessGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- With or Against (مع أم ضد) ----------
+
+  async castWithOrAgainstVote(
+    code: string,
+    playerId: string,
+    choice: WithOrAgainstChoice,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.withOrAgainstGame;
+      if (!game || game.phase !== 'voting') return;
+
+      const resolved = applyWithOrAgainstVote(room, game, playerId, choice);
+      if (resolved.withOrAgainstGame === game) return;
+
+      return stripUndefined({
+        ...room,
+        withOrAgainstGame: resolved.withOrAgainstGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async revealWithOrAgainstRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.withOrAgainstGame;
+      if (!game || game.phase !== 'voting') return;
+      const timerExpired =
+        typeof game.votingEndsAt === 'number' && Date.now() >= game.votingEndsAt - 200;
+      if (room.hostId !== hostId && !timerExpired) return;
+
+      const resolved = resolveWithOrAgainstRound(room, game);
+      return stripUndefined({
+        ...room,
+        withOrAgainstGame: resolved.withOrAgainstGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async skipWithOrAgainstQuestion(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      if (room.hostId !== hostId) return;
+      const game = room.withOrAgainstGame;
+      if (!game || game.phase === 'finished') return;
+
+      const patch = applyWithOrAgainstSkip(room, game);
+      return stripUndefined({
+        ...room,
+        withOrAgainstGame: patch.withOrAgainstGame,
+        usedWithOrAgainstIds: patch.usedWithOrAgainstIds,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextWithOrAgainstRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      if (room.hostId !== hostId) return;
+      const game = room.withOrAgainstGame;
+      if (!game || game.phase !== 'reveal') return;
+
+      const patch = applyWithOrAgainstNextRound(room, game);
+      return stripUndefined({
+        ...room,
+        withOrAgainstGame: patch.withOrAgainstGame,
+        usedWithOrAgainstIds: patch.usedWithOrAgainstIds,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async restartWithOrAgainstGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const filled = ensurePlayersForWithOrAgainst(room);
+    const patch = createWithOrAgainstGamePatch(filled.roomForParty);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      withOrAgainstGame: patch.withOrAgainstGame,
+      usedWithOrAgainstIds: patch.usedWithOrAgainstIds,
+      updatedAt: Date.now(),
+    });
+  }
+
   // ---------- Spades (سبيدس) ----------
 
   async submitSpadesBid(
@@ -9320,6 +10126,10 @@ class FirebaseRoomService implements RoomService {
         reversedWordsGame: null,
         billiardsGame: null,
         unoGame: null,
+        connect4Game: null,
+        xoGame: null,
+        chessGame: null,
+        withOrAgainstGame: null,
         updatedAt: Date.now(),
       });
     });
@@ -9789,6 +10599,15 @@ class LocalRoomService implements RoomService {
       billiardsSettings: { ...DEFAULT_BILLIARDS_SETTINGS },
       billiardsGame: null,
       unoGame: null,
+      connect4Settings: { ...DEFAULT_CONNECT4_SETTINGS },
+      connect4Game: null,
+      xoSettings: { ...DEFAULT_XO_SETTINGS },
+      xoGame: null,
+      chessSettings: { ...DEFAULT_CHESS_SETTINGS },
+      chessGame: null,
+      withOrAgainstSettings: { ...DEFAULT_WITH_OR_AGAINST_SETTINGS },
+      withOrAgainstGame: null,
+      usedWithOrAgainstIds: [],
       scores: { [player.id]: 0 },
       usedBaraWords: [],
       usedMeenQuestionIds: [],
@@ -10626,6 +11445,82 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  async updateConnect4Settings(
+    code: string,
+    hostId: string,
+    settings: Connect4Settings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      connect4Settings: normalizeConnect4Settings(settings),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateXoSettings(
+    code: string,
+    hostId: string,
+    settings: XoSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      xoSettings: normalizeXoSettings(settings),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateChessSettings(
+    code: string,
+    hostId: string,
+    settings: ChessSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      chessSettings: normalizeChessSettings(settings),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateWithOrAgainstSettings(
+    code: string,
+    hostId: string,
+    settings: WithOrAgainstSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      withOrAgainstSettings: normalizeWithOrAgainstSettings(settings),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   async updateIkhdaahomSettings(
     code: string,
     hostId: string,
@@ -10911,6 +11806,10 @@ class LocalRoomService implements RoomService {
       reversedWordsGame: null,
       billiardsGame: null,
       unoGame: null,
+      connect4Game: null,
+      xoGame: null,
+      chessGame: null,
+      withOrAgainstGame: null,
     };
 
     if (existing.selectedGameId === 'bara-elsalfa') {
@@ -11018,41 +11917,65 @@ class LocalRoomService implements RoomService {
       return;
     }
 
-    if (existing.selectedGameId === 'snakes-ladders') {
-      const snakesPatch = createSnakesGamePatch(existing);
+    if (existing.selectedGameId === 'connect4') {
+      const filled = ensureTwoPlayersForDuel(existing);
+      const patch = createConnect4GamePatch(filled.roomForDuel, 1);
       rooms[code] = {
         ...existing,
         ...resetAllGames,
         status: 'playing',
-        snakesGame: snakesPatch.snakesGame,
-        scores: snakesPatch.scores,
+        players: filled.players,
+        scores: filled.scores,
+        connect4Game: patch.connect4Game,
         updatedAt: Date.now(),
       };
       this.writeAllRooms(rooms, code);
       return;
     }
 
-    if (existing.selectedGameId === 'bank-alhaz') {
-      const bankPatch = createBankGamePatch(existing);
+    if (existing.selectedGameId === 'xo') {
+      const filled = ensureTwoPlayersForDuel(existing);
+      const patch = createXoGamePatch(filled.roomForDuel, 1);
       rooms[code] = {
         ...existing,
         ...resetAllGames,
         status: 'playing',
-        bankSettings: bankPatch.bankSettings,
-        bankGame: bankPatch.bankGame,
+        players: filled.players,
+        scores: filled.scores,
+        xoGame: patch.xoGame,
         updatedAt: Date.now(),
       };
       this.writeAllRooms(rooms, code);
       return;
     }
 
-    if (existing.selectedGameId === 'ludo') {
-      const ludoPatch = createLudoGamePatch(existing);
+    if (existing.selectedGameId === 'chess') {
+      const filled = ensureTwoPlayersForDuel(existing);
+      const patch = createChessGamePatch(filled.roomForDuel);
       rooms[code] = {
         ...existing,
         ...resetAllGames,
         status: 'playing',
-        ludoGame: ludoPatch.ludoGame,
+        players: filled.players,
+        scores: filled.scores,
+        chessGame: patch.chessGame,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'with-or-against') {
+      const filled = ensurePlayersForWithOrAgainst(existing);
+      const patch = createWithOrAgainstGamePatch(filled.roomForParty);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        players: filled.players,
+        scores: filled.scores,
+        withOrAgainstGame: patch.withOrAgainstGame,
+        usedWithOrAgainstIds: patch.usedWithOrAgainstIds,
         updatedAt: Date.now(),
       };
       this.writeAllRooms(rooms, code);
@@ -13522,6 +14445,395 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  // ---------- Connect 4 (كونكت 4) ----------
+
+  async dropConnect4Disc(
+    code: string,
+    actorId: string,
+    col: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.connect4Game;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyConnect4Drop(existing, game, actorId, col);
+    if (resolved.connect4Game === game) return;
+
+    rooms[code] = {
+      ...existing,
+      connect4Game: resolved.connect4Game,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async timeoutConnect4Turn(code: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.connect4Game;
+    if (!game || game.phase !== 'playing' || !game.turnEndsAt) return;
+    if (Date.now() < game.turnEndsAt - 300) return;
+
+    const resolved = applyConnect4Timeout(existing, game);
+    if (resolved.connect4Game === game) return;
+
+    rooms[code] = {
+      ...existing,
+      connect4Game: resolved.connect4Game,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextConnect4Round(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    const prev = existing.connect4Game;
+    if (!prev || prev.phase !== 'round-end') return;
+
+    const filled = ensureTwoPlayersForDuel(existing);
+    const nextStarter: 1 | 2 = prev.starterSlot === 1 ? 2 : 1;
+    const patch = createConnect4GamePatch(
+      filled.roomForDuel,
+      (prev.roundNumber ?? 1) + 1,
+      prev.roundWins,
+      prev.draws ?? 0,
+      nextStarter,
+      prev.playerIds,
+    );
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      connect4Game: patch.connect4Game,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartConnect4Game(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const filled = ensureTwoPlayersForDuel(existing);
+    const patch = createConnect4GamePatch(filled.roomForDuel, 1);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      connect4Game: patch.connect4Game,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- XO (إكس أو) ----------
+
+  async placeXoMark(
+    code: string,
+    actorId: string,
+    cellIndex: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.xoGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyXoMove(existing, game, actorId, cellIndex);
+    if (resolved.xoGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      xoGame: resolved.xoGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async timeoutXoTurn(code: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.xoGame;
+    if (!game || game.phase !== 'playing' || !game.turnEndsAt) return;
+    if (Date.now() < game.turnEndsAt - 300) return;
+
+    const resolved = applyXoTimeout(existing, game);
+    if (resolved.xoGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      xoGame: resolved.xoGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextXoRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    const prev = existing.xoGame;
+    if (!prev || prev.phase !== 'round-end') return;
+
+    const filled = ensureTwoPlayersForDuel(existing);
+    const nextStarter: 1 | 2 = prev.starterSlot === 1 ? 2 : 1;
+    const patch = createXoGamePatch(
+      filled.roomForDuel,
+      (prev.roundNumber ?? 1) + 1,
+      prev.roundWins,
+      prev.draws ?? 0,
+      nextStarter,
+      prev.playerIds,
+    );
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      xoGame: patch.xoGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartXoGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const filled = ensureTwoPlayersForDuel(existing);
+    const patch = createXoGamePatch(filled.roomForDuel, 1);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      xoGame: patch.xoGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- Chess (الشطرنج) ----------
+
+  async makeChessMove(
+    code: string,
+    actorId: string,
+    from: number,
+    to: number,
+    promotion?: ChessPromotionType,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.chessGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyChessMove(existing, game, actorId, from, to, promotion);
+    if (resolved.chessGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      chessGame: resolved.chessGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async resignChessGame(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.chessGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyChessResign(existing, game, actorId);
+    if (resolved.chessGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      chessGame: resolved.chessGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async timeoutChessGame(code: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.chessGame;
+    if (!game || game.phase !== 'playing' || game.timeControlMin <= 0) return;
+
+    const resolved = applyChessTimeout(existing, game);
+    if (resolved.chessGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      chessGame: resolved.chessGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartChessGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const prev = existing.chessGame;
+    const filled = ensureTwoPlayersForDuel(existing);
+    const patch = createChessGamePatch(filled.roomForDuel, prev);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      chessGame: patch.chessGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- With or Against (مع أم ضد) ----------
+
+  async castWithOrAgainstVote(
+    code: string,
+    playerId: string,
+    choice: WithOrAgainstChoice,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.withOrAgainstGame;
+    if (!game || game.phase !== 'voting') return;
+
+    const resolved = applyWithOrAgainstVote(existing, game, playerId, choice);
+    if (resolved.withOrAgainstGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      withOrAgainstGame: resolved.withOrAgainstGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async revealWithOrAgainstRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.withOrAgainstGame;
+    if (!game || game.phase !== 'voting') return;
+    const timerExpired =
+      typeof game.votingEndsAt === 'number' && Date.now() >= game.votingEndsAt - 200;
+    if (existing.hostId !== hostId && !timerExpired) return;
+
+    const resolved = resolveWithOrAgainstRound(existing, game);
+    rooms[code] = {
+      ...existing,
+      withOrAgainstGame: resolved.withOrAgainstGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async skipWithOrAgainstQuestion(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    const game = existing.withOrAgainstGame;
+    if (!game || game.phase === 'finished') return;
+
+    const patch = applyWithOrAgainstSkip(existing, game);
+    rooms[code] = {
+      ...existing,
+      withOrAgainstGame: patch.withOrAgainstGame,
+      usedWithOrAgainstIds: patch.usedWithOrAgainstIds,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextWithOrAgainstRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    const game = existing.withOrAgainstGame;
+    if (!game || game.phase !== 'reveal') return;
+
+    const patch = applyWithOrAgainstNextRound(existing, game);
+    rooms[code] = {
+      ...existing,
+      withOrAgainstGame: patch.withOrAgainstGame,
+      usedWithOrAgainstIds: patch.usedWithOrAgainstIds,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartWithOrAgainstGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const filled = ensurePlayersForWithOrAgainst(existing);
+    const patch = createWithOrAgainstGamePatch(filled.roomForParty);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      withOrAgainstGame: patch.withOrAgainstGame,
+      usedWithOrAgainstIds: patch.usedWithOrAgainstIds,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   // ---------- Spades (سبيدس) ----------
 
   async submitSpadesBid(
@@ -15469,6 +16781,10 @@ class LocalRoomService implements RoomService {
       reversedWordsGame: null,
       billiardsGame: null,
       unoGame: null,
+      connect4Game: null,
+      xoGame: null,
+      chessGame: null,
+      withOrAgainstGame: null,
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);

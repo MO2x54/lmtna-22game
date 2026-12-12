@@ -29,9 +29,12 @@ import type {
   BilliardsTeamId,
   BotDifficulty,
   BuzzerSettings,
+  ChessPromotionType,
+  ChessSettings,
   CodenamesRole,
   CodenamesSettings,
   CodenamesTeam,
+  Connect4Settings,
   DominoSettings,
   DominoSide,
   DrawSettings,
@@ -60,9 +63,12 @@ import type {
   UnoSettings,
   WhoAmIAnswerValue,
   WhoAmISettings,
+  WithOrAgainstChoice,
+  WithOrAgainstSettings,
   WordRushSettings,
   WyrChoice,
   WyrSettings,
+  XoSettings,
 } from '../types/game';
 
 const PROFILE_STORAGE_KEY = 'lametna_player_profile_v1';
@@ -2233,6 +2239,186 @@ export function useRoom() {
     }
   }, [activeRoomCode, profile.id, service]);
 
+  // ---------- Connect 4 (كونكت 4) Actions ----------
+
+  const updateConnect4Settings = useCallback(
+    async (settings: Connect4Settings) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.updateConnect4Settings(activeRoomCode, profile.id, settings);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const dropConnect4Disc = useCallback(
+    async (col: number) => {
+      if (!activeRoomCode) return;
+      await service.dropConnect4Disc(activeRoomCode, profile.id, col);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const timeoutConnect4Turn = useCallback(async () => {
+    if (!activeRoomCode) return;
+    await service.timeoutConnect4Turn(activeRoomCode);
+  }, [activeRoomCode, service]);
+
+  const nextConnect4Round = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.nextConnect4Round(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء الجولة التالية.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
+  const restartConnect4Game = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.restartConnect4Game(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء مباراة جديدة.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
+  // ---------- XO (إكس أو) Actions ----------
+
+  const updateXoSettings = useCallback(
+    async (settings: XoSettings) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.updateXoSettings(activeRoomCode, profile.id, settings);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const placeXoMark = useCallback(
+    async (cellIndex: number) => {
+      if (!activeRoomCode) return;
+      await service.placeXoMark(activeRoomCode, profile.id, cellIndex);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const timeoutXoTurn = useCallback(async () => {
+    if (!activeRoomCode) return;
+    await service.timeoutXoTurn(activeRoomCode);
+  }, [activeRoomCode, service]);
+
+  const nextXoRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.nextXoRound(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء الجولة التالية.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
+  const restartXoGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.restartXoGame(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء مباراة جديدة.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
+  // ---------- Chess (الشطرنج) Actions ----------
+
+  const updateChessSettings = useCallback(
+    async (settings: ChessSettings) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.updateChessSettings(activeRoomCode, profile.id, settings);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const makeChessMove = useCallback(
+    async (from: number, to: number, promotion?: ChessPromotionType) => {
+      if (!activeRoomCode) return;
+      await service.makeChessMove(activeRoomCode, profile.id, from, to, promotion);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const resignChessGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    await service.resignChessGame(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const timeoutChessGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    await service.timeoutChessGame(activeRoomCode);
+  }, [activeRoomCode, service]);
+
+  const restartChessGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.restartChessGame(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء مباراة جديدة.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
+  // ---------- With or Against (مع أم ضد) Actions ----------
+
+  const updateWithOrAgainstSettings = useCallback(
+    async (settings: WithOrAgainstSettings) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.updateWithOrAgainstSettings(activeRoomCode, profile.id, settings);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const castWithOrAgainstVote = useCallback(
+    async (choice: WithOrAgainstChoice) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.castWithOrAgainstVote(activeRoomCode, profile.id, choice);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const revealWithOrAgainstRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    await service.revealWithOrAgainstRound(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const skipWithOrAgainstQuestion = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.click();
+    await service.skipWithOrAgainstQuestion(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const nextWithOrAgainstRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.click();
+    await service.nextWithOrAgainstRound(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const restartWithOrAgainstGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.restartWithOrAgainstGame(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء جولة جديدة.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
   // ---------- Spades (سبيدس) Actions ----------
 
   const updateSpadesSettings = useCallback(
@@ -3330,9 +3516,10 @@ export function useRoom() {
     let retryTimer: number | undefined;
     const isProgressiveDraw =
       room.selectedGameId === 'draw-guess' && room.drawGame?.phase === 'drawing';
-    const isSnakes = room.selectedGameId === 'snakes-ladders';
-    const isBank = room.selectedGameId === 'bank-alhaz';
-    const isLudo = room.selectedGameId === 'ludo';
+    const isConnect4 = room.selectedGameId === 'connect4';
+    const isXo = room.selectedGameId === 'xo';
+    const isChess = room.selectedGameId === 'chess';
+    const isWithOrAgainst = room.selectedGameId === 'with-or-against';
     const isDomino = room.selectedGameId === 'domino';
     const isShayeb = room.selectedGameId === 'shayeb';
     const isUno = room.selectedGameId === 'uno';
@@ -3355,20 +3542,18 @@ export function useRoom() {
     if (isProgressiveDraw) {
       baseDelay = 1400;
       jitterMax = 900;
-    } else if (isSnakes) {
-      baseDelay = room.snakesGame?.speed === 'fast' ? 1250 : 1850;
+    } else if (isConnect4) {
+      baseDelay = 650;
+      jitterMax = 350;
+    } else if (isXo) {
+      baseDelay = 520;
+      jitterMax = 280;
+    } else if (isChess) {
+      baseDelay = 700;
       jitterMax = 450;
-    } else if (isBank) {
-      if (room.bankGame?.pendingTrade) {
-        baseDelay = 1050;
-        jitterMax = 350;
-      } else {
-        baseDelay = room.bankGame?.turnStage === 'action' ? 1500 : 1750;
-        jitterMax = 450;
-      }
-    } else if (isLudo) {
-      baseDelay = room.ludoGame?.turnStage === 'choose-piece' ? 950 : 1350;
-      jitterMax = 400;
+    } else if (isWithOrAgainst) {
+      baseDelay = 600;
+      jitterMax = 550;
     } else if (isDomino) {
       baseDelay = 1150;
       jitterMax = 450;
@@ -3440,7 +3625,15 @@ export function useRoom() {
         if (
           !changed &&
           !cancelled &&
-          (isBuzzer || isMazad || isReversedWords || isBilliards || isUno)
+          (isBuzzer ||
+            isMazad ||
+            isReversedWords ||
+            isBilliards ||
+            isUno ||
+            isConnect4 ||
+            isXo ||
+            isChess ||
+            isWithOrAgainst)
         ) {
           retryTimer = window.setTimeout(() => {
             if (!cancelled) {
@@ -3526,6 +3719,10 @@ export function useRoom() {
     updateDominoSettings,
     updateSpadesSettings,
     updateUnoSettings,
+    updateConnect4Settings,
+    updateXoSettings,
+    updateChessSettings,
+    updateWithOrAgainstSettings,
     updateIkhdaahomSettings,
     updateMafiaSettings,
     updateMeenElaqrabSettings,
@@ -3636,6 +3833,23 @@ export function useRoom() {
     timeoutUnoTurn,
     nextUnoRound,
     restartUnoGame,
+    dropConnect4Disc,
+    timeoutConnect4Turn,
+    nextConnect4Round,
+    restartConnect4Game,
+    placeXoMark,
+    timeoutXoTurn,
+    nextXoRound,
+    restartXoGame,
+    makeChessMove,
+    resignChessGame,
+    timeoutChessGame,
+    restartChessGame,
+    castWithOrAgainstVote,
+    revealWithOrAgainstRound,
+    skipWithOrAgainstQuestion,
+    nextWithOrAgainstRound,
+    restartWithOrAgainstGame,
     submitSpadesBid,
     playSpadesCard,
     startNextSpadesRound,

@@ -247,7 +247,16 @@ export function HomeScreen({
                   >
                     <DoorOpen className="w-5 h-5 stroke-[2.5]" />
                     <span>
-                      {isBusy ? 'جارٍ الدخول للغرفة...' : `انضمام للغرفة ${roomCode}`}
+                      {isBusy ? (
+                        'جارٍ الدخول للغرفة...'
+                      ) : (
+                        <>
+                          انضمام للغرفة{' '}
+                          <bdi dir="ltr" className="font-mono tabular-nums tracking-wider">
+                            {roomCode}
+                          </bdi>
+                        </>
+                      )}
                     </span>
                   </motion.button>
 

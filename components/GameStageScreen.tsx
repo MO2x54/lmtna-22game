@@ -27,6 +27,7 @@ import {
   isPlayerOffline,
 } from '../services/roomService';
 import type {
+  ChessPromotionType,
   CodenamesRole,
   CodenamesSettings,
   CodenamesTeam,
@@ -38,19 +39,19 @@ import type {
   RoomState,
   RoyalRumbleJudgeAction,
   UnoColor,
+  WithOrAgainstChoice,
   WyrChoice,
 } from '../types/game';
-import { BankAlHazGame } from './bank/BankAlHazGame';
 import { BaraElSalfaGame } from './bara/BaraElSalfaGame';
 import { BuzzerGame } from './buzzer/BuzzerGame';
 import { CodenamesGame } from './codenames/CodenamesGame';
+import { Connect4Game } from './connect4/Connect4Game';
 import { DominoGame } from './domino/DominoGame';
 import { DrawGuessGame } from './draw/DrawGuessGame';
 import { FlagsGame } from './flags/FlagsGame';
 import { GameArtwork } from './GameArtwork';
 import { IkhdaahomGame } from './ikhdaahom/IkhdaahomGame';
 import { LetterChallengeGame } from './letter/LetterChallengeGame';
-import { LudoGame } from './ludo/LudoGame';
 import { MafiaGame } from './mafia/MafiaGame';
 import { MazadGame } from './mazad/MazadGame';
 import { MeenElaqrabGame } from './meenaqrab/MeenElaqrabGame';
@@ -58,7 +59,6 @@ import { MeenFeenaGame } from './meen/MeenFeenaGame';
 import { ProverbsGame } from './proverbs/ProverbsGame';
 import { RoyalRumbleGame } from './royalrumble/RoyalRumbleGame';
 import { ShayebGame } from './shayeb/ShayebGame';
-import { SnakesLaddersGame } from './snakes/SnakesLaddersGame';
 import { SpadesGame } from './spades/SpadesGame';
 import { TelephoneGame } from './telephone/TelephoneGame';
 import { TriviaGame } from './trivia/TriviaGame';
@@ -68,6 +68,9 @@ import { ReversedWordsGame } from './reversedwords/ReversedWordsGame';
 import { BilliardsGame } from './billiards/BilliardsGame';
 import { UnoGame } from './uno/UnoGame';
 import { WouldYouRatherGame } from './wyr/WouldYouRatherGame';
+import { XoGame } from './xo/XoGame';
+import { ChessGame } from './chess/ChessGame';
+import { WithOrAgainstGame } from './withoragainst/WithOrAgainstGame';
 
 interface GameStageScreenProps {
   room: RoomState;
@@ -136,29 +139,6 @@ interface GameStageScreenProps {
   onFinishLetterReview: () => void;
   onNextLetterRound: () => void;
   onRestartLetterGame: () => void;
-  onRollSnakesDice: () => Promise<void> | void;
-  onRestartSnakesGame: () => Promise<void> | void;
-  onRollBankDice: () => Promise<void> | void;
-  onPayBankJailBail: () => Promise<void> | void;
-  onBuyBankProperty: () => Promise<void> | void;
-  onBuildBankProperty: (tileIndex: number) => Promise<void> | void;
-  onSellBankBuilding: (tileIndex: number) => Promise<void> | void;
-  onToggleBankMortgage: (tileIndex: number) => Promise<void> | void;
-  onProposeBankTrade: (offer: {
-    toPlayerId: string;
-    offerCash: number;
-    requestCash: number;
-    offerPropertyIndices: number[];
-    requestPropertyIndices: number[];
-  }) => Promise<void> | void;
-  onRespondBankTrade: (accept: boolean) => Promise<void> | void;
-  onCancelBankTrade: () => Promise<void> | void;
-  onEndBankTurn: () => Promise<void> | void;
-  onDeclareBankBankruptcy: () => Promise<void> | void;
-  onRestartBankGame: () => Promise<void> | void;
-  onRollLudoDice: () => Promise<void> | void;
-  onMoveLudoPiece: (pieceIndex: number) => Promise<void> | void;
-  onRestartLudoGame: () => Promise<void> | void;
   onPlayDominoTile: (tileId: string, side: DominoSide) => Promise<void> | void;
   onDrawDominoTile: () => Promise<void> | void;
   onPassDominoTurn: () => Promise<void> | void;
@@ -311,6 +291,27 @@ interface GameStageScreenProps {
   onTimeoutUnoTurn: () => Promise<void> | void;
   onNextUnoRound: () => Promise<void> | void;
   onRestartUnoGame: () => Promise<void> | void;
+  onDropConnect4Disc: (col: number) => Promise<void> | void;
+  onTimeoutConnect4Turn: () => Promise<void> | void;
+  onNextConnect4Round: () => Promise<void> | void;
+  onRestartConnect4Game: () => Promise<void> | void;
+  onPlaceXoMark: (cellIndex: number) => Promise<void> | void;
+  onTimeoutXoTurn: () => Promise<void> | void;
+  onNextXoRound: () => Promise<void> | void;
+  onRestartXoGame: () => Promise<void> | void;
+  onMakeChessMove: (
+    from: number,
+    to: number,
+    promotion?: ChessPromotionType,
+  ) => Promise<void> | void;
+  onResignChessGame: () => Promise<void> | void;
+  onTimeoutChessGame: () => Promise<void> | void;
+  onRestartChessGame: () => Promise<void> | void;
+  onCastWithOrAgainstVote: (choice: WithOrAgainstChoice) => Promise<void> | void;
+  onRevealWithOrAgainstRound: () => Promise<void> | void;
+  onSkipWithOrAgainstQuestion: () => Promise<void> | void;
+  onNextWithOrAgainstRound: () => Promise<void> | void;
+  onRestartWithOrAgainstGame: () => Promise<void> | void;
   onReturnToLobby: () => Promise<void> | void;
   onLeaveRoom?: () => void;
   onKickPlayer: (targetPlayerId: string) => Promise<void> | void;
@@ -382,23 +383,6 @@ export function GameStageScreen({
   onFinishLetterReview,
   onNextLetterRound,
   onRestartLetterGame,
-  onRollSnakesDice,
-  onRestartSnakesGame,
-  onRollBankDice,
-  onPayBankJailBail,
-  onBuyBankProperty,
-  onBuildBankProperty,
-  onSellBankBuilding,
-  onToggleBankMortgage,
-  onProposeBankTrade,
-  onRespondBankTrade,
-  onCancelBankTrade,
-  onEndBankTurn,
-  onDeclareBankBankruptcy,
-  onRestartBankGame,
-  onRollLudoDice,
-  onMoveLudoPiece,
-  onRestartLudoGame,
   onPlayDominoTile,
   onDrawDominoTile,
   onPassDominoTurn,
@@ -495,6 +479,23 @@ export function GameStageScreen({
   onTimeoutUnoTurn,
   onNextUnoRound,
   onRestartUnoGame,
+  onDropConnect4Disc,
+  onTimeoutConnect4Turn,
+  onNextConnect4Round,
+  onRestartConnect4Game,
+  onPlaceXoMark,
+  onTimeoutXoTurn,
+  onNextXoRound,
+  onRestartXoGame,
+  onMakeChessMove,
+  onResignChessGame,
+  onTimeoutChessGame,
+  onRestartChessGame,
+  onCastWithOrAgainstVote,
+  onRevealWithOrAgainstRound,
+  onSkipWithOrAgainstQuestion,
+  onNextWithOrAgainstRound,
+  onRestartWithOrAgainstGame,
   onReturnToLobby,
   onLeaveRoom,
   onKickPlayer,
@@ -588,25 +589,26 @@ export function GameStageScreen({
   // Turn start cue across turn-based games
   const turnSignature = useMemo(() => {
     const gid = room.selectedGameId;
-    if (gid === 'bank-alhaz' && room.bankGame && room.bankGame.phase !== 'finished') {
-      const turnPlayerId = room.bankGame.turnOrder?.[room.bankGame.currentTurnIndex] ?? '';
+    if (gid === 'connect4' && room.connect4Game && room.connect4Game.phase === 'playing') {
       return {
-        playerId: turnPlayerId,
-        key: `bank:${room.bankGame.turnCount}:${turnPlayerId}`,
+        playerId: room.connect4Game.currentTurnId,
+        key: `connect4:${room.connect4Game.roundNumber}:${room.connect4Game.turnCount}:${room.connect4Game.currentTurnId}`,
       };
     }
-    if (gid === 'ludo' && room.ludoGame && room.ludoGame.phase !== 'finished') {
-      const turnPlayerId = room.ludoGame.turnOrder?.[room.ludoGame.currentTurnIndex] ?? '';
+    if (gid === 'xo' && room.xoGame && room.xoGame.phase === 'playing') {
       return {
-        playerId: turnPlayerId,
-        key: `ludo:${room.ludoGame.turnCount}:${turnPlayerId}`,
+        playerId: room.xoGame.currentTurnId,
+        key: `xo:${room.xoGame.roundNumber}:${room.xoGame.turnCount}:${room.xoGame.currentTurnId}`,
       };
     }
-    if (gid === 'snakes-ladders' && room.snakesGame && room.snakesGame.phase !== 'finished') {
-      const turnPlayerId = room.snakesGame.turnOrder?.[room.snakesGame.currentTurnIndex] ?? '';
+    if (gid === 'chess' && room.chessGame && room.chessGame.phase === 'playing') {
+      const turnPlayerId =
+        room.chessGame.turn === 'w'
+          ? room.chessGame.whitePlayerId
+          : room.chessGame.blackPlayerId;
       return {
         playerId: turnPlayerId,
-        key: `snakes:${room.snakesGame.turnCount}:${turnPlayerId}`,
+        key: `chess:${room.chessGame.moveHistory?.length ?? 0}:${turnPlayerId}`,
       };
     }
     if (gid === 'domino' && room.dominoGame && room.dominoGame.phase === 'playing') {
@@ -787,6 +789,28 @@ export function GameStageScreen({
         key: `uno:${room.unoGame.roundNumber}:${room.unoGame.turnCount}:${room.unoGame.turnEndsAt}`,
       };
     }
+    if (
+      gid === 'connect4' &&
+      room.connect4Game?.phase === 'playing' &&
+      room.connect4Game.currentTurnId === currentPlayerId &&
+      room.connect4Game.turnEndsAt
+    ) {
+      return {
+        endsAt: room.connect4Game.turnEndsAt,
+        key: `connect4:${room.connect4Game.roundNumber}:${room.connect4Game.turnCount}:${room.connect4Game.turnEndsAt}`,
+      };
+    }
+    if (
+      gid === 'xo' &&
+      room.xoGame?.phase === 'playing' &&
+      room.xoGame.currentTurnId === currentPlayerId &&
+      room.xoGame.turnEndsAt
+    ) {
+      return {
+        endsAt: room.xoGame.turnEndsAt,
+        key: `xo:${room.xoGame.roundNumber}:${room.xoGame.turnCount}:${room.xoGame.turnEndsAt}`,
+      };
+    }
     return null;
   }, [room, currentPlayerId]);
 
@@ -961,54 +985,74 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
-  } else if (room.selectedGameId === 'snakes-ladders' && room.snakesGame) {
+  } else if (room.selectedGameId === 'connect4' && room.connect4Game) {
     stageContent = (
-      <SnakesLaddersGame
-        room={room}
-        players={players}
-        currentPlayerId={currentPlayerId}
-        isHost={isHost}
-        onRollDice={onRollSnakesDice}
-        onRestartGame={onRestartSnakesGame}
-        onReturnToLobby={onReturnToLobby}
-      />
+      <div className="flex-1 flex flex-col justify-center px-3 py-2 sm:px-6 sm:py-4">
+        <Connect4Game
+          room={room}
+          game={room.connect4Game}
+          players={players}
+          currentPlayerId={currentPlayerId}
+          isHost={isHost}
+          onDropDisc={onDropConnect4Disc}
+          onTimeoutTurn={onTimeoutConnect4Turn}
+          onNextRound={onNextConnect4Round}
+          onRestartGame={onRestartConnect4Game}
+          onReturnToLobby={onReturnToLobby}
+        />
+      </div>
     );
-  } else if (room.selectedGameId === 'bank-alhaz' && room.bankGame) {
+  } else if (room.selectedGameId === 'xo' && room.xoGame) {
     stageContent = (
-      <BankAlHazGame
-        room={room}
-        game={room.bankGame}
-        players={players}
-        currentPlayerId={currentPlayerId}
-        isHost={isHost}
-        onRollDice={onRollBankDice}
-        onPayJailBail={onPayBankJailBail}
-        onBuyProperty={onBuyBankProperty}
-        onBuildProperty={onBuildBankProperty}
-        onSellBuilding={onSellBankBuilding}
-        onToggleMortgage={onToggleBankMortgage}
-        onProposeTrade={onProposeBankTrade}
-        onRespondTrade={onRespondBankTrade}
-        onCancelTrade={onCancelBankTrade}
-        onEndTurn={onEndBankTurn}
-        onDeclareBankruptcy={onDeclareBankBankruptcy}
-        onRestartGame={onRestartBankGame}
-        onReturnToLobby={onReturnToLobby}
-      />
+      <div className="flex-1 flex flex-col justify-center px-3 py-2 sm:px-6 sm:py-4">
+        <XoGame
+          room={room}
+          game={room.xoGame}
+          players={players}
+          currentPlayerId={currentPlayerId}
+          isHost={isHost}
+          onPlaceMark={onPlaceXoMark}
+          onTimeoutTurn={onTimeoutXoTurn}
+          onNextRound={onNextXoRound}
+          onRestartGame={onRestartXoGame}
+          onReturnToLobby={onReturnToLobby}
+        />
+      </div>
     );
-  } else if (room.selectedGameId === 'ludo' && room.ludoGame) {
+  } else if (room.selectedGameId === 'chess' && room.chessGame) {
     stageContent = (
-      <LudoGame
-        room={room}
-        game={room.ludoGame}
-        players={players}
-        currentPlayerId={currentPlayerId}
-        isHost={isHost}
-        onRollDice={onRollLudoDice}
-        onMovePiece={onMoveLudoPiece}
-        onRestartGame={onRestartLudoGame}
-        onReturnToLobby={onReturnToLobby}
-      />
+      <div className="flex-1 flex flex-col justify-center px-2 py-1.5 sm:px-6 sm:py-3">
+        <ChessGame
+          room={room}
+          game={room.chessGame}
+          players={players}
+          currentPlayerId={currentPlayerId}
+          isHost={isHost}
+          onMakeMove={onMakeChessMove}
+          onResign={onResignChessGame}
+          onTimeout={onTimeoutChessGame}
+          onRestartGame={onRestartChessGame}
+          onReturnToLobby={onReturnToLobby}
+        />
+      </div>
+    );
+  } else if (room.selectedGameId === 'with-or-against' && room.withOrAgainstGame) {
+    stageContent = (
+      <div className="flex-1 flex flex-col justify-center px-2.5 py-2 sm:px-6 sm:py-4">
+        <WithOrAgainstGame
+          room={room}
+          game={room.withOrAgainstGame}
+          players={players}
+          currentPlayerId={currentPlayerId}
+          isHost={isHost}
+          onCastVote={onCastWithOrAgainstVote}
+          onRevealRound={onRevealWithOrAgainstRound}
+          onSkipQuestion={onSkipWithOrAgainstQuestion}
+          onNextRound={onNextWithOrAgainstRound}
+          onRestartGame={onRestartWithOrAgainstGame}
+          onReturnToLobby={onReturnToLobby}
+        />
+      </div>
     );
   } else if (room.selectedGameId === 'domino' && room.dominoGame) {
     stageContent = (
@@ -1463,16 +1507,23 @@ export function GameStageScreen({
 
       {isHost && !(room.selectedGameId === 'codenames' && room.codenamesGame) && (() => {
         const isUnoPlayingBar =
-          room.selectedGameId === 'uno' && room.unoGame?.phase === 'playing';
+          (room.selectedGameId === 'uno' && room.unoGame?.phase === 'playing') ||
+          (room.selectedGameId === 'connect4' && room.connect4Game?.phase === 'playing') ||
+          (room.selectedGameId === 'xo' && room.xoGame?.phase === 'playing') ||
+          (room.selectedGameId === 'chess' && room.chessGame?.phase === 'playing') ||
+          (room.selectedGameId === 'with-or-against' &&
+            (room.withOrAgainstGame?.phase === 'voting' ||
+              room.withOrAgainstGame?.phase === 'reveal'));
         const isCompactStageBar =
           room.selectedGameId === 'billiards' ||
           room.selectedGameId === 'uno' ||
+          room.selectedGameId === 'connect4' ||
+          room.selectedGameId === 'xo' ||
+          room.selectedGameId === 'chess' ||
+          room.selectedGameId === 'with-or-against' ||
           room.selectedGameId === 'shayeb' ||
           room.selectedGameId === 'spades' ||
-          room.selectedGameId === 'domino' ||
-          room.selectedGameId === 'ludo' ||
-          room.selectedGameId === 'snakes-ladders' ||
-          room.selectedGameId === 'bank-alhaz';
+          room.selectedGameId === 'domino';
         return (
         <div className="shrink-0 border-b border-white/[0.06] bg-[#0E1016]/80">
           <div
@@ -1649,7 +1700,13 @@ export function GameStageScreen({
         </div>
       )}
 
-      {room.selectedGameId === 'uno' && room.unoGame?.phase === 'playing' ? (
+      {(room.selectedGameId === 'uno' && room.unoGame?.phase === 'playing') ||
+      (room.selectedGameId === 'connect4' && room.connect4Game?.phase === 'playing') ||
+      (room.selectedGameId === 'xo' && room.xoGame?.phase === 'playing') ||
+      (room.selectedGameId === 'chess' && room.chessGame?.phase === 'playing') ||
+      (room.selectedGameId === 'with-or-against' &&
+        (room.withOrAgainstGame?.phase === 'voting' ||
+          room.withOrAgainstGame?.phase === 'reveal')) ? (
         <div className="flex-1 min-h-0 flex flex-col">{stageContent}</div>
       ) : (
         stageContent

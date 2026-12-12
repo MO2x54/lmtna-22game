@@ -78,11 +78,14 @@ export function GameGuideModal({
                       {guide.groupLabel}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>
-                      {game.minPlayers}–{game.maxPlayers} لاعبين
+                    <span className="whitespace-nowrap">
+                      <bdi dir="ltr">
+                        {game.minPlayers}–{game.maxPlayers}
+                      </bdi>{' '}
+                      لاعبين
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>{game.durationLabel}</span>
+                    <span className="whitespace-nowrap">{game.durationLabel}</span>
                   </div>
                 </div>
               </div>

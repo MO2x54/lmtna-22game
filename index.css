@@ -33,20 +33,49 @@
     text-size-adjust: 100%;
     touch-action: manipulation;
     overscroll-behavior-x: none;
+    font-synthesis-weight: none;
   }
 
-  h1, h2, h3, h4, .font-display {
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
     font-family: var(--font-display);
+    letter-spacing: 0;
   }
 
-  /* Optical legibility on dark surfaces without background-attachment:fixed Android repaint jump */
+  h1,
+  h2,
+  h3,
+  h4 {
+    line-height: 1.32;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* Optical legibility on dark surfaces with natural cursive Arabic rhythm (no letter-spacing distortion) */
   body {
-    letter-spacing: 0.01em;
+    letter-spacing: 0;
+    line-height: 1.6;
     min-height: 100svh;
     position: relative;
     overflow-x: clip;
     overscroll-behavior-x: none;
     touch-action: manipulation;
+  }
+
+  .font-mono,
+  time,
+  [data-tabular] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  bdi {
+    unicode-bidi: isolate;
   }
 
   button,
@@ -55,6 +84,7 @@
   [role="switch"],
   a,
   summary {
+    line-height: 1.35;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
     -webkit-user-select: none;

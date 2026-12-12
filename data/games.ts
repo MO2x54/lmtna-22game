@@ -1,17 +1,14 @@
-import gameBankAlhazImg from '../assets/images/game_bank_alhaz_1796513848662.jpg';
 import gameBaraImg from '../assets/images/game_bara_elsalfa_1796342932478.jpg';
 import gameCodenamesImg from '../assets/images/game_codenames_1796342933650.jpg';
 import gameDominoImg from '../assets/images/game_domino_1796522800589.jpg';
 import gameDrawGuessImg from '../assets/images/game_draw_guess_1796342934176.jpg';
 import gameIkhdaahomImg from '../assets/images/game_ikhdaahom_1796524067471.jpg';
 import gameLetterChallengeImg from '../assets/images/game_letter_challenge_1796446008242.jpg';
-import gameLudoImg from '../assets/images/game_ludo_1796522350187.jpg';
 import gameMafiaImg from '../assets/images/game_mafia_1796524544818.jpg';
 import gameMazadImg from '../assets/images/game_mazad_1796572667220.jpg';
 import gameMeenElaqrabImg from '../assets/images/game_meen_elaqrab_1796524929426.jpg';
 import gameMeenFeenaImg from '../assets/images/game_meen_feena_1796342933136.jpg';
 import gameShayebImg from '../assets/images/game_shayeb_1796523249765.jpg';
-import gameSnakesLaddersImg from '../assets/images/game_snakes_ladders_1796513848807.jpg';
 import gameSpadesImg from '../assets/images/game_spades_1796523731478.jpg';
 import gameBuzzerImg from '../assets/images/game_buzzer_1796578204994.jpg';
 import gameTelephoneImg from '../assets/images/game_telephone_1796443225077.jpg';
@@ -25,6 +22,10 @@ import gameWordRushImg from '../assets/images/game_word_rush_1796767313977.jpg';
 import gameReversedWordsImg from '../assets/images/game_reversed_words_1796872236939.jpg';
 import gameBilliardsImg from '../assets/images/game_billiards_1796874088419.jpg';
 import gameUnoImg from '../assets/images/game_uno_1796989102144.jpg';
+import gameConnect4Img from '../assets/images/game_connect4_1797109405833.jpg';
+import gameXoImg from '../assets/images/game_xo_1797109407508.jpg';
+import gameChessImg from '../assets/images/game_chess_1797113573089.jpg';
+import gameWithOrAgainstImg from '../assets/images/game_with_or_against_1797113572139.jpg';
 import type { GameDefinition, GameId } from '../types/game';
 
 export const GAMES: GameDefinition[] = [
@@ -145,57 +146,6 @@ export const GAMES: GameDefinition[] = [
       'يختار صاحب الغرفة عدد الجولات ومدة الكتابة والفئات المطلوبة (مع إمكانية إضافة فئات مخصصة).',
       'يظهر حرف عربي عشوائي للجميع في نفس اللحظة، ويبدأ سباق ملء الفئات بكلمات تبدأ بنفس الحرف.',
       'بعد انتهاء الوقت تُفرز الإجابات فئة بفئة: ١٠ نقاط للإجابة الفريدة، ٥ نقاط للمكررة، مع مراجعة الهوست لقبول أو رفض الكلمات وإمكانية الاعتراض.',
-    ],
-  },
-  {
-    id: 'snakes-ladders',
-    title: 'السلم والثعبان',
-    tagline: 'ارمِ الزهر واصعد السلالم واحذر الثعابين في سباق وصول للقمة',
-    description:
-      'سباق كلاسيكي على لوحة ١٠٠ مربع؛ ارمِ الزهر وتقدم خطوة بخطوة، اصعد السلالم الذهبية وتفادَ لدغات الثعابين لتصل للقمة أولاً!',
-    minPlayers: 2,
-    maxPlayers: 10,
-    durationLabel: '١٠ دقائق',
-    categoryLabel: 'لوحة وحظ',
-    imageUrl: gameSnakesLaddersImg,
-    howToPlay: [
-      'يتناوب اللاعبون على رمي الزهر للتقدم على لوحة مرقمة من ١ إلى ١٠٠.',
-      'الهبوط على بداية سلم يرفعك مباشرة لقمته، والوقوع على رأس ثعبان يسحبك إلى ذيله.',
-      'أول لاعب يصل إلى المربع ١٠٠ يفوز بالجولة، ورمية الرقم ٦ تمنحك دوراً إضافياً!',
-    ],
-  },
-  {
-    id: 'bank-alhaz',
-    title: 'بنك الحظ',
-    tagline: 'اشترِ المدن وابنِ الفنادق واجمع الإيجارات في سباق الثروة',
-    description:
-      'لعبة العقارات والصفقات الكلاسيكية بلمسة عصرية: ارمِ الزهر، تملّك أشهر المدن العربية والعالمية، ابنِ البيوت والفنادق، وكن الأغنى!',
-    minPlayers: 2,
-    maxPlayers: 6,
-    durationLabel: '١٥ دقيقة',
-    categoryLabel: 'استراتيجية وعقارات',
-    imageUrl: gameBankAlhazImg,
-    howToPlay: [
-      'يبدأ كل لاعب برصيد مالي، ويتنقل حول اللوحة بالزهر مع مكافأة ٢٠٠ عند كل مرور بنقطة البداية.',
-      'اشترِ المدن والمحطات والمرافق، واجمع المجموعات اللونية لبناء البيوت والفنادق ومضاعفة الإيجار.',
-      'واجه كروت الحظ والمفاجآت والضرائب والسجن؛ آخر لاعب صامد أو صاحب أعلى ثروة يفوز باللقب!',
-    ],
-  },
-  {
-    id: 'ludo',
-    title: 'لودو',
-    tagline: 'أخرج قطعك بالرقم ٦ واضرب الخصوم للوصول إلى البيت أولاً',
-    description:
-      'سباق اللودو الكلاسيكي على لوحة ١٥×١٥: أخرج قطعك الأربع، استغل المربعات الآمنة، واضرب قطع منافسيك لتحصل على رمية إضافية.',
-    minPlayers: 2,
-    maxPlayers: 4,
-    durationLabel: '١٢ دقيقة',
-    categoryLabel: 'لوحة وتنافس',
-    imageUrl: gameLudoImg,
-    howToPlay: [
-      'يحتاج كل لاعب لرمي الرقم ٦ لإخراج قطعة من القاعدة إلى نقطة الانطلاق.',
-      'الهبوط على قطعة خصم في مربع غير آمن يعيدها لقاعدتها ويمنحك رمية إضافية.',
-      'أول لاعب يدخل قطعه الأربع إلى مثلث البيت المركزي يفوز بالجولة.',
     ],
   },
   {
@@ -486,6 +436,74 @@ export const GAMES: GameDefinition[] = [
       'يبدأ كل لاعب بـ ٧ بطاقات مع بطاقة افتتاحية في المنتصف؛ في دورك العب بطاقة تطابق اللون أو الرقم أو الرمز، أو اسحب بطاقة من كومة «لمتنا».',
       'استخدم كروت الأكشن بذكاء: منع الدور (Skip)، عكس الاتجاه (Reverse)، سحب +2، تغيير اللون (Wild)، وسحب +4 وتغيير اللون.',
       'اضغط زر «أونو!» عند الوصول لبطاقة واحدة (أو قبل رمي الكرت قبل الأخير)، وإلا يمكن لأي منافس كشفك وإجبارك على سحب بطاقتين (+2)! أول من يُنهي أوراقه يفوز بالجولة.',
+    ],
+  },
+  {
+    id: 'connect4',
+    title: 'كونكت 4',
+    tagline: 'أسقط أقراصك بذكاء وكوّن ٤ في صف واحد أفقياً أو رأسياً أو قطرياً قبل خصمك!',
+    description:
+      'مواجهة الذكاء الكلاسيكية على شبكة ٧×٦: اختر العمود المناسب لإسقاط قرصك، أغلق خطط خصمك، ووصل ٤ أقراص متتالية للفوز! تدعم اللعب الفردي ضد بوت ذكي أو ثنائي أونلاين.',
+    minPlayers: 1,
+    maxPlayers: 2,
+    durationLabel: '٥ دقائق',
+    categoryLabel: 'لوحة وذكاء',
+    imageUrl: gameConnect4Img,
+    howToPlay: [
+      'يتناوب لاعبان على إسقاط أقراصهما (أحمر وأصفر) داخل أعمدة الشبكة الـ ٧ لتستقر في أدنى خانة فارغة.',
+      'خطّط لتكوين ٤ أقراص متتالية أفقياً أو رأسياً أو قطرياً مع إغلاق فرص خصمك في الوقت المناسب.',
+      'يمكن ضبط نظام الجولات (جولة واحدة / أفضل من ٣ / أفضل من ٥) ومؤقت الدور من إعدادات الغرفة.',
+    ],
+  },
+  {
+    id: 'xo',
+    title: 'إكس أو (XO)',
+    tagline: 'تحدّي X و O السريع على شبكة ٣×٣ — ركّز واحسم ٣ رموز متتالية!',
+    description:
+      'اللعبة الأسرع والأشهر بين الأصدقاء: اختر خانتك بحكمة لتكوين خط أفقي أو رأسي أو قطري من ٣ رموز متتالية مع نظام جولات مرن ومؤقت دور وبوت ذكي!',
+    minPlayers: 1,
+    maxPlayers: 2,
+    durationLabel: '٣ دقائق',
+    categoryLabel: 'ذكاء وسرعة',
+    imageUrl: gameXoImg,
+    howToPlay: [
+      'يلعب الأول برمز X والثاني برمز O على شبكة ٣×٣ مع تبادل البداية في كل جولة.',
+      'أول من يضع ٣ رموز متتالية أفقياً أو رأسياً أو قطرياً يفوز بالجولة فوراً.',
+      'اختر نظام المباراة (جولة واحدة، أفضل من ٣، أو أفضل من ٥) ومدة الدور من إعدادات اللوبي.',
+    ],
+  },
+  {
+    id: 'chess',
+    title: 'الشطرنج',
+    tagline: 'معركة الملوك الكلاسيكية بأنيميشن سلس، تبييت وترقية وبوت ذكي!',
+    description:
+      'لوحة شطرنج كاملة القواعد مع حركة سلسة للقطع، تظليل النقلات القانونية، كش وكش مات، قطع مأكولة ومؤقت اختياري. العب ضد صديقك أونلاين أو ضد بوت ذكي فوراً!',
+    minPlayers: 1,
+    maxPlayers: 2,
+    durationLabel: '١٠ دقائق',
+    categoryLabel: 'لوحة واستراتيجية',
+    imageUrl: gameChessImg,
+    howToPlay: [
+      'يبدأ الأبيض بالحركة الأولى على لوحة ٨×٨ مع قلب اللوحة تلقائياً للاعب الأسود.',
+      'المس أي قطعة لتظهر لك كل المربعات القانونية المتاحة، بما في ذلك التبييت والترقية والأخذ بالمرور.',
+      'انتبه لتنبيهات الكش والوقت؛ تنتهي المباراة بالكش مات أو التعادل أو الاستسلام أو نفاد الوقت.',
+    ],
+  },
+  {
+    id: 'with-or-against',
+    title: 'مع أم ضد',
+    tagline: 'أسئلة ومواقف جريئة ومضحكة وتصويت فوري يكشف رأي القعدة!',
+    description:
+      'يظهر موقف جريء أو اجتماعي أو كوميدي على شاشة الجميع؛ صوّت بـ «مع» أو «ضد» ثم اكشفوا النسب ومن يقف وحيداً برأيه الجريء في ٥ تصنيفات متنوعة!',
+    minPlayers: 1,
+    maxPlayers: 16,
+    durationLabel: '٨ دقائق',
+    categoryLabel: 'نقاش وجرأة',
+    imageUrl: gameWithOrAgainstImg,
+    howToPlay: [
+      'اختر من إعدادات الغرفة التصنيف (اجتماعي، جريء، كوميدي، شخصي، تحديات أو الكل) ومستوى الجرأة وعدد الجولات.',
+      'يُعرض الموقف في منتصف الشاشة؛ يضغط كل لاعب «مع» أو «ضد» قبل انتهاء المؤقت.',
+      'تُكشف النسب المئوية وأسماء كل فريق فوراً مع إبراز صاحب الرأي الجريء المنفرد وإمكانية تبديل السؤال.',
     ],
   },
 ];

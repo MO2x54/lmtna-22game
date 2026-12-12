@@ -209,11 +209,11 @@ export function WinnerPodium({
         <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/35 text-amber-300 mx-auto">
           <Trophy className="w-7 h-7" />
         </div>
-        <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
+        <h2 className="font-display font-extrabold text-xl sm:text-3xl leading-snug text-white text-balance">
           {title}
         </h2>
         {subtitle && (
-          <p className="text-sm sm:text-base text-slate-300 max-w-xl mx-auto leading-relaxed">
+          <p className="text-sm sm:text-base text-slate-300 max-w-xl mx-auto leading-relaxed text-pretty">
             {subtitle}
           </p>
         )}

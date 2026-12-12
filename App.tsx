@@ -41,8 +41,10 @@ export default function App() {
     updateTelephoneSettings,
     updateWyrSettings,
     updateLetterSettings,
-    updateSnakesSettings,
-    updateBankSettings,
+    updateConnect4Settings,
+    updateXoSettings,
+    updateChessSettings,
+    updateWithOrAgainstSettings,
     updateDominoSettings,
     updateSpadesSettings,
     updateUnoSettings,
@@ -115,23 +117,6 @@ export default function App() {
     finishLetterReview,
     nextLetterRound,
     restartLetterGame,
-    rollSnakesDice,
-    restartSnakesGame,
-    rollBankDice,
-    payBankJailBail,
-    buyBankProperty,
-    buildBankProperty,
-    sellBankBuilding,
-    toggleBankMortgage,
-    proposeBankTrade,
-    respondBankTrade,
-    cancelBankTrade,
-    endBankTurn,
-    declareBankBankruptcy,
-    restartBankGame,
-    rollLudoDice,
-    moveLudoPiece,
-    restartLudoGame,
     playDominoTile,
     drawDominoTile,
     passDominoTurn,
@@ -228,6 +213,23 @@ export default function App() {
     timeoutUnoTurn,
     nextUnoRound,
     restartUnoGame,
+    dropConnect4Disc,
+    timeoutConnect4Turn,
+    nextConnect4Round,
+    restartConnect4Game,
+    placeXoMark,
+    timeoutXoTurn,
+    nextXoRound,
+    restartXoGame,
+    makeChessMove,
+    resignChessGame,
+    timeoutChessGame,
+    restartChessGame,
+    castWithOrAgainstVote,
+    revealWithOrAgainstRound,
+    skipWithOrAgainstQuestion,
+    nextWithOrAgainstRound,
+    restartWithOrAgainstGame,
     returnToLobby,
     kickPlayer,
     banPlayer,
@@ -326,15 +328,20 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleShortcut);
   }, [activeScreen]);
 
-  const isUnoPlaying =
+  const isCompactBoardPlaying =
     activeScreen === 'game' &&
-    room?.selectedGameId === 'uno' &&
-    room?.unoGame?.phase === 'playing';
+    ((room?.selectedGameId === 'uno' && room?.unoGame?.phase === 'playing') ||
+      (room?.selectedGameId === 'connect4' && room?.connect4Game?.phase === 'playing') ||
+      (room?.selectedGameId === 'xo' && room?.xoGame?.phase === 'playing') ||
+      (room?.selectedGameId === 'chess' && room?.chessGame?.phase === 'playing') ||
+      (room?.selectedGameId === 'with-or-against' &&
+        (room?.withOrAgainstGame?.phase === 'voting' ||
+          room?.withOrAgainstGame?.phase === 'reveal')));
 
   return (
     <div
       className={
-        isUnoPlaying
+        isCompactBoardPlaying
           ? 'h-dvh sm:min-h-dvh sm:h-auto max-sm:overflow-hidden flex flex-col overflow-x-clip'
           : 'min-h-dvh flex flex-col overflow-x-clip'
       }
@@ -342,7 +349,7 @@ export default function App() {
       <Header
         inRoom={Boolean(room) || isRestoringSession}
         activeGameId={room?.selectedGameId ?? null}
-        compact={isUnoPlaying}
+        compact={isCompactBoardPlaying}
         isMuted={isMuted}
         connectionStatus={connectionStatus}
         isReconnecting={isReconnecting}
@@ -438,7 +445,7 @@ export default function App() {
 
       <main
         className={
-          isUnoPlaying
+          isCompactBoardPlaying
             ? 'flex-1 min-h-0 flex flex-col pb-[env(safe-area-inset-bottom)]'
             : 'flex-1 pb-[calc(1rem+env(safe-area-inset-bottom))]'
         }
@@ -492,8 +499,10 @@ export default function App() {
               onUpdateTelephoneSettings={updateTelephoneSettings}
               onUpdateWyrSettings={updateWyrSettings}
               onUpdateLetterSettings={updateLetterSettings}
-              onUpdateSnakesSettings={updateSnakesSettings}
-              onUpdateBankSettings={updateBankSettings}
+              onUpdateConnect4Settings={updateConnect4Settings}
+              onUpdateXoSettings={updateXoSettings}
+              onUpdateChessSettings={updateChessSettings}
+              onUpdateWithOrAgainstSettings={updateWithOrAgainstSettings}
               onUpdateDominoSettings={updateDominoSettings}
               onUpdateSpadesSettings={updateSpadesSettings}
               onUpdateUnoSettings={updateUnoSettings}
@@ -592,23 +601,6 @@ export default function App() {
                 onFinishLetterReview={finishLetterReview}
                 onNextLetterRound={nextLetterRound}
                 onRestartLetterGame={restartLetterGame}
-                onRollSnakesDice={rollSnakesDice}
-                onRestartSnakesGame={restartSnakesGame}
-                onRollBankDice={rollBankDice}
-                onPayBankJailBail={payBankJailBail}
-                onBuyBankProperty={buyBankProperty}
-                onBuildBankProperty={buildBankProperty}
-                onSellBankBuilding={sellBankBuilding}
-                onToggleBankMortgage={toggleBankMortgage}
-                onProposeBankTrade={proposeBankTrade}
-                onRespondBankTrade={respondBankTrade}
-                onCancelBankTrade={cancelBankTrade}
-                onEndBankTurn={endBankTurn}
-                onDeclareBankBankruptcy={declareBankBankruptcy}
-                onRestartBankGame={restartBankGame}
-                onRollLudoDice={rollLudoDice}
-                onMoveLudoPiece={moveLudoPiece}
-                onRestartLudoGame={restartLudoGame}
                 onPlayDominoTile={playDominoTile}
                 onDrawDominoTile={drawDominoTile}
                 onPassDominoTurn={passDominoTurn}
@@ -705,6 +697,23 @@ export default function App() {
                 onTimeoutUnoTurn={timeoutUnoTurn}
                 onNextUnoRound={nextUnoRound}
                 onRestartUnoGame={restartUnoGame}
+                onDropConnect4Disc={dropConnect4Disc}
+                onTimeoutConnect4Turn={timeoutConnect4Turn}
+                onNextConnect4Round={nextConnect4Round}
+                onRestartConnect4Game={restartConnect4Game}
+                onPlaceXoMark={placeXoMark}
+                onTimeoutXoTurn={timeoutXoTurn}
+                onNextXoRound={nextXoRound}
+                onRestartXoGame={restartXoGame}
+                onMakeChessMove={makeChessMove}
+                onResignChessGame={resignChessGame}
+                onTimeoutChessGame={timeoutChessGame}
+                onRestartChessGame={restartChessGame}
+                onCastWithOrAgainstVote={castWithOrAgainstVote}
+                onRevealWithOrAgainstRound={revealWithOrAgainstRound}
+                onSkipWithOrAgainstQuestion={skipWithOrAgainstQuestion}
+                onNextWithOrAgainstRound={nextWithOrAgainstRound}
+                onRestartWithOrAgainstGame={restartWithOrAgainstGame}
                 onReturnToLobby={returnToLobby}
                 onLeaveRoom={leaveRoom}
                 onKickPlayer={kickPlayer}
@@ -719,7 +728,7 @@ export default function App() {
         </AnimatePresence>
       </main>
 
-      {!isUnoPlaying && (
+      {!isCompactBoardPlaying && (
         <footer
           className={`border-t border-white/[0.07] ${
             activeScreen === 'game' ? 'mt-3 sm:mt-6' : 'mt-8'
