@@ -55,6 +55,9 @@ import type {
   SpadesSettings,
   TelephoneSettings,
   TriviaSettings,
+  UnoCard,
+  UnoColor,
+  UnoSettings,
   WhoAmIAnswerValue,
   WhoAmISettings,
   WordRushSettings,
@@ -2124,6 +2127,86 @@ export function useRoom() {
     }
   }, [activeRoomCode, profile.id, service]);
 
+  // ---------- UNO (أونو) Actions ----------
+
+  const playUnoCard = useCallback(
+    async (cardId: string, chosenColor?: UnoColor, declareUno?: boolean) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.playUnoCard(
+        activeRoomCode,
+        profile.id,
+        cardId,
+        chosenColor,
+        declareUno,
+      );
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const drawUnoCard = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.click();
+    await service.drawUnoCard(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const passUnoAfterDraw = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.click();
+    await service.passUnoAfterDraw(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const callUno = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.buzz();
+    await service.callUno(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const catchUnoPenalty = useCallback(
+    async (targetId?: string) => {
+      if (!activeRoomCode) return;
+      sound.wrong();
+      await service.catchUnoPenalty(activeRoomCode, profile.id, targetId);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const updateUnoSettings = useCallback(
+    async (settings: UnoSettings) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.updateUnoSettings(activeRoomCode, profile.id, settings);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const timeoutUnoTurn = useCallback(async () => {
+    if (!activeRoomCode) return;
+    await service.timeoutUnoTurn(activeRoomCode);
+  }, [activeRoomCode, service]);
+
+  const nextUnoRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.nextUnoRound(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء الجولة التالية.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
+  const restartUnoGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.restartUnoGame(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء جولة جديدة.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
   // ---------- Spades (سبيدس) Actions ----------
 
   const updateSpadesSettings = useCallback(
@@ -3226,6 +3309,7 @@ export function useRoom() {
     const isLudo = room.selectedGameId === 'ludo';
     const isDomino = room.selectedGameId === 'domino';
     const isShayeb = room.selectedGameId === 'shayeb';
+    const isUno = room.selectedGameId === 'uno';
     const isSpades = room.selectedGameId === 'spades';
     const isIkhdaahom = room.selectedGameId === 'ikhdaahom';
     const isMafia = room.selectedGameId === 'mafia';
@@ -3264,6 +3348,9 @@ export function useRoom() {
       jitterMax = 450;
     } else if (isShayeb) {
       baseDelay = 1100;
+      jitterMax = 450;
+    } else if (isUno) {
+      baseDelay = room.unoGame?.pendingDrawnCardId ? 750 : 1050;
       jitterMax = 450;
     } else if (isSpades) {
       baseDelay = room.spadesGame?.phase === 'bidding' ? 950 : 1050;
@@ -3327,7 +3414,7 @@ export function useRoom() {
         if (
           !changed &&
           !cancelled &&
-          (isBuzzer || isMazad || isReversedWords || isBilliards)
+          (isBuzzer || isMazad || isReversedWords || isBilliards || isUno)
         ) {
           retryTimer = window.setTimeout(() => {
             if (!cancelled) {
@@ -3363,13 +3450,31 @@ export function useRoom() {
       Boolean(mySeat?.disconnectedAt) ||
       Boolean(mySeat?.isTemporaryBot));
 
+  // Protect private UNO hands & deck from entering React UI state/DOM for other players
+  const safeRoom = useMemo<RoomState | null>(() => {
+    if (!room?.unoGame) return room;
+    const ug = room.unoGame;
+    const maskedHands: Record<string, UnoCard[]> = {};
+    for (const pid of Object.keys(ug.hands ?? {})) {
+      maskedHands[pid] = pid === profile.id ? (ug.hands[pid] ?? []) : [];
+    }
+    return {
+      ...room,
+      unoGame: {
+        ...ug,
+        hands: maskedHands,
+        drawPile: [],
+      },
+    };
+  }, [room, profile.id]);
+
   return {
     mode: service.mode,
     connectionStatus,
     isRestoringSession,
     isReconnecting,
     profile,
-    room,
+    room: safeRoom,
     playersList,
     isHost,
     inviteCode,
@@ -3394,6 +3499,7 @@ export function useRoom() {
     updateBankSettings,
     updateDominoSettings,
     updateSpadesSettings,
+    updateUnoSettings,
     updateIkhdaahomSettings,
     updateMafiaSettings,
     updateMeenElaqrabSettings,
@@ -3496,6 +3602,14 @@ export function useRoom() {
     drawShayebCard,
     dropShayebPair,
     restartShayebGame,
+    playUnoCard,
+    drawUnoCard,
+    passUnoAfterDraw,
+    callUno,
+    catchUnoPenalty,
+    timeoutUnoTurn,
+    nextUnoRound,
+    restartUnoGame,
     submitSpadesBid,
     playSpadesCard,
     startNextSpadesRound,

@@ -24,6 +24,7 @@ import gameRoyalRumbleImg from '../assets/images/game_royal_rumble_1796765285317
 import gameWordRushImg from '../assets/images/game_word_rush_1796767313977.jpg';
 import gameReversedWordsImg from '../assets/images/game_reversed_words_1796872236939.jpg';
 import gameBilliardsImg from '../assets/images/game_billiards_1796874088419.jpg';
+import gameUnoImg from '../assets/images/game_uno_1796989102144.jpg';
 import type { GameDefinition, GameId } from '../types/game';
 
 export const GAMES: GameDefinition[] = [
@@ -468,6 +469,23 @@ export const GAMES: GameDefinition[] = [
       'اختر من الإعدادات نمط اللعب: فردي (١ ضد ١) أو تيم (٢ ضد ٢ بحد أقصى ٤ لاعبين)، وحدد مدة الدور.',
       'وجّه التصويب على الطاولة بالماوس أو اللمس، ثم اسحب شريط القوة على اليسار للضرب.',
       'في 8-Ball أكمل مجموعتك (كاملة ١–٧ أو مخططة ٩–١٥) ثم أسقط الكرة السوداء رقم ٨؛ وفي ٩-Ball يجب لمس الكرة الأقل رقماً أولاً.',
+    ],
+  },
+  {
+    id: 'uno',
+    title: 'أونو',
+    tagline: 'طابق اللون أو الرقم، أطلق كروت الأكشن (+2 و+4)، ولا تنسَ صيحة «أونو»!',
+    description:
+      'لعبة الورق العالمية بلمسة «لمتنا»: ٧ بطاقات لكل لاعب، كروت منع الدور وعكس الاتجاه و+2 وتغيير اللون و+4، مع زر «أونو» وعقوبة الكشف (+2). يدعم اللعب الفردي ضد بوتات أو حتى ٨ لاعبين!',
+    minPlayers: 1,
+    maxPlayers: 8,
+    durationLabel: '١٠ دقائق',
+    categoryLabel: 'أوراق وحماس',
+    imageUrl: gameUnoImg,
+    howToPlay: [
+      'يبدأ كل لاعب بـ ٧ بطاقات مع بطاقة افتتاحية في المنتصف؛ في دورك العب بطاقة تطابق اللون أو الرقم أو الرمز، أو اسحب بطاقة من كومة «لمتنا».',
+      'استخدم كروت الأكشن بذكاء: منع الدور (Skip)، عكس الاتجاه (Reverse)، سحب +2، تغيير اللون (Wild)، وسحب +4 وتغيير اللون.',
+      'اضغط زر «أونو!» عند الوصول لبطاقة واحدة (أو قبل رمي الكرت قبل الأخير)، وإلا يمكن لأي منافس كشفك وإجبارك على سحب بطاقتين (+2)! أول من يُنهي أوراقه يفوز بالجولة.',
     ],
   },
 ];

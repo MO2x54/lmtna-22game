@@ -96,6 +96,14 @@ import { LETTER_MIN_PLAYERS } from '../lib/letterEngine';
 import { LUDO_MIN_PLAYERS } from '../lib/ludoEngine';
 import { MEEN_MIN_PLAYERS } from '../lib/meenEngine';
 import { SHAYEB_MIN_PLAYERS } from '../lib/shayebEngine';
+import {
+  DEFAULT_UNO_SETTINGS,
+  normalizeUnoSettings,
+  UNO_MAX_PLAYERS,
+  UNO_MIN_PLAYERS,
+  UNO_TOTAL_ROUNDS_OPTIONS,
+  UNO_TURN_DURATION_OPTIONS,
+} from '../lib/unoEngine';
 import { SNAKES_MIN_PLAYERS } from '../lib/snakesLaddersEngine';
 import {
   DEFAULT_SPADES_SETTINGS,
@@ -280,6 +288,7 @@ import type {
   TriviaDurationOption,
   TriviaRoundsOption,
   TriviaSettings,
+  UnoSettings,
   WhoAmICategoryId,
   WhoAmIDurationOption,
   WhoAmIRoundsOption,
@@ -331,6 +340,7 @@ const GAME_LOBBY_CATEGORY: Record<GameId, Exclude<LobbyCategoryFilter, 'all'>> =
   domino: 'board',
   shayeb: 'board',
   spades: 'board',
+  uno: 'board',
   billiards: 'board',
 };
 
@@ -352,6 +362,7 @@ interface LobbyScreenProps {
   onUpdateBankSettings: (settings: BankSettings) => void;
   onUpdateDominoSettings: (settings: DominoSettings) => void;
   onUpdateSpadesSettings: (settings: SpadesSettings) => void;
+  onUpdateUnoSettings: (settings: UnoSettings) => void;
   onUpdateIkhdaahomSettings: (settings: IkhdaahomSettings) => void;
   onUpdateMafiaSettings: (settings: MafiaSettings) => void;
   onUpdateMeenElaqrabSettings: (settings: MeenElaqrabSettings) => void;
@@ -423,6 +434,7 @@ export function LobbyScreen({
   onUpdateBankSettings,
   onUpdateDominoSettings,
   onUpdateSpadesSettings,
+  onUpdateUnoSettings,
   onUpdateIkhdaahomSettings,
   onUpdateMafiaSettings,
   onUpdateMeenElaqrabSettings,
@@ -556,6 +568,9 @@ export function LobbyScreen({
     room.dominoSettings ?? DEFAULT_DOMINO_SETTINGS;
   const spadesSettings: SpadesSettings =
     room.spadesSettings ?? DEFAULT_SPADES_SETTINGS;
+  const unoSettings: UnoSettings = normalizeUnoSettings(
+    room.unoSettings ?? DEFAULT_UNO_SETTINGS,
+  );
   const ikhdaahomSettings: IkhdaahomSettings =
     room.ikhdaahomSettings ?? DEFAULT_IKHDAAHOM_SETTINGS;
   const mafiaSettings: MafiaSettings =
@@ -609,6 +624,7 @@ export function LobbyScreen({
   const isWordRushSelected = room.selectedGameId === 'word-rush';
   const isReversedWordsSelected = room.selectedGameId === 'reversed-words';
   const isBilliardsSelected = room.selectedGameId === 'billiards';
+  const isUnoSelected = room.selectedGameId === 'uno';
   const billiardsTeamResolution = useMemo(
     () =>
       resolveBilliardsTeamAssignments(
@@ -669,10 +685,14 @@ export function LobbyScreen({
                                                     ? REVERSED_WORDS_MIN_PLAYERS
                                                     : isBilliardsSelected
                                                       ? getBilliardsMinPlayers(billiardsSettings)
-                                                      : 1;
+                                                      : isUnoSelected
+                                                        ? UNO_MIN_PLAYERS
+                                                        : 1;
   const maxPlayersForSelectedGame = isBilliardsSelected
     ? getBilliardsMaxPlayers(billiardsSettings)
-    : MEEN_ELAQRAB_MAX_PLAYERS;
+    : isUnoSelected
+      ? UNO_MAX_PLAYERS
+      : MEEN_ELAQRAB_MAX_PLAYERS;
   const readyPlayersCount = Math.max(0, players.length - offlineHumanCount);
   const needsMorePlayers =
     (isBaraSelected ||
@@ -700,7 +720,8 @@ export function LobbyScreen({
       isRoyalRumbleSelected ||
       isWordRushSelected ||
       isReversedWordsSelected ||
-      isBilliardsSelected) &&
+      isBilliardsSelected ||
+      isUnoSelected) &&
     readyPlayersCount < requiredMinPlayers;
   const exceedsMaxPlayers =
     isBilliardsSelected && readyPlayersCount > maxPlayersForSelectedGame;
@@ -3652,6 +3673,165 @@ export function LobbyScreen({
                 {players.length > 12 && (
                   <p className="text-xs text-red-300 pt-0.5">
                     ملاحظة: يشارك أول ١٢ لاعباً في الغرفة في لعبة الشايب.
+                  </p>
+                )}
+              </motion.div>
+            )}
+
+            {isUnoSelected && (
+              <motion.div
+                key="uno-settings"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 space-y-4"
+              >
+                {/* Turn Timer Setting */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <p className="text-xs font-semibold text-slate-300">
+                      مدة الدور (المؤقت)
+                    </p>
+                    <span className="text-[11px] text-slate-400">
+                      {unoSettings.turnDurationSec === 0
+                        ? 'مفتوح بدون وقت'
+                        : 'عند انتهاء الوقت يُسحب كرت ويمر الدور'}
+                    </span>
+                  </div>
+                  {isHost ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {UNO_TURN_DURATION_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() =>
+                            onUpdateUnoSettings({
+                              ...unoSettings,
+                              turnDurationSec: opt.value,
+                            })
+                          }
+                          className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                            unoSettings.turnDurationSec === opt.value
+                              ? 'bg-[#C81E2B] text-white border-[#E12D39]'
+                              : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs font-bold text-white">
+                      {UNO_TURN_DURATION_OPTIONS.find(
+                        (o) => o.value === unoSettings.turnDurationSec,
+                      )?.label ?? '20 ثانية'}
+                    </p>
+                  )}
+                </div>
+
+                {/* Stacking Rule Setting */}
+                <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <p className="text-xs font-semibold text-slate-300">
+                      قاعدة كروت +2 و +4
+                    </p>
+                    <span className="text-[11px] text-amber-300/90 font-semibold">
+                      {unoSettings.allowStacking
+                        ? 'يمكن الرد بـ +2 أو +4 لتمرير التراكم'
+                        : 'سحب فوري ومنع دور اللاعب التالي'}
+                    </span>
+                  </div>
+                  {isHost ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateUnoSettings({
+                            ...unoSettings,
+                            allowStacking: true,
+                          })
+                        }
+                        className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                          unoSettings.allowStacking
+                            ? 'bg-[#C81E2B] text-white border-[#E12D39]'
+                            : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
+                        }`}
+                      >
+                        تجميع +2 / +4
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateUnoSettings({
+                            ...unoSettings,
+                            allowStacking: false,
+                          })
+                        }
+                        className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                          !unoSettings.allowStacking
+                            ? 'bg-[#C81E2B] text-white border-[#E12D39]'
+                            : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
+                        }`}
+                      >
+                        تطبيق فوري
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-xs font-bold text-white">
+                      {unoSettings.allowStacking ? 'تجميع +2 / +4' : 'تطبيق فوري'}
+                    </p>
+                  )}
+                </div>
+
+                {/* Total Rounds Setting */}
+                <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <p className="text-xs font-semibold text-slate-300">
+                      عدد الجولات بالمباراة
+                    </p>
+                    <span className="text-[11px] text-slate-400">
+                      الفائز بأعلى مجموع نقاط يتوّج بطلاً
+                    </span>
+                  </div>
+                  {isHost ? (
+                    <div className="grid grid-cols-3 gap-2">
+                      {UNO_TOTAL_ROUNDS_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() =>
+                            onUpdateUnoSettings({
+                              ...unoSettings,
+                              totalRounds: opt.value,
+                            })
+                          }
+                          className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                            unoSettings.totalRounds === opt.value
+                              ? 'bg-[#C81E2B] text-white border-[#E12D39]'
+                              : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border-white/[0.08]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs font-bold text-white">
+                      {UNO_TOTAL_ROUNDS_OPTIONS.find(
+                        (o) => o.value === unoSettings.totalRounds,
+                      )?.label ?? 'جولة واحدة'}
+                    </p>
+                  )}
+                </div>
+
+                {readyPlayersCount === 1 && (
+                  <p className="text-xs text-amber-300 pt-1 border-t border-white/[0.06]">
+                    اللعب الفردي جاهز: سيتم إضافة ٣ بوتات تلقائياً عند البدء لإكمال طاولة من ٤ لاعبين.
+                  </p>
+                )}
+                {players.length > UNO_MAX_PLAYERS && (
+                  <p className="text-xs text-red-300 pt-0.5">
+                    ملاحظة: يشارك أول {UNO_MAX_PLAYERS} لاعبين في الغرفة في لعبة أونو.
                   </p>
                 )}
               </motion.div>

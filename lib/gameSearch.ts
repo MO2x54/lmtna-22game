@@ -27,6 +27,7 @@ const GAME_SEARCH_KEYWORDS: Record<GameId, string> = {
   'word-rush': 'لعبة الكلمات كلمات حرف حروف سرعة كتابة سباق عربي word rush',
   'reversed-words': 'الكلمات المعكوسة كلمات معكوسة مقلوبة عكس حروف سرعة بديهة تحدي reversed words',
   billiards: 'بلياردو سنوكر بليارد 8 ball 9 ball speed pool عصا طاولة تصويب كرات لوح',
+  uno: 'اونو أونو uno ورق اوراق بطاقات كروت +2 +4 الوان بطاقة',
 };
 
 export function normalizeArabicSearch(text: string): string {

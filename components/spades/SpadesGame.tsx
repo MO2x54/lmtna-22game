@@ -415,11 +415,11 @@ export function SpadesGame({
           </div>
         </section>
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-3 sm:space-y-5">
           {/* Bidding Panel or Trick Table */}
           {game.phase === 'bidding' ? (
-            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4 text-center">
-              <h2 className="font-display font-bold text-lg text-white">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-3.5 sm:p-6 space-y-3.5 sm:space-y-4 text-center">
+              <h2 className="font-display font-bold text-base sm:text-lg text-white">
                 {isMyTurn
                   ? 'دورك للمزايدة — كم لفة تتوقع أن تفوز بها؟'
                   : `بانتظار ${playersMap[activeTurnId ?? '']?.name ?? '...'} لإعلان رهانه`}
@@ -433,7 +433,7 @@ export function SpadesGame({
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleBid(bid)}
-                      className={`min-w-[48px] h-12 px-3 rounded-xl border font-mono font-bold text-sm transition-colors cursor-pointer ${
+                      className={`min-w-[46px] h-11 sm:h-12 px-3 rounded-xl border font-mono font-bold text-sm transition-colors cursor-pointer ${
                         bid === 0
                           ? 'bg-rose-500/15 border-rose-400/40 text-rose-200 hover:bg-rose-500/25'
                           : 'bg-[#0F1117] border-white/10 text-white hover:border-amber-400 hover:text-amber-300'
@@ -446,9 +446,9 @@ export function SpadesGame({
               )}
             </section>
           ) : (
-            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-3.5 sm:p-6 space-y-3 sm:space-y-4">
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <h2 className="font-display font-bold text-base text-white">
+                <h2 className="font-display font-bold text-sm sm:text-base text-white">
                   {isMyTurn
                     ? 'دورك للعب ورقة على الطاولة'
                     : `الدور الآن: ${playersMap[activeTurnId ?? '']?.name ?? '...'}`}
@@ -463,9 +463,9 @@ export function SpadesGame({
                 )}
               </div>
 
-              <div className="min-h-[130px] rounded-2xl bg-[#0F1117] border border-white/[0.06] p-4 flex flex-wrap items-center justify-center gap-4">
+              <div className="min-h-[112px] sm:min-h-[130px] rounded-2xl bg-[#0F1117] border border-white/[0.06] p-3 sm:p-4 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
                 {game.currentTrick.length === 0 ? (
-                  <p className="text-sm text-slate-400">
+                  <p className="text-xs sm:text-sm text-slate-400">
                     طاولة فارغة — ابدأ اللفة بلعب ورقة مناسبة.
                   </p>
                 ) : (
@@ -483,9 +483,9 @@ export function SpadesGame({
           )}
 
           {/* My Hand */}
-          <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display font-bold text-base text-white">
+          <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-3.5 sm:p-6 space-y-3 sm:space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display font-bold text-sm sm:text-base text-white">
                 أوراقك ({myHand.length})
               </h3>
               {game.phase === 'playing' && isMyTurn && (
@@ -495,7 +495,7 @@ export function SpadesGame({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
+            <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2.5">
               {myHand.map((card) => {
                 const canPlay = legalCardIds.has(card.id);
                 const dimmed = game.phase === 'playing' && isMyTurn && !canPlay;

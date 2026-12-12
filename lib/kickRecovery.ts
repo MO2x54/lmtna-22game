@@ -576,6 +576,66 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
     }
   }
 
+  // 14b) UNO
+  if (roomAfterRemoval.selectedGameId === 'uno' && roomAfterRemoval.unoGame) {
+    const game = roomAfterRemoval.unoGame;
+    if (game.phase === 'playing') {
+      const nextOrder = game.turnOrder.filter((id) => Boolean(players[id]));
+      const removedCards = game.hands[removedPlayerId] ?? [];
+      const nextHands = { ...game.hands };
+      delete nextHands[removedPlayerId];
+      const nextDrawPile = [...game.drawPile, ...removedCards];
+      const nextHandCounts: Record<string, number> = {};
+      for (const pid of nextOrder) {
+        nextHandCounts[pid] = nextHands[pid]?.length ?? 0;
+      }
+      const nextUnoCalledBy = { ...(game.unoCalledBy ?? {}) };
+      delete nextUnoCalledBy[removedPlayerId];
+
+      if (nextOrder.length <= 1) {
+        const winnerId = nextOrder[0] ?? null;
+        patch.unoGame = {
+          ...game,
+          phase: 'finished',
+          turnOrder: nextOrder,
+          hands: nextHands,
+          handCounts: nextHandCounts,
+          drawPile: nextDrawPile,
+          drawPileCount: nextDrawPile.length,
+          unoCalledBy: nextUnoCalledBy,
+          unoVulnerablePlayerId: null,
+          pendingDrawnCardId: null,
+          winnerId,
+        };
+      } else {
+        const nextTurnId = nextOrder.includes(game.currentTurnId)
+          ? game.currentTurnId
+          : nextOrder[0];
+        const removedWasCurrent = game.currentTurnId === removedPlayerId;
+        const now = Date.now();
+        patch.unoGame = {
+          ...game,
+          turnOrder: nextOrder,
+          currentTurnId: nextTurnId,
+          hands: nextHands,
+          handCounts: nextHandCounts,
+          drawPile: nextDrawPile,
+          drawPileCount: nextDrawPile.length,
+          unoCalledBy: nextUnoCalledBy,
+          unoVulnerablePlayerId:
+            game.unoVulnerablePlayerId === removedPlayerId
+              ? null
+              : game.unoVulnerablePlayerId,
+          pendingDrawnCardId: removedWasCurrent ? null : game.pendingDrawnCardId,
+          turnEndsAt:
+            removedWasCurrent && (game.turnDurationSec ?? 0) > 0
+              ? now + (game.turnDurationSec ?? 0) * 1000
+              : game.turnEndsAt ?? null,
+        };
+      }
+    }
+  }
+
   // 15) Domino
   if (roomAfterRemoval.selectedGameId === 'domino' && roomAfterRemoval.dominoGame) {
     const game = roomAfterRemoval.dominoGame;

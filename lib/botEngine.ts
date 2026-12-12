@@ -75,6 +75,15 @@ import {
   getActiveShayebTurnPlayerId,
 } from './shayebEngine';
 import {
+  applyUnoCall,
+  applyUnoCatchPenalty,
+  applyUnoDrawCard,
+  applyUnoPassAfterDraw,
+  applyUnoPlayCard,
+  chooseUnoBotMove,
+  getActiveUnoTurnPlayerId,
+} from './unoEngine';
+import {
   applySpadesBid,
   applySpadesPlayCard,
   chooseSpadesBotBid,
@@ -939,6 +948,20 @@ export function hasPendingBotAction(room: RoomState | null): boolean {
     if (game.phase !== 'playing') return false;
     const activeId = getActiveShayebTurnPlayerId(players, game);
     return Boolean(activeId && isAutomatedPlayer(players[activeId]));
+  }
+
+  if (room.selectedGameId === 'uno' && room.unoGame) {
+    const game = room.unoGame;
+    if (game.phase !== 'playing') return false;
+    const activeId = getActiveUnoTurnPlayerId(players, game);
+    if (activeId && isAutomatedPlayer(players[activeId])) {
+      return true;
+    }
+    // Allow a bot to catch a vulnerable player who forgot to press UNO (or call UNO for itself)
+    if (game.unoVulnerablePlayerId && bots.length > 0) {
+      return true;
+    }
+    return false;
   }
 
   if (room.selectedGameId === 'ikhdaahom' && room.ikhdaahomGame) {
@@ -1988,6 +2011,102 @@ export function applySingleBotTick(room: RoomState): {
         updatedAt: Date.now(),
       },
     };
+  }
+
+  // ---------------- 12b) UNO (أونو) ----------------
+  if (room.selectedGameId === 'uno' && room.unoGame) {
+    const game = room.unoGame;
+    if (game.phase !== 'playing') return { changed: false, nextRoom: room };
+
+    // If a bot itself is vulnerable, it might remember to press UNO after a brief pause
+    if (
+      game.unoVulnerablePlayerId &&
+      isAutomatedPlayer(players[game.unoVulnerablePlayerId])
+    ) {
+      const vulnBot = players[game.unoVulnerablePlayerId];
+      const diff = getEffectiveBotDifficulty(vulnBot);
+      const elapsed = Date.now() - (game.lastAction?.timestamp ?? 0);
+      if (elapsed >= 2200 && Math.random() < (diff === 'hard' ? 0.8 : diff === 'medium' ? 0.5 : 0.25)) {
+        const called = applyUnoCall(room, game, vulnBot.id);
+        if (called !== game) {
+          return {
+            changed: true,
+            nextRoom: { ...room, unoGame: called, updatedAt: Date.now() },
+          };
+        }
+      }
+    }
+
+    // If a human (or other player) forgot to call UNO, give them a fair ~2.6s window before a bot catches them
+    if (game.unoVulnerablePlayerId) {
+      const elapsed = Date.now() - (game.lastAction?.timestamp ?? 0);
+      const catcherBot = bots.find((b) => b.id !== game.unoVulnerablePlayerId);
+      if (catcherBot && elapsed >= 2600) {
+        const diff = getEffectiveBotDifficulty(catcherBot);
+        if (Math.random() < (diff === 'hard' ? 0.85 : diff === 'medium' ? 0.55 : 0.25)) {
+          const caught = applyUnoCatchPenalty(
+            room,
+            game,
+            catcherBot.id,
+            game.unoVulnerablePlayerId,
+          );
+          if (caught !== game) {
+            return {
+              changed: true,
+              nextRoom: { ...room, unoGame: caught, updatedAt: Date.now() },
+            };
+          }
+        }
+      }
+    }
+
+    const activeId = getActiveUnoTurnPlayerId(players, game);
+    if (!activeId || !isAutomatedPlayer(players[activeId])) {
+      return { changed: false, nextRoom: room };
+    }
+
+    const difficulty = getEffectiveBotDifficulty(players[activeId]);
+    const move = chooseUnoBotMove(game, activeId, difficulty);
+
+    if (move.type === 'play') {
+      const resolved = applyUnoPlayCard(
+        room,
+        game,
+        activeId,
+        move.cardId,
+        move.chosenColor,
+        move.declareUno,
+      );
+      if (resolved.unoGame !== game) {
+        return {
+          changed: true,
+          nextRoom: {
+            ...room,
+            unoGame: resolved.unoGame,
+            scores: resolved.scores,
+            updatedAt: Date.now(),
+          },
+        };
+      }
+    } else if (move.type === 'draw') {
+      const nextGame = applyUnoDrawCard(room, game, activeId);
+      if (nextGame !== game) {
+        return {
+          changed: true,
+          nextRoom: { ...room, unoGame: nextGame, updatedAt: Date.now() },
+        };
+      }
+    } else if (move.type === 'pass') {
+      const nextGame = applyUnoPassAfterDraw(room, game, activeId);
+      if (nextGame !== game) {
+        return {
+          changed: true,
+          nextRoom: { ...room, unoGame: nextGame, updatedAt: Date.now() },
+        };
+      }
+    }
+
+    return { changed: false, nextRoom: room };
   }
 
   // ---------------- 13) IKHDAAHOM (اخدعهم) ----------------

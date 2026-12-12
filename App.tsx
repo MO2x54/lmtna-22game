@@ -45,6 +45,7 @@ export default function App() {
     updateBankSettings,
     updateDominoSettings,
     updateSpadesSettings,
+    updateUnoSettings,
     updateIkhdaahomSettings,
     updateMafiaSettings,
     updateMeenElaqrabSettings,
@@ -219,6 +220,14 @@ export default function App() {
     passBilliardsTurnTimeout,
     finishBilliardsSpeedTimer,
     restartBilliardsGame,
+    playUnoCard,
+    drawUnoCard,
+    passUnoAfterDraw,
+    callUno,
+    catchUnoPenalty,
+    timeoutUnoTurn,
+    nextUnoRound,
+    restartUnoGame,
     returnToLobby,
     kickPlayer,
     banPlayer,
@@ -317,11 +326,23 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleShortcut);
   }, [activeScreen]);
 
+  const isUnoPlaying =
+    activeScreen === 'game' &&
+    room?.selectedGameId === 'uno' &&
+    room?.unoGame?.phase === 'playing';
+
   return (
-    <div className="min-h-svh flex flex-col">
+    <div
+      className={
+        isUnoPlaying
+          ? 'h-dvh sm:min-h-dvh sm:h-auto max-sm:overflow-hidden flex flex-col overflow-x-clip'
+          : 'min-h-dvh flex flex-col overflow-x-clip'
+      }
+    >
       <Header
         inRoom={Boolean(room) || isRestoringSession}
         activeGameId={room?.selectedGameId ?? null}
+        compact={isUnoPlaying}
         isMuted={isMuted}
         connectionStatus={connectionStatus}
         isReconnecting={isReconnecting}
@@ -415,7 +436,13 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      <main className="flex-1 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+      <main
+        className={
+          isUnoPlaying
+            ? 'flex-1 min-h-0 flex flex-col pb-[env(safe-area-inset-bottom)]'
+            : 'flex-1 pb-[calc(1rem+env(safe-area-inset-bottom))]'
+        }
+      >
         <AnimatePresence mode="wait">
           {activeScreen === 'restoring' && (
             <div
@@ -469,6 +496,7 @@ export default function App() {
               onUpdateBankSettings={updateBankSettings}
               onUpdateDominoSettings={updateDominoSettings}
               onUpdateSpadesSettings={updateSpadesSettings}
+              onUpdateUnoSettings={updateUnoSettings}
               onUpdateIkhdaahomSettings={updateIkhdaahomSettings}
               onUpdateMafiaSettings={updateMafiaSettings}
               onUpdateMeenElaqrabSettings={updateMeenElaqrabSettings}
@@ -669,6 +697,14 @@ export default function App() {
                 onPassBilliardsTurnTimeout={passBilliardsTurnTimeout}
                 onFinishBilliardsSpeedTimer={finishBilliardsSpeedTimer}
                 onRestartBilliardsGame={restartBilliardsGame}
+                onPlayUnoCard={playUnoCard}
+                onDrawUnoCard={drawUnoCard}
+                onPassUnoAfterDraw={passUnoAfterDraw}
+                onCallUno={callUno}
+                onCatchUnoPenalty={catchUnoPenalty}
+                onTimeoutUnoTurn={timeoutUnoTurn}
+                onNextUnoRound={nextUnoRound}
+                onRestartUnoGame={restartUnoGame}
                 onReturnToLobby={returnToLobby}
                 onLeaveRoom={leaveRoom}
                 onKickPlayer={kickPlayer}
@@ -683,18 +719,24 @@ export default function App() {
         </AnimatePresence>
       </main>
 
-      <footer className="border-t border-white/[0.07] mt-8">
-        <div
-          className={`max-w-[1440px] mx-auto px-4 sm:px-6 pt-4 flex items-center justify-center gap-2.5 text-xs text-zinc-400 ${
-            activeScreen === 'lobby'
-              ? 'pb-[max(5.5rem,calc(4.75rem+env(safe-area-inset-bottom)))] md:pb-[max(1.25rem,env(safe-area-inset-bottom))]'
-              : 'pb-[max(1.25rem,env(safe-area-inset-bottom))]'
+      {!isUnoPlaying && (
+        <footer
+          className={`border-t border-white/[0.07] ${
+            activeScreen === 'game' ? 'mt-3 sm:mt-6' : 'mt-8'
           }`}
         >
-          <BrandLogo size="xs" showWordmark={false} />
-          <span>لمّتنا — ألعاب جماعية عربية أونلاين</span>
-        </div>
-      </footer>
+          <div
+            className={`max-w-[1440px] mx-auto px-4 sm:px-6 pt-4 flex items-center justify-center gap-2.5 text-xs text-zinc-400 ${
+              activeScreen === 'lobby'
+                ? 'pb-[max(5.5rem,calc(4.75rem+env(safe-area-inset-bottom)))] md:pb-[max(1.25rem,env(safe-area-inset-bottom))]'
+                : 'pb-[max(1.25rem,env(safe-area-inset-bottom))]'
+            }`}
+          >
+            <BrandLogo size="xs" showWordmark={false} />
+            <span>لمّتنا — ألعاب جماعية عربية أونلاين</span>
+          </div>
+        </footer>
+      )}
 
       {room && isChatAvailable && (
         <RoomChatDrawer

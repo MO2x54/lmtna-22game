@@ -26,7 +26,8 @@ export type GameId =
   | 'royal-rumble'
   | 'word-rush'
   | 'reversed-words'
-  | 'billiards';
+  | 'billiards'
+  | 'uno';
 
 export type RoomStatus = 'lobby' | 'playing';
 
@@ -847,6 +848,105 @@ export interface ShayebGameState {
   lastMove: ShayebMoveEvent | null;
   turnCount: number;
   startedAt: number;
+}
+
+// ---------- UNO (أونو) Types ----------
+
+export type UnoColor = 'red' | 'yellow' | 'green' | 'blue';
+export type UnoCardColor = UnoColor | 'wild';
+export type UnoCardValue =
+  | '0'
+  | '1'
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9'
+  | 'skip'
+  | 'reverse'
+  | 'draw2'
+  | 'wild'
+  | 'wild4';
+
+export interface UnoCard {
+  id: string;
+  color: UnoCardColor;
+  value: UnoCardValue;
+}
+
+export type UnoTurnDurationOption = 0 | 15 | 20 | 30;
+
+export type UnoTotalRoundsOption = 1 | 3 | 5;
+
+export interface UnoSettings {
+  turnDurationSec: UnoTurnDurationOption;
+  allowStacking: boolean;
+  totalRounds: UnoTotalRoundsOption;
+}
+
+export type UnoActionType =
+  | 'play'
+  | 'draw'
+  | 'pass'
+  | 'skip'
+  | 'reverse'
+  | 'draw2'
+  | 'wild'
+  | 'wild4'
+  | 'uno'
+  | 'uno-penalty'
+  | 'timeout'
+  | 'win';
+
+export interface UnoLastAction {
+  id: string;
+  type: UnoActionType;
+  actorId: string;
+  targetId?: string | null;
+  card?: UnoCard | null;
+  chosenColor?: UnoColor | null;
+  count?: number;
+  forcedDrawTargetId?: string | null;
+  forcedDrawCount?: number;
+  message: string;
+  timestamp: number;
+}
+
+export interface UnoGameState {
+  phase: 'playing' | 'round-end' | 'finished';
+  roundNumber: number;
+  totalRounds: number;
+  allowStacking: boolean;
+  turnDurationSec: number;
+  turnEndsAt: number | null;
+  turnOrder: string[];
+  currentTurnId: string;
+  direction: 1 | -1;
+  topCard: UnoCard;
+  activeColor: UnoColor;
+  hands: Record<string, UnoCard[]>;
+  handCounts: Record<string, number>;
+  drawPile: UnoCard[];
+  drawPileCount: number;
+  discardPile: UnoCard[];
+  discardCount: number;
+  pendingDrawnCardId: string | null;
+  pendingDrawCount: number;
+  pendingDrawType: 'draw2' | 'wild4' | null;
+  unoCalledBy: Record<string, boolean>;
+  unoVulnerablePlayerId: string | null;
+  lastAction: UnoLastAction | null;
+  recentActions?: UnoLastAction[];
+  roundWinnerId?: string | null;
+  winnerId: string | null;
+  roundScoreAwarded: number;
+  matchScores: Record<string, number>;
+  turnCount: number;
+  startedAt: number;
+  turnStartedAt: number;
 }
 
 // ---------- Spades (سبيدس) Types ----------
@@ -2245,6 +2345,8 @@ export interface RoomState {
   reversedWordsGame?: ReversedWordsGameState | null;
   billiardsSettings?: BilliardsSettings;
   billiardsGame?: BilliardsGameState | null;
+  unoSettings?: UnoSettings;
+  unoGame?: UnoGameState | null;
   scores?: Record<string, number>;
   usedBaraWords?: string[];
   usedMeenQuestionIds?: string[];
@@ -2346,6 +2448,11 @@ export interface RoomService {
     code: string,
     hostId: string,
     settings: SpadesSettings,
+  ): Promise<void>;
+  updateUnoSettings(
+    code: string,
+    hostId: string,
+    settings: UnoSettings,
   ): Promise<void>;
   updateIkhdaahomSettings(
     code: string,
@@ -2593,6 +2700,25 @@ export interface RoomService {
     cardIds: [string, string],
   ): Promise<void>;
   restartShayebGame(code: string, hostId: string): Promise<void>;
+  // UNO (أونو) actions
+  playUnoCard(
+    code: string,
+    actorId: string,
+    cardId: string,
+    chosenColor?: UnoColor,
+    declareUno?: boolean,
+  ): Promise<void>;
+  drawUnoCard(code: string, actorId: string): Promise<void>;
+  passUnoAfterDraw(code: string, actorId: string): Promise<void>;
+  callUno(code: string, actorId: string): Promise<void>;
+  catchUnoPenalty(
+    code: string,
+    catcherId: string,
+    targetId?: string,
+  ): Promise<void>;
+  timeoutUnoTurn(code: string): Promise<void>;
+  nextUnoRound(code: string, hostId: string): Promise<void>;
+  restartUnoGame(code: string, hostId: string): Promise<void>;
   // Spades (سبيدس) actions
   submitSpadesBid(
     code: string,

@@ -209,6 +209,17 @@ import {
   createShayebGamePatch,
 } from '../lib/shayebEngine';
 import {
+  applyUnoCall,
+  applyUnoCatchPenalty,
+  applyUnoDrawCard,
+  applyUnoPassAfterDraw,
+  applyUnoPlayCard,
+  applyUnoTimeoutTurn,
+  createUnoGamePatch,
+  DEFAULT_UNO_SETTINGS,
+  normalizeUnoSettings,
+} from '../lib/unoEngine';
+import {
   applySpadesBid,
   applySpadesPlayCard,
   createSpadesGamePatch,
@@ -485,6 +496,10 @@ import type {
   TriviaQuestion,
   TriviaRoundEntry,
   TriviaSettings,
+  UnoCard,
+  UnoColor,
+  UnoGameState,
+  UnoSettings,
   WhoAmIAnswerValue,
   WhoAmICharacter,
   WhoAmIChatMessage,
@@ -566,6 +581,7 @@ const NON_DROPPABLE_MIDGAME_IDS = new Set<GameId>([
   'telephone',
   'draw-guess',
   'billiards',
+  'uno',
 ]);
 
 function shouldReplaceLeaverWithBotInActiveGame(room: RoomState): boolean {
@@ -2906,6 +2922,153 @@ function normalizeShayebGame(
   };
 }
 
+function normalizeUnoCardsList(raw: unknown): UnoCard[] {
+  const arr = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object'
+      ? Object.values(raw as Record<string, UnoCard>)
+      : [];
+  return arr.filter(
+    (c): c is UnoCard =>
+      Boolean(c) &&
+      typeof c.id === 'string' &&
+      typeof c.color === 'string' &&
+      typeof c.value === 'string',
+  );
+}
+
+function normalizeUnoGame(
+  game: UnoGameState | null | undefined,
+): UnoGameState | null {
+  if (!game) return null;
+  const turnOrder = Array.isArray(game.turnOrder)
+    ? game.turnOrder.filter(Boolean)
+    : game.turnOrder && typeof game.turnOrder === 'object'
+      ? Object.values(game.turnOrder as Record<string, string>).filter(Boolean)
+      : [];
+
+  const rawHands = game.hands ?? {};
+  const hands: Record<string, UnoCard[]> = {};
+  const handCounts: Record<string, number> = {};
+  for (const pid of new Set([...turnOrder, ...Object.keys(rawHands)])) {
+    const normalized = normalizeUnoCardsList(rawHands[pid]);
+    hands[pid] = normalized;
+    handCounts[pid] =
+      typeof game.handCounts?.[pid] === 'number'
+        ? normalized.length || game.handCounts[pid]
+        : normalized.length;
+  }
+
+  const drawPile = normalizeUnoCardsList(game.drawPile);
+  const discardPile = normalizeUnoCardsList(game.discardPile);
+  const topCard: UnoCard =
+    game.topCard && typeof game.topCard.id === 'string'
+      ? game.topCard
+      : discardPile[discardPile.length - 1] ?? {
+          id: 'u_fallback',
+          color: 'red',
+          value: '5',
+        };
+  const validColors: UnoColor[] = ['red', 'yellow', 'green', 'blue'];
+  const activeColor: UnoColor = validColors.includes(game.activeColor)
+    ? game.activeColor
+    : topCard.color !== 'wild'
+      ? topCard.color
+      : 'red';
+
+  const unoCalledBy: Record<string, boolean> = {};
+  if (game.unoCalledBy && typeof game.unoCalledBy === 'object') {
+    for (const [pid, val] of Object.entries(game.unoCalledBy)) {
+      unoCalledBy[pid] = Boolean(val);
+    }
+  }
+
+  const phase: UnoGameState['phase'] =
+    game.phase === 'finished'
+      ? 'finished'
+      : game.phase === 'round-end'
+        ? 'round-end'
+        : 'playing';
+
+  const matchScores: Record<string, number> = {};
+  if (game.matchScores && typeof game.matchScores === 'object') {
+    for (const [pid, val] of Object.entries(game.matchScores)) {
+      matchScores[pid] = typeof val === 'number' && Number.isFinite(val) ? val : 0;
+    }
+  }
+  for (const pid of turnOrder) {
+    if (typeof matchScores[pid] !== 'number') {
+      matchScores[pid] = 0;
+    }
+  }
+
+  return {
+    ...game,
+    phase,
+    roundNumber: typeof game.roundNumber === 'number' ? game.roundNumber : 1,
+    totalRounds:
+      typeof game.totalRounds === 'number' && game.totalRounds >= 1
+        ? game.totalRounds
+        : 1,
+    allowStacking:
+      typeof game.allowStacking === 'boolean'
+        ? game.allowStacking
+        : DEFAULT_UNO_SETTINGS.allowStacking,
+    turnDurationSec:
+      typeof game.turnDurationSec === 'number' && game.turnDurationSec >= 0
+        ? game.turnDurationSec
+        : 0,
+    turnEndsAt: typeof game.turnEndsAt === 'number' ? game.turnEndsAt : null,
+    turnOrder,
+    currentTurnId: game.currentTurnId ?? turnOrder[0] ?? '',
+    direction: game.direction === -1 ? -1 : 1,
+    topCard,
+    activeColor,
+    hands,
+    handCounts,
+    drawPile,
+    drawPileCount:
+      typeof game.drawPileCount === 'number'
+        ? drawPile.length || game.drawPileCount
+        : drawPile.length,
+    discardPile,
+    discardCount:
+      typeof game.discardCount === 'number'
+        ? discardPile.length || game.discardCount
+        : discardPile.length,
+    pendingDrawnCardId: game.pendingDrawnCardId ?? null,
+    pendingDrawCount:
+      typeof game.pendingDrawCount === 'number' && game.pendingDrawCount > 0
+        ? game.pendingDrawCount
+        : 0,
+    pendingDrawType:
+      game.pendingDrawType === 'draw2' || game.pendingDrawType === 'wild4'
+        ? game.pendingDrawType
+        : null,
+    unoCalledBy,
+    unoVulnerablePlayerId: game.unoVulnerablePlayerId ?? null,
+    lastAction: game.lastAction ?? null,
+    recentActions: Array.isArray(game.recentActions)
+      ? game.recentActions.filter(Boolean).slice(-4)
+      : game.recentActions && typeof game.recentActions === 'object'
+        ? Object.values(game.recentActions as Record<string, NonNullable<UnoGameState['lastAction']>>)
+            .filter(Boolean)
+            .slice(-4)
+        : game.lastAction
+          ? [game.lastAction]
+          : [],
+    roundWinnerId: game.roundWinnerId ?? null,
+    winnerId: game.winnerId ?? null,
+    roundScoreAwarded:
+      typeof game.roundScoreAwarded === 'number' ? game.roundScoreAwarded : 0,
+    matchScores,
+    turnCount: typeof game.turnCount === 'number' ? game.turnCount : 0,
+    startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
+    turnStartedAt:
+      typeof game.turnStartedAt === 'number' ? game.turnStartedAt : Date.now(),
+  };
+}
+
 function normalizeSpadesCardsList(raw: unknown): SpadesCard[] {
   if (!raw) return [];
   const arr = Array.isArray(raw)
@@ -3088,6 +3251,32 @@ function ensureFourPlayersForSpades(room: RoomState): {
   };
 }
 
+function ensurePlayersForUno(room: RoomState): {
+  players: Record<string, Player>;
+  scores: Record<string, number>;
+  roomForUno: RoomState;
+} {
+  const players = { ...(room.players ?? {}) };
+  const scores = { ...(room.scores ?? {}) };
+  // If playing solo (1 player), auto-fill 3 bots to create a lively 4-player UNO table.
+  if (Object.keys(players).length < 2) {
+    while (Object.keys(players).length < 4) {
+      const bot = createBotPlayerRecord(players, 'medium');
+      players[bot.id] = bot;
+      scores[bot.id] = scores[bot.id] ?? 0;
+    }
+  }
+  return {
+    players,
+    scores,
+    roomForUno: {
+      ...room,
+      players,
+      scores,
+    },
+  };
+}
+
 function sanitizePlayersMap(
   rawPlayers: Record<string, Player> | undefined | null,
   kickedPlayerIds: Record<string, number>,
@@ -3243,6 +3432,8 @@ function normalizeRoom(data: RoomState): RoomState {
     },
     dominoGame: normalizeDominoGame(data.dominoGame),
     shayebGame: normalizeShayebGame(data.shayebGame),
+    unoSettings: normalizeUnoSettings(data.unoSettings),
+    unoGame: normalizeUnoGame(data.unoGame),
     spadesSettings: {
       ...DEFAULT_SPADES_SETTINGS,
       ...(data.spadesSettings ?? {}),
@@ -3862,6 +4053,7 @@ class FirebaseRoomService implements RoomService {
         reversedWordsGame: null,
         billiardsSettings: { ...DEFAULT_BILLIARDS_SETTINGS },
         billiardsGame: null,
+        unoGame: null,
         scores: { [player.id]: 0 },
         usedBaraWords: [],
         usedMeenQuestionIds: [],
@@ -4754,6 +4946,22 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  async updateUnoSettings(
+    code: string,
+    hostId: string,
+    settings: UnoSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      unoSettings: normalizeUnoSettings(settings),
+      updatedAt: Date.now(),
+    });
+  }
+
   async updateIkhdaahomSettings(
     code: string,
     hostId: string,
@@ -5004,6 +5212,7 @@ class FirebaseRoomService implements RoomService {
       wordRushGame: null,
       reversedWordsGame: null,
       billiardsGame: null,
+      unoGame: null,
     };
 
     if (room.selectedGameId === 'bara-elsalfa') {
@@ -5150,6 +5359,20 @@ class FirebaseRoomService implements RoomService {
         ...resetAllGames,
         status: 'playing',
         shayebGame: shayebPatch.shayebGame,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'uno') {
+      const filled = ensurePlayersForUno(room);
+      const unoPatch = createUnoGamePatch(filled.roomForUno, 1);
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        players: filled.players,
+        scores: filled.scores,
+        unoGame: unoPatch.unoGame,
         updatedAt: Date.now(),
       });
       return;
@@ -7019,6 +7242,181 @@ class FirebaseRoomService implements RoomService {
     await this.safeUpdate(code, {
       status: 'playing',
       shayebGame: patch.shayebGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- UNO (أونو) ----------
+
+  async playUnoCard(
+    code: string,
+    actorId: string,
+    cardId: string,
+    chosenColor?: UnoColor,
+    declareUno?: boolean,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.unoGame;
+      if (!game || game.phase !== 'playing') return;
+
+      const resolved = applyUnoPlayCard(
+        room,
+        game,
+        actorId,
+        cardId,
+        chosenColor,
+        declareUno,
+      );
+      if (resolved.unoGame === game) return;
+
+      return stripUndefined({
+        ...room,
+        unoGame: resolved.unoGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async drawUnoCard(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.unoGame;
+      if (!game || game.phase !== 'playing') return;
+
+      const nextGame = applyUnoDrawCard(room, game, actorId);
+      if (nextGame === game) return;
+
+      return stripUndefined({
+        ...room,
+        unoGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async passUnoAfterDraw(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.unoGame;
+      if (!game || game.phase !== 'playing') return;
+
+      const nextGame = applyUnoPassAfterDraw(room, game, actorId);
+      if (nextGame === game) return;
+
+      return stripUndefined({
+        ...room,
+        unoGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async callUno(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.unoGame;
+      if (!game || game.phase !== 'playing') return;
+
+      const nextGame = applyUnoCall(room, game, actorId);
+      if (nextGame === game) return;
+
+      return stripUndefined({
+        ...room,
+        unoGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async catchUnoPenalty(
+    code: string,
+    catcherId: string,
+    targetId?: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.unoGame;
+      if (!game || game.phase !== 'playing') return;
+
+      const nextGame = applyUnoCatchPenalty(room, game, catcherId, targetId);
+      if (nextGame === game) return;
+
+      return stripUndefined({
+        ...room,
+        unoGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async timeoutUnoTurn(code: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.unoGame;
+      if (!game || game.phase !== 'playing') return;
+
+      const nextGame = applyUnoTimeoutTurn(room, game, Date.now());
+      if (nextGame === game) return;
+
+      return stripUndefined({
+        ...room,
+        unoGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextUnoRound(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+    if (!room.unoGame || room.unoGame.phase !== 'round-end') return;
+
+    const filled = ensurePlayersForUno(room);
+    const nextRound = (room.unoGame.roundNumber ?? 1) + 1;
+    const patch = createUnoGamePatch(
+      filled.roomForUno,
+      nextRound,
+      room.unoGame.matchScores,
+    );
+    await this.safeUpdate(code, {
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      unoGame: patch.unoGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async restartUnoGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+    if (
+      room.unoGame &&
+      room.unoGame.phase !== 'finished' &&
+      room.unoGame.phase !== 'round-end'
+    ) {
+      return;
+    }
+
+    const filled = ensurePlayersForUno(room);
+    const patch = createUnoGamePatch(filled.roomForUno, 1);
+    await this.safeUpdate(code, {
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      unoGame: patch.unoGame,
       updatedAt: Date.now(),
     });
   }
@@ -8911,6 +9309,7 @@ class FirebaseRoomService implements RoomService {
         wordRushGame: null,
         reversedWordsGame: null,
         billiardsGame: null,
+        unoGame: null,
         updatedAt: Date.now(),
       });
     });
@@ -9378,6 +9777,7 @@ class LocalRoomService implements RoomService {
       reversedWordsGame: null,
       billiardsSettings: { ...DEFAULT_BILLIARDS_SETTINGS },
       billiardsGame: null,
+      unoGame: null,
       scores: { [player.id]: 0 },
       usedBaraWords: [],
       usedMeenQuestionIds: [],
@@ -10196,6 +10596,25 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  async updateUnoSettings(
+    code: string,
+    hostId: string,
+    settings: UnoSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      unoSettings: normalizeUnoSettings(settings),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   async updateIkhdaahomSettings(
     code: string,
     hostId: string,
@@ -10480,6 +10899,7 @@ class LocalRoomService implements RoomService {
       wordRushGame: null,
       reversedWordsGame: null,
       billiardsGame: null,
+      unoGame: null,
     };
 
     if (existing.selectedGameId === 'bara-elsalfa') {
@@ -10649,6 +11069,22 @@ class LocalRoomService implements RoomService {
         ...resetAllGames,
         status: 'playing',
         shayebGame: shayebPatch.shayebGame,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'uno') {
+      const filled = ensurePlayersForUno(existing);
+      const unoPatch = createUnoGamePatch(filled.roomForUno, 1);
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        players: filled.players,
+        scores: filled.scores,
+        unoGame: unoPatch.unoGame,
         updatedAt: Date.now(),
       };
       this.writeAllRooms(rooms, code);
@@ -12888,6 +13324,193 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  // ---------- UNO (أونو) ----------
+
+  async playUnoCard(
+    code: string,
+    actorId: string,
+    cardId: string,
+    chosenColor?: UnoColor,
+    declareUno?: boolean,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.unoGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyUnoPlayCard(
+      existing,
+      game,
+      actorId,
+      cardId,
+      chosenColor,
+      declareUno,
+    );
+    if (resolved.unoGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      unoGame: resolved.unoGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async drawUnoCard(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.unoGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyUnoDrawCard(existing, game, actorId);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      unoGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async passUnoAfterDraw(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.unoGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyUnoPassAfterDraw(existing, game, actorId);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      unoGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async callUno(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.unoGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyUnoCall(existing, game, actorId);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      unoGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async catchUnoPenalty(
+    code: string,
+    catcherId: string,
+    targetId?: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.unoGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyUnoCatchPenalty(existing, game, catcherId, targetId);
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      unoGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async timeoutUnoTurn(code: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.unoGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const nextGame = applyUnoTimeoutTurn(existing, game, Date.now());
+    if (nextGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      unoGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextUnoRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    if (!existing.unoGame || existing.unoGame.phase !== 'round-end') return;
+
+    const filled = ensurePlayersForUno(existing);
+    const nextRound = (existing.unoGame.roundNumber ?? 1) + 1;
+    const patch = createUnoGamePatch(
+      filled.roomForUno,
+      nextRound,
+      existing.unoGame.matchScores,
+    );
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      unoGame: patch.unoGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartUnoGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    if (
+      existing.unoGame &&
+      existing.unoGame.phase !== 'finished' &&
+      existing.unoGame.phase !== 'round-end'
+    ) {
+      return;
+    }
+
+    const filled = ensurePlayersForUno(existing);
+    const patch = createUnoGamePatch(filled.roomForUno, 1);
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      unoGame: patch.unoGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   // ---------- Spades (سبيدس) ----------
 
   async submitSpadesBid(
@@ -14834,6 +15457,7 @@ class LocalRoomService implements RoomService {
       wordRushGame: null,
       reversedWordsGame: null,
       billiardsGame: null,
+      unoGame: null,
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);
