@@ -62,13 +62,13 @@ export function BaraResults({
         gained > 0
           ? `+${gained} هذه الجولة`
           : isOut
-            ? 'برا السالفة'
+            ? 'السباي'
             : undefined,
     };
   });
 
   const outcomeTitle = outsiderCaught
-    ? 'كشفتم اللي برا السالفة!'
+    ? 'كشفتم السباي!'
     : `${outsider?.name ?? 'اللاعب'} نجح يهرب ومحدش كشفه!`;
 
   const outcomeSubtitle = outsiderCaught
@@ -79,7 +79,7 @@ export function BaraResults({
             ? ` (${outsider?.name} خمّن «${game.outsiderGuess}»).`
             : ''
         }`
-    : `الجولة ${game.roundNumber} (${categoryLabel}) · برا السالفة خدع المجموعة وكسب +٢٠٠ نقطة!`;
+    : `الجولة ${game.roundNumber} (${categoryLabel}) · السباي خدع المجموعة وكسب +٢٠٠ نقطة!`;
 
   return (
     <motion.div
@@ -111,7 +111,7 @@ export function BaraResults({
                 </div>
               )}
               <div className="min-w-0">
-                <p className="text-xs text-slate-400">اللي كان برا السالفة</p>
+                <p className="text-xs text-slate-400">اللي كان السباي</p>
                 <p className="font-display font-extrabold text-xl sm:text-2xl text-rose-300 truncate">
                   {outsider?.name ?? '—'}
                 </p>
@@ -181,7 +181,7 @@ export function BaraResults({
                           earned > 0 ? 'text-amber-300' : 'text-rose-300'
                         }
                       >
-                        {earned > 0 ? `+${earned} نقطة` : 'برا السالفة'}
+                        {earned > 0 ? `+${earned} نقطة` : 'السباي'}
                       </span>
                     ) : votedCorrectly ? (
                       <span className="inline-flex items-center gap-1 text-emerald-300">

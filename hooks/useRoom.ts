@@ -70,6 +70,7 @@ const DEVICE_ID_STORAGE_KEY = 'lametna_device_id_v1';
 const ROOM_SESSIONS_STORAGE_KEY = 'lametna_room_sessions_v1';
 const MAX_SAVED_ROOM_SESSIONS = 12;
 const TAB_PLAYER_ID_KEY = 'lametna_tab_player_id';
+const TAB_SESSION_ID_KEY = 'lametna_tab_session_id';
 const TAB_PLAYER_NAME_KEY = 'lametna_tab_player_name';
 const TAB_PLAYER_AVATAR_KEY = 'lametna_tab_player_avatar';
 const TAB_ACTIVE_ROOM_KEY = 'lametna_tab_active_room';
@@ -151,13 +152,16 @@ function saveRoomSession(
   }
 }
 
-function clearSavedRoomSession(rawCode: string | null | undefined) {
+function clearSavedRoomSession(
+  rawCode: string | null | undefined,
+  expectedPlayerId?: string,
+) {
   if (typeof window === 'undefined' || !rawCode) return;
   const code = normalizeRoomCode(rawCode);
   if (code.length !== 4) return;
   try {
     const all = readAllSavedRoomSessions();
-    if (all[code]) {
+    if (all[code] && (!expectedPlayerId || all[code].playerId === expectedPlayerId)) {
       delete all[code];
       localStorage.setItem(ROOM_SESSIONS_STORAGE_KEY, JSON.stringify(all));
     }
@@ -201,11 +205,25 @@ function getOrCreateDeviceId(): string {
   }
 }
 
-function generateTabSessionId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `ses_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+function getOrCreateTabSessionId(): string {
+  const generateFresh = () => {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `ses_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    }
+    return `ses_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  };
+  if (typeof window === 'undefined') return generateFresh();
+  try {
+    const existing = sessionStorage.getItem(TAB_SESSION_ID_KEY);
+    if (existing && existing.trim().length >= 6) {
+      return existing.trim();
+    }
+    const fresh = generateFresh();
+    sessionStorage.setItem(TAB_SESSION_ID_KEY, fresh);
+    return fresh;
+  } catch {
+    return generateFresh();
   }
-  return `ses_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function pickRandomAvatarId(): string {
@@ -332,7 +350,7 @@ function syncRoomParamInUrl(code: string | null) {
 export function useRoom() {
   const service = useMemo(() => getRoomService(), []);
   const deviceId = useMemo(() => getOrCreateDeviceId(), []);
-  const [tabSessionId] = useState<string>(() => generateTabSessionId());
+  const [tabSessionId] = useState<string>(() => getOrCreateTabSessionId());
   const [profile, setProfile] = useState<PlayerProfile>(() => loadInitialProfile());
   const [inviteCode, setInviteCode] = useState<string>(() => getInviteCodeFromUrl());
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(() =>
@@ -473,13 +491,21 @@ export function useRoom() {
           return;
         }
 
-        const kickCooldownSec = getKickCooldownRemainingSec(
+        // Check kick cooldown strictly for THIS tab's playerId/sessionId (never cross-kicking another online session on the same device)
+        const ownKickCooldownSec = getKickCooldownRemainingSec(
           fetchedRoom,
-          saved?.playerId,
-          deviceId,
+          profileRef.current.id,
+          tabSessionId,
         );
+        const savedKickCooldownSec =
+          saved?.playerId && !fetchedRoom.players?.[saved.playerId]
+            ? getKickCooldownRemainingSec(fetchedRoom, saved.playerId, tabSessionId)
+            : 0;
+        const kickCooldownSec = Math.max(ownKickCooldownSec, savedKickCooldownSec);
         if (kickCooldownSec > 0) {
-          clearSavedRoomSession(code);
+          if (saved?.playerId && savedKickCooldownSec > 0) {
+            clearSavedRoomSession(code, saved.playerId);
+          }
           syncRoomParamInUrl(null);
           setInviteCode('');
           const kickMessage = `تم طردك من هذه الغرفة مؤقتاً. يمكنك الانضمام مجدداً بعد ${kickCooldownSec} ثانية.`;
@@ -515,8 +541,8 @@ export function useRoom() {
             : undefined;
 
         if (!seat) {
-          if (saved) {
-            clearSavedRoomSession(code);
+          if (saved && !seatBySavedId) {
+            clearSavedRoomSession(code, saved.playerId);
           }
           setIsRestoringSession(false);
           return;
@@ -605,7 +631,7 @@ export function useRoom() {
     const finalizeRoomClosed = (msg: string, tone: RoomNotice['tone'] = 'info') => {
       clearPendingVerify();
       void service.cancelPresence?.(activeRoomCode, profile.id);
-      clearSavedRoomSession(activeRoomCode);
+      clearSavedRoomSession(activeRoomCode, profile.id);
       setRoom(null);
       setActiveRoomCode(null);
       persistTabActiveRoomCode(null);
@@ -674,7 +700,7 @@ export function useRoom() {
             const verifiedKickSec = getKickCooldownRemainingSec(
               verified,
               profile.id,
-              deviceId,
+              tabSessionId,
             );
             if (verifiedKickSec > 0) {
               finalizeRoomClosed(
@@ -713,7 +739,7 @@ export function useRoom() {
         const kickCooldownSec = getKickCooldownRemainingSec(
           updatedRoom,
           profile.id,
-          deviceId,
+          tabSessionId,
         );
         const mySeat = updatedRoom.players?.[profile.id];
         if (wasBanned || kickCooldownSec > 0) {
@@ -846,7 +872,7 @@ export function useRoom() {
     const mySeat = room.players?.[profile.id];
     const isBlocked =
       isPlayerBannedFromRoom(room, profile.id, deviceId) ||
-      getKickCooldownRemainingSec(room, profile.id, deviceId) > 0;
+      getKickCooldownRemainingSec(room, profile.id, tabSessionId) > 0;
     if (isBlocked) return;
     if (
       mySeat &&
@@ -1036,7 +1062,7 @@ export function useRoom() {
   }, [activeRoomCode, room, profile.id, service]);
 
   // Seat-preserving presence sync: persists offline state on stale heartbeats
-  // and activates temporary bots in turn-based games (30s) so matches never hang — without deleting seats
+  // and activates temporary bots in turn-based games (after 60s away grace) so matches never hang — without deleting seats
   useEffect(() => {
     if (!activeRoomCode || !room || !service.sweepDisconnectedPlayers) return;
     if (connectionStatus !== 'connected') return;
@@ -1274,7 +1300,7 @@ export function useRoom() {
     claimedRoomSessionRef.current = null;
     const codeToLeave = activeRoomCode;
     const leavingPlayerId = profile.id;
-    clearSavedRoomSession(codeToLeave);
+    clearSavedRoomSession(codeToLeave, leavingPlayerId);
     persistTabActiveRoomCode(null);
     syncRoomParamInUrl(null);
     const freshTabPlayerId = generatePlayerId();

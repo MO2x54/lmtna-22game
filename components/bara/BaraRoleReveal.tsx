@@ -95,7 +95,7 @@ export function BaraRoleReveal({
                   البطاقة مخفية حالياً
                 </p>
                 <p className="text-sm text-slate-400 leading-relaxed">
-                  اضغط على الزر بالأسفل لمعرفة الكلمة السرية أو إذا كنت «برا السالفة».
+                  اضغط على الزر بالأسفل لمعرفة الكلمة السرية أو إذا كنت «السباي».
                 </p>
               </motion.div>
             ) : isOutsider ? (
@@ -114,7 +114,7 @@ export function BaraRoleReveal({
                   القسم: <span className="text-slate-200">{categoryLabel}</span>
                 </p>
                 <h3 className="font-display font-extrabold text-3xl text-rose-300">
-                  أنت برا السالفة!
+                  أنت السباي!
                 </h3>
                 <p className="text-sm text-slate-300 leading-relaxed">
                   مش معاك الكلمة السرية! مثّل إنك فاهم الموضوع، اسأل وجاوب بذكاء، وحاول تلقط الكلمة من كلام صحابك من غير ما تفضح نفسك.
@@ -139,7 +139,7 @@ export function BaraRoleReveal({
                   {game.secretWord}
                 </h3>
                 <p className="text-sm text-slate-300 leading-relaxed">
-                  أنت جوه السالفة! اسأل أصحابك أسئلة ذكية تكشف مين مش عارف الكلمة، بس احذر توضّحها زيادة!
+                  أنت مع الفريق! اسأل أصحابك أسئلة ذكية تكشف مين مش عارف الكلمة، بس احذر توضّحها زيادة!
                 </p>
               </motion.div>
             )}

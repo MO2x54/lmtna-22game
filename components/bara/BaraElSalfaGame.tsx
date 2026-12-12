@@ -73,7 +73,7 @@ export function BaraElSalfaGame({
             <span className="text-amber-300">{categoryLabel}</span>
           </div>
           <h1 className="font-display font-extrabold text-2xl text-white">
-            برا السالفة
+            سباي
           </h1>
         </div>
 

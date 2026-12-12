@@ -55,7 +55,7 @@ export function BaraOutsiderGuess({
             <div className="text-right">
               <p className="text-xs text-slate-400">الأغلبية كشفت إن</p>
               <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
-                {outsider.name} هو اللي برا السالفة!
+                {outsider.name} هو السباي!
               </h2>
             </div>
           </div>

@@ -699,16 +699,16 @@ function normalizeChatMessages(raw: unknown): RoomChatMessage[] {
 }
 
 export function getKickCooldownRemainingSec(
-  room: Pick<RoomState, 'kickedPlayerIds' | 'kickedDeviceIds'>,
+  room: Pick<RoomState, 'kickedPlayerIds' | 'kickedSessionIds'>,
   playerId?: string,
-  deviceId?: string,
+  sessionId?: string,
   now = Date.now(),
 ): number {
   const kickedById = playerId ? room.kickedPlayerIds?.[playerId] : undefined;
-  const kickedByDev = deviceId ? room.kickedDeviceIds?.[deviceId] : undefined;
+  const kickedBySession = sessionId ? room.kickedSessionIds?.[sessionId] : undefined;
   const latestKickAt = Math.max(
     typeof kickedById === 'number' ? kickedById : 0,
-    typeof kickedByDev === 'number' ? kickedByDev : 0,
+    typeof kickedBySession === 'number' ? kickedBySession : 0,
   );
   if (!latestKickAt) return 0;
   const remainingMs = KICK_COOLDOWN_MS - (now - latestKickAt);
@@ -818,13 +818,20 @@ function applyHostTimeoutFailover(
 
   const reason: 'left' | 'timeout' = hostMissingOrPermanentBot ? 'left' : 'timeout';
   const updatedPlayers: Record<string, Player> = { ...players };
-  let removedHostId: string | null = null;
+  const removedHostId: string | null = null;
 
-  // Permanently remove the disconnected host from players once the 10s timeout expires
-  // without sending any room-termination signal so remaining players keep playing seamlessly.
-  if (previousHostId && updatedPlayers[previousHostId]) {
-    delete updatedPlayers[previousHostId];
-    removedHostId = previousHostId;
+  // Transfer host authority cleanly at 10s while preserving the former host's seat
+  // during their 60s Away grace period so they can return seamlessly as Online without conflict.
+  if (!hostMissingOrPermanentBot && previousHostId && updatedPlayers[previousHostId]) {
+    const prevHost = updatedPlayers[previousHostId];
+    const awaySince = getPlayerAwaySinceMs(prevHost) ?? nowMs;
+    updatedPlayers[previousHostId] = {
+      ...prevHost,
+      isOnline: false,
+      isConnected: false,
+      status: 'disconnected',
+      disconnectedAt: prevHost.disconnectedAt ?? awaySince,
+    };
   }
 
   if (updatedPlayers[nextHostId]) {
@@ -1045,11 +1052,11 @@ function validateAndResolveJoinTarget(
     throw new Error('تم حظرك من هذه الغرفة بواسطة صاحب الغرفة ولا يمكنك دخولها مجدداً.');
   }
 
-  // 2) Temporary Kick cooldown check (60 seconds)
+  // 2) Temporary Kick cooldown check (60 seconds, isolated by playerId/sessionId)
   const kickRemainingSec = getKickCooldownRemainingSec(
     existing,
     player.id,
-    player.deviceId,
+    player.sessionId,
     now,
   );
   if (kickRemainingSec > 0) {
@@ -1108,7 +1115,7 @@ function validateAndResolveJoinTarget(
   const targetKickRemainingSec = getKickCooldownRemainingSec(
     existing,
     targetPlayerId,
-    player.deviceId,
+    player.sessionId,
     now,
   );
   if (targetKickRemainingSec > 0) {
@@ -3280,7 +3287,7 @@ function ensurePlayersForUno(room: RoomState): {
 function sanitizePlayersMap(
   rawPlayers: Record<string, Player> | undefined | null,
   kickedPlayerIds: Record<string, number>,
-  kickedDeviceIds: Record<string, number>,
+  kickedSessionIds: Record<string, number>,
   bannedPlayerIds: Record<string, number> = {},
   bannedDeviceIds: Record<string, number> = {},
 ): { players: Record<string, Player>; ghostIds: string[] } {
@@ -3313,10 +3320,10 @@ function sanitizePlayersMap(
 
     const joinedAt = typeof entry.joinedAt === 'number' ? entry.joinedAt : 0;
     const kickedByIdAt = kickedPlayerIds[key] ?? kickedPlayerIds[entry.id];
-    const kickedByDeviceAt = entry.deviceId ? kickedDeviceIds[entry.deviceId] : undefined;
+    const kickedBySessionAt = entry.sessionId ? kickedSessionIds[entry.sessionId] : undefined;
     if (
       (typeof kickedByIdAt === 'number' && kickedByIdAt >= joinedAt) ||
-      (typeof kickedByDeviceAt === 'number' && kickedByDeviceAt >= joinedAt)
+      (typeof kickedBySessionAt === 'number' && kickedBySessionAt >= joinedAt)
     ) {
       ghostIds.push(key);
       continue;
@@ -3330,13 +3337,14 @@ function sanitizePlayersMap(
 
 function normalizeRoom(data: RoomState): RoomState {
   const kickedPlayerIds = data.kickedPlayerIds ?? {};
+  const kickedSessionIds = data.kickedSessionIds ?? {};
   const kickedDeviceIds = data.kickedDeviceIds ?? {};
   const bannedPlayerIds = data.bannedPlayerIds ?? {};
   const bannedDeviceIds = data.bannedDeviceIds ?? {};
   const { players } = sanitizePlayersMap(
     data.players,
     kickedPlayerIds,
-    kickedDeviceIds,
+    kickedSessionIds,
     bannedPlayerIds,
     bannedDeviceIds,
   );
@@ -3367,6 +3375,7 @@ function normalizeRoom(data: RoomState): RoomState {
     ...data,
     players,
     kickedPlayerIds,
+    kickedSessionIds,
     kickedDeviceIds,
     bannedPlayerIds,
     bannedDeviceIds,
@@ -3933,7 +3942,7 @@ class FirebaseRoomService implements RoomService {
       const kickRemSec = getKickCooldownRemainingSec(
         room,
         meta.playerId,
-        p?.deviceId,
+        meta.sessionId ?? p?.sessionId,
       );
       const supersededByNewTab = Boolean(
         meta.sessionId && p?.sessionId && p.sessionId !== meta.sessionId,
@@ -3997,6 +4006,7 @@ class FirebaseRoomService implements RoomService {
           },
         },
         kickedPlayerIds: {},
+        kickedSessionIds: {},
         kickedDeviceIds: {},
         bannedPlayerIds: {},
         bannedDeviceIds: {},
@@ -4168,7 +4178,7 @@ class FirebaseRoomService implements RoomService {
         dupRemovals[`players/${dupId}`] = null;
         dupRemovals[`scores/${dupId}`] = null;
       }
-      // Clear expired kick entries upon allowed manual rejoin
+      // Clear expired kick entries for this specific player/session upon allowed manual rejoin
       const kickClearPatch: Record<string, null> = {};
       if (existing.kickedPlayerIds?.[targetPlayerId]) {
         kickClearPatch[`kickedPlayerIds/${targetPlayerId}`] = null;
@@ -4176,8 +4186,8 @@ class FirebaseRoomService implements RoomService {
       if (existing.kickedPlayerIds?.[player.id]) {
         kickClearPatch[`kickedPlayerIds/${player.id}`] = null;
       }
-      if (player.deviceId && existing.kickedDeviceIds?.[player.deviceId]) {
-        kickClearPatch[`kickedDeviceIds/${player.deviceId}`] = null;
+      if (player.sessionId && existing.kickedSessionIds?.[player.sessionId]) {
+        kickClearPatch[`kickedSessionIds/${player.sessionId}`] = null;
       }
 
       await set(this.playerRef(code, targetPlayerId), stripUndefined(playerData));
@@ -4243,7 +4253,7 @@ class FirebaseRoomService implements RoomService {
         targetStatus = room.status;
         if (
           isPlayerBannedFromRoom(room, player.id, player.deviceId) ||
-          getKickCooldownRemainingSec(room, player.id, player.deviceId) > 0
+          getKickCooldownRemainingSec(room, player.id, player.sessionId) > 0
         ) {
           shouldCancelPresence = true;
           return;
@@ -4421,7 +4431,7 @@ class FirebaseRoomService implements RoomService {
             }
 
             // 2) For non-host disconnected players in turn-based / board games, convert offline human
-            // to temporary bot after 30s grace (host disconnects are removed cleanly at 10s by transferHostIfTimedOut).
+            // to temporary bot after the full 60s away grace period expires.
             const curEntry = updatedPlayers[p.id];
             if (
               p.id !== room.hostId &&
@@ -9343,13 +9353,13 @@ class FirebaseRoomService implements RoomService {
       if (room.hostId !== hostId || targetPlayerId === hostId) return;
 
       const targetPlayer = room.players[targetPlayerId];
-      const targetDeviceId = targetPlayer?.deviceId;
+      const targetSessionId = targetPlayer?.sessionId;
       const now = Date.now();
 
+      // Strictly remove ONLY the targeted playerId/session — never other online accounts on the same device
       const remainingPlayers: Record<string, Player> = {};
       for (const [id, p] of Object.entries(room.players)) {
         if (id === targetPlayerId) continue;
-        if (targetDeviceId && p.deviceId === targetDeviceId && id !== hostId) continue;
         remainingPlayers[id] = p;
       }
 
@@ -9372,9 +9382,9 @@ class FirebaseRoomService implements RoomService {
         ...(room.kickedPlayerIds ?? {}),
         [targetPlayerId]: now,
       };
-      const nextKickedDeviceIds: Record<string, number> = {
-        ...(room.kickedDeviceIds ?? {}),
-        ...(targetDeviceId ? { [targetDeviceId]: now } : {}),
+      const nextKickedSessionIds: Record<string, number> = {
+        ...(room.kickedSessionIds ?? {}),
+        ...(targetSessionId ? { [targetSessionId]: now } : {}),
       };
 
       return stripUndefined({
@@ -9383,7 +9393,7 @@ class FirebaseRoomService implements RoomService {
         players: remainingPlayers,
         scores: nextScores,
         kickedPlayerIds: nextKickedPlayerIds,
-        kickedDeviceIds: nextKickedDeviceIds,
+        kickedSessionIds: nextKickedSessionIds,
         updatedAt: now,
       });
     });
@@ -9502,13 +9512,13 @@ class FirebaseRoomService implements RoomService {
         }
         const rawVal = snapshot.val() as RoomState;
         const rawKickedIds = rawVal.kickedPlayerIds ?? {};
-        const rawKickedDevices = rawVal.kickedDeviceIds ?? {};
+        const rawKickedSessions = rawVal.kickedSessionIds ?? {};
         const rawBannedIds = rawVal.bannedPlayerIds ?? {};
         const rawBannedDevices = rawVal.bannedDeviceIds ?? {};
         const { ghostIds } = sanitizePlayersMap(
           rawVal.players,
           rawKickedIds,
-          rawKickedDevices,
+          rawKickedSessions,
           rawBannedIds,
           rawBannedDevices,
         );
@@ -9721,6 +9731,7 @@ class LocalRoomService implements RoomService {
         },
       },
       kickedPlayerIds: {},
+      kickedSessionIds: {},
       kickedDeviceIds: {},
       bannedPlayerIds: {},
       bannedDeviceIds: {},
@@ -9900,9 +9911,9 @@ class LocalRoomService implements RoomService {
     const nextKickedPlayerIds = { ...(existing.kickedPlayerIds ?? {}) };
     delete nextKickedPlayerIds[targetPlayerId];
     delete nextKickedPlayerIds[player.id];
-    const nextKickedDeviceIds = { ...(existing.kickedDeviceIds ?? {}) };
-    if (player.deviceId) {
-      delete nextKickedDeviceIds[player.deviceId];
+    const nextKickedSessionIds = { ...(existing.kickedSessionIds ?? {}) };
+    if (player.sessionId) {
+      delete nextKickedSessionIds[player.sessionId];
     }
 
     const updated: RoomState = {
@@ -9911,7 +9922,7 @@ class LocalRoomService implements RoomService {
       players: nextPlayers,
       scores: nextScores,
       kickedPlayerIds: nextKickedPlayerIds,
-      kickedDeviceIds: nextKickedDeviceIds,
+      kickedSessionIds: nextKickedSessionIds,
     };
 
     rooms[code] = updated;
@@ -9941,7 +9952,7 @@ class LocalRoomService implements RoomService {
     const existing = normalizeRoom(existingRaw);
     if (
       isPlayerBannedFromRoom(existing, player.id, player.deviceId) ||
-      getKickCooldownRemainingSec(existing, player.id, player.deviceId) > 0
+      getKickCooldownRemainingSec(existing, player.id, player.sessionId) > 0
     ) {
       return;
     }
@@ -15493,13 +15504,13 @@ class LocalRoomService implements RoomService {
     if (existing.hostId !== hostId || targetPlayerId === hostId) return;
 
     const targetPlayer = existing.players[targetPlayerId];
-    const targetDeviceId = targetPlayer?.deviceId;
+    const targetSessionId = targetPlayer?.sessionId;
     const now = Date.now();
 
+    // Strictly remove ONLY the targeted playerId/session — never other online accounts on the same device
     const updatedPlayers: Record<string, Player> = {};
     for (const [id, p] of Object.entries(existing.players)) {
       if (id === targetPlayerId) continue;
-      if (targetDeviceId && p.deviceId === targetDeviceId && id !== hostId) continue;
       updatedPlayers[id] = p;
     }
 
@@ -15511,9 +15522,9 @@ class LocalRoomService implements RoomService {
         ...(existing.kickedPlayerIds ?? {}),
         [targetPlayerId]: now,
       },
-      kickedDeviceIds: {
-        ...(existing.kickedDeviceIds ?? {}),
-        ...(targetDeviceId ? { [targetDeviceId]: now } : {}),
+      kickedSessionIds: {
+        ...(existing.kickedSessionIds ?? {}),
+        ...(targetSessionId ? { [targetSessionId]: now } : {}),
       },
     };
     const recoveryPatch = sanitizeActiveGamesAfterPlayerRemoval(

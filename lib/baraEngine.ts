@@ -25,7 +25,7 @@ export function createNextBaraRoundPatch(room: RoomState): {
 } {
   const players = Object.values(room.players || {});
   if (players.length < BARA_MIN_PLAYERS) {
-    throw new Error('تحتاج لعبة برا السالفة إلى ٣ لاعبين على الأقل للبدء.');
+    throw new Error('تحتاج لعبة سباي إلى ٣ لاعبين على الأقل للبدء.');
   }
 
   const settings = getEffectiveBaraSettings(room);

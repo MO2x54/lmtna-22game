@@ -1,6 +1,6 @@
 import type { Player, PlayerDeviceType } from '../types/game';
 
-export const AWAY_GRACE_PERIOD_MS = 15_000;
+export const AWAY_GRACE_PERIOD_MS = 60_000;
 export const DESKTOP_HOST_DISCONNECT_TIMEOUT_MS = 10_000;
 export const MOBILE_GRACE_PERIOD_MS = AWAY_GRACE_PERIOD_MS;
 export const MOBILE_HOST_DISCONNECT_TIMEOUT_MS = 10_000;
@@ -10,7 +10,7 @@ export const PRESENCE_HEARTBEAT_INTERVAL_MS = 5_000;
 export const MOBILE_STALE_HEARTBEAT_MS = 20_000;
 export const DESKTOP_STALE_HEARTBEAT_MS = 75_000;
 export const PRESENCE_STALE_HEARTBEAT_MS = DESKTOP_STALE_HEARTBEAT_MS;
-export const PRESENCE_TEMP_BOT_TAKEOVER_MS = 30_000;
+export const PRESENCE_TEMP_BOT_TAKEOVER_MS = AWAY_GRACE_PERIOD_MS;
 export const PRESENCE_GRACE_PERIOD_MS = AWAY_GRACE_PERIOD_MS;
 
 export type PlayerPresenceState = 'online' | 'away' | 'offline';
@@ -86,7 +86,7 @@ export function getPlayerAwaySinceMs(player: Player | undefined): number | null 
   if (!player) return null;
   if (typeof player.disconnectedAt === 'number' && typeof player.lastSeen === 'number') {
     // Cap disconnectedAt with lastSeen + two heartbeat intervals so normal 5-8s timer
-    // jitter preserves the full 15s countdown while delayed socket teardown cannot extend it.
+    // jitter preserves the full 60s countdown while delayed socket teardown cannot extend it.
     return Math.min(
       player.disconnectedAt,
       player.lastSeen + PRESENCE_HEARTBEAT_INTERVAL_MS * 2,
@@ -199,7 +199,7 @@ export function formatOfflineDurationArabic(elapsedSec: number): string {
 
 /**
  * Returns IDs of players who are actively participating (online/away humans + bots).
- * Excludes fully offline humans (past 15s away grace) so rounds never hang waiting for them.
+ * Excludes fully offline humans (past 60s away grace) so rounds never hang waiting for them.
  * Falls back to all player IDs if every player appears offline.
  */
 export function getConnectedOrBotPlayerIds(

@@ -2292,6 +2292,7 @@ export interface RoomState {
   timerEnabled?: boolean;
   players: Record<string, Player>;
   kickedPlayerIds?: Record<string, number>;
+  kickedSessionIds?: Record<string, number>;
   kickedDeviceIds?: Record<string, number>;
   bannedPlayerIds?: Record<string, number>;
   bannedDeviceIds?: Record<string, number>;

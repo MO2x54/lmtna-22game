@@ -1592,7 +1592,7 @@ export function GameStageScreen({
                 </span>
                 <span className="hidden sm:inline text-amber-200/80">
                   {' '}
-                  — مهلة 15 ثانية ويعود متصلاً فوراً عند رجوعه.
+                  — مهلة 60 ثانية ويعود متصلاً فوراً عند رجوعه.
                 </span>
               </div>
             </div>

@@ -104,7 +104,7 @@ export function BaraVoting({
             <span>التصويت السري</span>
           </div>
           <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
-            في رأيك، مين برا السالفة؟
+            في رأيك، مين السباي؟
           </h2>
           <p className="text-sm text-slate-400">
             صوتك سري ولن يظهر لأي لاعب إلا بعد انتهاء التصويت.

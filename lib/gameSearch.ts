@@ -1,7 +1,7 @@
 import type { GameDefinition, GameId } from '../types/game';
 
 const GAME_SEARCH_KEYWORDS: Record<GameId, string> = {
-  'bara-elsalfa': 'برا السالفة السالفه جاسوس مخفي كلام حفلة spy',
+  'bara-elsalfa': 'سباي سباى الجاسوس جاسوس مخفي كلام حفلة spy برا السالفة السالفه',
   'meen-feena': 'مين فينا تصويت ضحك صراحة اصحاب حفلة',
   codenames: 'كود نيمز كودنيمز شفرات فرق كلمات codenames',
   'draw-guess': 'رسم وتخمين رسم سبورة ابداع skribbl gartic draw',

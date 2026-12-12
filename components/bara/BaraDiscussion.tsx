@@ -134,7 +134,7 @@ export function BaraDiscussion({
             <span>القسم: {categoryLabel}</span>
           </div>
           <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
-            اسألوا بعض واكشفوا مين برا السالفة
+            اسألوا بعض واكشفوا مين السباي
           </h2>
         </div>
 
@@ -285,7 +285,7 @@ export function BaraDiscussion({
             <div className="rounded-2xl bg-[#0F1117] border border-amber-400/25 px-4 py-3 text-center text-sm">
               {isOutsider ? (
                 <span className="text-rose-300 font-bold">
-                  أنت برا السالفة! (القسم: {categoryLabel})
+                  أنت السباي! (القسم: {categoryLabel})
                 </span>
               ) : (
                 <span className="text-slate-200">

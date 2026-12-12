@@ -1765,7 +1765,7 @@ export function LobbyScreen({
                     </span>
                   </p>
                   <p className="text-[11px] text-amber-200/85">
-                    مهلة 15 ثانية قبل اعتبار الاتصال منقطعاً — إذا عاد خلال المهلة يرجع متصلاً فوراً.
+                    مهلة 60 ثانية قبل اعتبار الاتصال منقطعاً — إذا عاد خلال المهلة يرجع متصلاً فوراً.
                   </p>
                 </div>
               </div>
@@ -2497,7 +2497,7 @@ export function LobbyScreen({
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="font-display font-bold text-lg text-white">
-                    إعدادات لعبة برا السالفة
+                    إعدادات لعبة سباي
                   </h3>
                   {!isHost && (
                     <span className="text-xs text-slate-400">
