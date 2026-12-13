@@ -11,6 +11,7 @@ import type {
   ChessTimeControlMinutes,
   RoomState,
 } from '../types/game';
+import { sanitizeFirebaseKey } from './firebaseSanitizer';
 
 export const CHESS_MIN_PLAYERS = 1;
 export const CHESS_MAX_PLAYERS = 2;
@@ -598,13 +599,17 @@ export function buildChessPositionKey(
   castling: ChessCastlingRights,
   enPassantSquare: number | null,
 ): string {
-  const cells = board.map((t) => (t ? t.slice(0, 2) : '.')).join('');
+  // Use 'e' (empty) instead of '.' because Firebase RTDB forbids '.', '#', '$', '/', '[', ']' in keys
+  const cells = board.map((t) => (t ? t.slice(0, 2) : 'e')).join('');
   const cKey =
     (castling.wK ? 'K' : '') +
     (castling.wQ ? 'Q' : '') +
     (castling.bK ? 'k' : '') +
     (castling.bQ ? 'q' : '');
-  return `${cells}_${turn}_${cKey || '-'}_${enPassantSquare ?? '-'}`;
+  return sanitizeFirebaseKey(
+    `${cells}_${turn}_${cKey || '-'}_${enPassantSquare ?? '-'}`,
+    'pos',
+  );
 }
 
 export function isInsufficientMaterial(board: string[]): boolean {
@@ -830,10 +835,14 @@ export function applyChessMove(
   );
 
   const posKey = buildChessPositionKey(nextBoard, nextTurn, nextCastling, nextEnPassant);
-  const nextPositionCounts: Record<string, number> = {
-    ...(game.positionCounts ?? {}),
-    [posKey]: ((game.positionCounts ?? {})[posKey] ?? 0) + 1,
-  };
+  const nextPositionCounts: Record<string, number> = {};
+  for (const [rawKey, rawCount] of Object.entries(game.positionCounts ?? {})) {
+    if (typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount > 0) {
+      const safeKey = sanitizeFirebaseKey(rawKey.replace(/\./g, 'e'), 'pos');
+      nextPositionCounts[safeKey] = Math.max(nextPositionCounts[safeKey] ?? 0, rawCount);
+    }
+  }
+  nextPositionCounts[posKey] = (nextPositionCounts[posKey] ?? 0) + 1;
 
   let phase: 'playing' | 'finished' = 'playing';
   let winnerId: string | null = null;
@@ -889,7 +898,7 @@ export function applyChessMove(
     capturedToken: chosen.capturedToken,
     promotion: chosen.promotion ?? null,
     castle: chosen.castle ?? null,
-    enPassant: chosen.enPassant || undefined,
+    ...(chosen.enPassant ? { enPassant: true } : {}),
     givesCheck: Boolean(nextInCheck),
     givesCheckmate: endReason === 'checkmate',
     notation: buildNotation(chosen, Boolean(nextInCheck), endReason === 'checkmate'),

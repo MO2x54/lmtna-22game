@@ -11,6 +11,12 @@ import {
   type Database,
 } from 'firebase/database';
 import {
+  sanitizeFirebaseKey,
+  sanitizeFirebaseUpdatePayload,
+  sanitizeFirebaseValue,
+} from '../lib/firebaseSanitizer';
+import { assertWithinMaxPlayers } from '../lib/gamePlayerLimits';
+import {
   AVATARS,
   DEMO_ARABIC_NAMES,
   isAvatarTakenInRoom,
@@ -1284,25 +1290,13 @@ function normalizeCodenamesGame(
 }
 
 /**
- * Firebase Realtime Database throws if any nested property is `undefined`.
- * Recursively strips `undefined` fields before every write.
+ * Firebase Realtime Database throws if any nested property is `undefined`, non-finite,
+ * or if any object key is empty or contains '.', '#', '$', '/', '[', or ']'.
+ * Recursively strips `undefined` and sanitizes all keys before every write
+ * while preserving Firebase ServerValue sentinels (`serverTimestamp()`).
  */
 function stripUndefined<T>(value: T): T {
-  if (Array.isArray(value)) {
-    return value
-      .filter((item) => item !== undefined)
-      .map((item) => stripUndefined(item)) as unknown as T;
-  }
-  if (value !== null && typeof value === 'object') {
-    const clean: Record<string, unknown> = {};
-    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-      if (val !== undefined) {
-        clean[key] = stripUndefined(val);
-      }
-    }
-    return clean as T;
-  }
-  return value;
+  return sanitizeFirebaseValue(value);
 }
 
 function translateFirebaseError(err: unknown, fallback: string): Error {
@@ -1315,6 +1309,13 @@ function translateFirebaseError(err: unknown, fallback: string): Error {
   }
   if (upper.includes('NETWORK') || upper.includes('DISCONNECTED')) {
     return new Error('تعذر الاتصال بالإنترنت. تحقق من الشبكة وحاول مرة أخرى.');
+  }
+  if (
+    upper.includes('INVALID KEY') ||
+    upper.includes('VALUES ARGUMENT CONTAINS') ||
+    upper.includes('FIRST ARGUMENT CONTAINS')
+  ) {
+    return new Error('حدث خطأ مؤقت أثناء مزامنة بيانات اللعبة. حاول مرة أخرى.');
   }
   return err instanceof Error ? err : new Error(fallback);
 }
@@ -3548,10 +3549,18 @@ function normalizeChessGame(raw?: ChessGameState | null): ChessGameState | null 
       typeof raw.fullMoveNumber === 'number' && raw.fullMoveNumber >= 1
         ? raw.fullMoveNumber
         : 1,
-    positionCounts:
-      raw.positionCounts && typeof raw.positionCounts === 'object'
-        ? raw.positionCounts
-        : {},
+    positionCounts: (() => {
+      const clean: Record<string, number> = {};
+      if (raw.positionCounts && typeof raw.positionCounts === 'object') {
+        for (const [k, v] of Object.entries(raw.positionCounts)) {
+          if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+            const safeKey = sanitizeFirebaseKey(k.replace(/\./g, 'e'), 'pos');
+            clean[safeKey] = Math.max(clean[safeKey] ?? 0, v);
+          }
+        }
+      }
+      return clean;
+    })(),
     capturedByWhite: filterPieces(raw.capturedByWhite),
     capturedByBlack: filterPieces(raw.capturedByBlack),
     inCheck: raw.inCheck === 'w' || raw.inCheck === 'b' ? raw.inCheck : null,
@@ -4229,15 +4238,22 @@ class FirebaseRoomService implements RoomService {
   }
 
   private roomRef(code: string) {
-    return ref(this.db, `rooms/${code}`);
+    return ref(this.db, `rooms/${sanitizeFirebaseKey(code, 'room')}`);
   }
 
   private playerRef(code: string, playerId: string) {
-    return ref(this.db, `rooms/${code}/players/${playerId}`);
+    return ref(
+      this.db,
+      `rooms/${sanitizeFirebaseKey(code, 'room')}/players/${sanitizeFirebaseKey(playerId, 'player')}`,
+    );
   }
 
   private async safeUpdate(code: string, payload: Record<string, unknown>): Promise<void> {
-    await update(this.roomRef(code), stripUndefined(payload));
+    try {
+      await update(this.roomRef(code), sanitizeFirebaseUpdatePayload(payload));
+    } catch (err) {
+      throw translateFirebaseError(err, 'تعذر تحديث بيانات الغرفة، حاول مرة أخرى.');
+    }
   }
 
   private armOnDisconnectForKey(key: string) {
@@ -5651,6 +5667,7 @@ class FirebaseRoomService implements RoomService {
       this.getServerNow(),
     );
     const room = startPrep.roomForStart;
+    assertWithinMaxPlayers(room);
 
     const resetAllGames = {
       ...(startPrep.excludedIds.length > 0
@@ -11816,6 +11833,7 @@ class LocalRoomService implements RoomService {
 
     const startPrep = filterOnlineLobbyPlayersForMatchStart(rawExisting, Date.now());
     const existing = startPrep.roomForStart;
+    assertWithinMaxPlayers(existing);
 
     const resetAllGames = {
       baraGame: null,

@@ -460,7 +460,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
           >
             <span>{avatar.emoji}</span>
             <span
-              className={`absolute -bottom-1 -left-1 h-3.5 w-3.5 rounded-full border-2 border-[#12161f] ${
+              className={`absolute -bottom-1 -right-1 h-3.5 w-3.5 rounded-full border-2 border-[#12161f] ${
                 color === 'w' ? 'bg-[#FAF5E8]' : 'bg-[#1F242D]'
               }`}
               title={color === 'w' ? 'الأبيض' : 'الأسود'}
@@ -639,7 +639,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
       {/* Chessboard Container — Centered square sized to always fit mobile viewport cleanly */}
       <div className="relative mx-auto aspect-square w-full max-w-[min(94vw,53dvh)] sm:max-w-[min(88vw,58dvh)] overflow-hidden rounded-2xl border-2 border-[#3a2f26] bg-[#2a211b] shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
         {/* 8x8 Interactive Squares Grid */}
-        <div dir="ltr" className="grid h-full w-full grid-cols-8 grid-rows-8">
+        <div dir="ltr" className="absolute inset-0 grid grid-cols-8 grid-rows-8">
           {Array.from({ length: 64 }, (_, visualIdx) => {
             const vRow = Math.floor(visualIdx / 8);
             const vCol = visualIdx % 8;
@@ -667,7 +667,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
                 type="button"
                 onClick={() => handleSquareClick(sq)}
                 aria-label={`مربع ${FILES[boardCol]}${RANKS[boardRow]}`}
-                className={`relative flex items-center justify-center p-0 transition-colors focus:outline-none ${
+                className={`relative flex h-full w-full min-h-0 min-w-0 items-center justify-center p-0 transition-colors focus:outline-none ${
                   isLight ? 'bg-[#E8D8BE]' : 'bg-[#6D513C]'
                 }`}
               >

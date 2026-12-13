@@ -229,21 +229,21 @@ export function WouldYouRatherGame({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-      className="max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-5 space-y-4"
+      className="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4"
     >
       {/* Top Compact HUD */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-slate-300 font-medium tabular-nums">
-          <span className="font-display font-bold text-white inline-flex items-center gap-1.5">
-            <Scale className="w-4 h-4 text-amber-400" />
-            <span>لو خُيّرت</span>
+      <header className="flex items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-slate-300 font-medium tabular-nums min-w-0 overflow-hidden">
+          <span className="font-display font-bold text-white inline-flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <Scale className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+            <span className="hidden min-[380px]:inline">لو خُيّرت</span>
           </span>
-          <span aria-hidden="true" className="text-slate-600">·</span>
-          <span className="text-amber-300 font-bold">
-            السؤال {game.roundNumber} / {game.totalRounds}
+          <span aria-hidden="true" className="hidden min-[380px]:inline text-slate-600">·</span>
+          <span className="text-amber-300 font-bold whitespace-nowrap shrink-0">
+            {game.roundNumber} / {game.totalRounds}
           </span>
-          <span aria-hidden="true" className="text-slate-600">·</span>
-          <span>{questionCategoryLabel}</span>
+          <span aria-hidden="true" className="text-slate-600 shrink-0">·</span>
+          <span className="truncate text-slate-300">{questionCategoryLabel}</span>
         </div>
 
         <button
@@ -252,7 +252,7 @@ export function WouldYouRatherGame({
             sound.click();
             setShowCustomForm((prev) => !prev);
           }}
-          className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+          className={`min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             showCustomForm
               ? 'bg-amber-400/15 border border-amber-400 text-amber-200'
               : 'bg-[#15171E] border border-white/10 hover:border-amber-400/40 text-slate-200'
@@ -292,16 +292,16 @@ export function WouldYouRatherGame({
         )}
       </AnimatePresence>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-5 items-start">
         {/* Main Dilemma & Options Showcase (Right column in RTL on desktop) */}
         <section
-          className={`rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-4 ${
+          className={`rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/[0.08] p-3 sm:p-5 space-y-2.5 sm:space-y-4 ${
             isResults ? 'lg:col-span-6' : 'lg:col-span-7'
           }`}
         >
           {/* Timer & Vote Progress (Active Voting) */}
           {game.phase === 'voting' && (
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs sm:text-sm tabular-nums">
                 <span className="text-slate-400">
                   تم التصويت: <strong className="text-white">{activeVotedCount}</strong> / {players.length}
@@ -312,18 +312,18 @@ export function WouldYouRatherGame({
                       isUrgent ? 'text-rose-400' : 'text-amber-300'
                     }`}
                   >
-                    <Clock className="w-4 h-4" />
+                    <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     <span>{remainingSec} ثانية</span>
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
-                    <Clock className="w-4 h-4" />
+                    <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     <span>بدون مؤقت</span>
                   </span>
                 )}
               </div>
               {hasTimer && (
-                <div className="h-2 rounded-full bg-[#0F1117] overflow-hidden">
+                <div className="h-1.5 sm:h-2 rounded-full bg-[#0F1117] overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-transform duration-200 origin-right ${
                       isUrgent ? 'bg-rose-500' : 'bg-amber-400'
@@ -336,8 +336,8 @@ export function WouldYouRatherGame({
           )}
 
           {/* Prompt Banner */}
-          <div className="p-4 rounded-2xl bg-[#0F1117] border border-white/[0.07] text-center space-y-1">
-            <h2 className="font-display font-extrabold text-xl sm:text-2xl text-white">
+          <div className="px-3 py-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-[#0F1117] border border-white/[0.07] text-center space-y-0.5 sm:space-y-1">
+            <h2 className="font-display font-extrabold text-base sm:text-2xl text-white leading-snug">
               {isResults && result
                 ? result.majorityChoice === 'A'
                   ? 'الأغلبية اختارت: الخيار أ'
@@ -348,7 +348,7 @@ export function WouldYouRatherGame({
                       : 'لم يُسجّل أي تصويت في هذه الجولة'
                 : 'لو خُيّرت بين...'}
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-[11px] sm:text-xs text-slate-400 leading-snug">
               {isResults && result
                 ? result.majorityChoice === 'tie'
                   ? `حصل كل من صوّت على +${WYR_TIE_POINTS} نقطة للتعادل المتوازن.`
@@ -360,7 +360,7 @@ export function WouldYouRatherGame({
           </div>
 
           {/* Two Choice Cards (Interactive during voting, Revealed comparison on results) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
             {/* Option A */}
             {game.phase === 'voting' ? (
               <motion.button
@@ -368,9 +368,9 @@ export function WouldYouRatherGame({
                 whileTap={{ scale: 0.98 }}
                 onClick={() => onCastVote('A')}
                 aria-pressed={myVote === 'A'}
-                className={`min-h-[168px] p-4 sm:p-5 rounded-2xl text-right flex flex-col justify-between gap-4 border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
+                className={`min-h-[88px] sm:min-h-[144px] px-3.5 py-3 sm:p-5 rounded-xl sm:rounded-2xl text-right flex flex-col justify-start sm:justify-between gap-2 sm:gap-3 border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
                   myVote === 'A'
-                    ? 'bg-amber-400/15 border-amber-400 text-white'
+                    ? 'bg-amber-400/15 border-amber-400 text-white shadow-[0_0_0_1px_rgba(251,191,36,0.2)]'
                     : 'bg-[#0F1117] border-white/[0.09] hover:border-amber-400/50 hover:bg-[#171A23] text-white'
                 }`}
               >
@@ -380,20 +380,20 @@ export function WouldYouRatherGame({
                   </span>
                   {myVote === 'A' ? (
                     <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-200">
-                      <Check className="w-4 h-4 stroke-[2.75]" />
+                      <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.75]" />
                       <span>اختيارك</span>
                     </span>
                   ) : (
                     <span className="text-[11px] text-slate-400">اضغط للاختيار</span>
                   )}
                 </div>
-                <p className="font-display font-bold text-base sm:text-lg text-white leading-relaxed">
+                <p className="font-display font-bold text-[15px] sm:text-lg text-white leading-snug sm:leading-relaxed">
                   {game.currentQuestion.optionA}
                 </p>
               </motion.button>
             ) : (
               <div
-                className={`p-4 rounded-2xl border space-y-3 ${
+                className={`p-3 sm:p-4 rounded-xl sm:rounded-2xl border space-y-2 sm:space-y-3 ${
                   result?.majorityChoice === 'A'
                     ? 'bg-amber-400/10 border-amber-400/50'
                     : 'bg-[#0F1117] border-white/[0.08]'
@@ -408,14 +408,14 @@ export function WouldYouRatherGame({
                       <Crown className="w-4 h-4 text-amber-400" />
                     )}
                   </div>
-                  <span className="font-mono font-extrabold text-xl text-amber-300 tabular-nums">
+                  <span className="font-mono font-extrabold text-lg sm:text-xl text-amber-300 tabular-nums">
                     {result?.percentA ?? 0}%
                   </span>
                 </div>
-                <p className="font-display font-bold text-sm sm:text-base text-white leading-relaxed">
+                <p className="font-display font-bold text-sm sm:text-base text-white leading-snug sm:leading-relaxed">
                   {game.currentQuestion.optionA}
                 </p>
-                <div className="h-2.5 rounded-full bg-[#15171E] overflow-hidden">
+                <div className="h-2 sm:h-2.5 rounded-full bg-[#15171E] overflow-hidden">
                   <motion.div
                     initial={{ width: 0 }}
                     animate={{ width: `${result?.percentA ?? 0}%` }}
@@ -434,9 +434,9 @@ export function WouldYouRatherGame({
                 whileTap={{ scale: 0.98 }}
                 onClick={() => onCastVote('B')}
                 aria-pressed={myVote === 'B'}
-                className={`min-h-[168px] p-4 sm:p-5 rounded-2xl text-right flex flex-col justify-between gap-4 border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${
+                className={`min-h-[88px] sm:min-h-[144px] px-3.5 py-3 sm:p-5 rounded-xl sm:rounded-2xl text-right flex flex-col justify-start sm:justify-between gap-2 sm:gap-3 border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${
                   myVote === 'B'
-                    ? 'bg-sky-400/15 border-sky-400 text-white'
+                    ? 'bg-sky-400/15 border-sky-400 text-white shadow-[0_0_0_1px_rgba(56,189,248,0.2)]'
                     : 'bg-[#0F1117] border-white/[0.09] hover:border-sky-400/50 hover:bg-[#171A23] text-white'
                 }`}
               >
@@ -446,20 +446,20 @@ export function WouldYouRatherGame({
                   </span>
                   {myVote === 'B' ? (
                     <span className="inline-flex items-center gap-1 text-xs font-bold text-sky-200">
-                      <Check className="w-4 h-4 stroke-[2.75]" />
+                      <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.75]" />
                       <span>اختيارك</span>
                     </span>
                   ) : (
                     <span className="text-[11px] text-slate-400">اضغط للاختيار</span>
                   )}
                 </div>
-                <p className="font-display font-bold text-base sm:text-lg text-white leading-relaxed">
+                <p className="font-display font-bold text-[15px] sm:text-lg text-white leading-snug sm:leading-relaxed">
                   {game.currentQuestion.optionB}
                 </p>
               </motion.button>
             ) : (
               <div
-                className={`p-4 rounded-2xl border space-y-3 ${
+                className={`p-3 sm:p-4 rounded-xl sm:rounded-2xl border space-y-2 sm:space-y-3 ${
                   result?.majorityChoice === 'B'
                     ? 'bg-sky-400/10 border-sky-400/50'
                     : 'bg-[#0F1117] border-white/[0.08]'
@@ -474,14 +474,14 @@ export function WouldYouRatherGame({
                       <Crown className="w-4 h-4 text-sky-300" />
                     )}
                   </div>
-                  <span className="font-mono font-extrabold text-xl text-sky-300 tabular-nums">
+                  <span className="font-mono font-extrabold text-lg sm:text-xl text-sky-300 tabular-nums">
                     {result?.percentB ?? 0}%
                   </span>
                 </div>
-                <p className="font-display font-bold text-sm sm:text-base text-white leading-relaxed">
+                <p className="font-display font-bold text-sm sm:text-base text-white leading-snug sm:leading-relaxed">
                   {game.currentQuestion.optionB}
                 </p>
-                <div className="h-2.5 rounded-full bg-[#15171E] overflow-hidden">
+                <div className="h-2 sm:h-2.5 rounded-full bg-[#15171E] overflow-hidden">
                   <motion.div
                     initial={{ width: 0 }}
                     animate={{ width: `${result?.percentB ?? 0}%` }}
@@ -496,8 +496,8 @@ export function WouldYouRatherGame({
 
           {/* Waiting Footer (Active Voting) */}
           {game.phase === 'voting' && (
-            <div className="pt-2.5 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06]">
-              <p className="text-xs sm:text-sm text-slate-300">
+            <div className="pt-2 sm:pt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06]">
+              <p className="text-[11px] sm:text-sm text-slate-400 sm:text-slate-300 leading-snug">
                 {myVote
                   ? 'تم تسجيل صوتك! يمكنك تغييره قبل انتهاء الوقت.'
                   : hasTimer
@@ -509,7 +509,7 @@ export function WouldYouRatherGame({
                 <button
                   type="button"
                   onClick={onRevealRound}
-                  className="min-h-[38px] px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-xs font-bold text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[36px] sm:min-h-[38px] px-3.5 sm:px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-xs font-bold text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   كشف النتيجة الآن
                 </button>
@@ -520,13 +520,13 @@ export function WouldYouRatherGame({
 
         {/* Left Column in RTL on desktop: Round Results + Live Leaderboard */}
         <div
-          className={`space-y-4 ${
+          className={`space-y-3 sm:space-y-4 ${
             isResults ? 'lg:col-span-6' : 'lg:col-span-5'
           }`}
         >
           {/* Round Results Card */}
           {isResults && result && (
-            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
+            <section className="rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/[0.08] p-3 sm:p-5 space-y-3">
               {/* Personal Outcome Banner */}
               <div
                 className={`p-3 sm:p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 ${
@@ -689,13 +689,13 @@ export function WouldYouRatherGame({
           )}
 
           {/* Live Leaderboard Sidebar */}
-          <aside className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+          <aside className="rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/[0.08] p-3 sm:p-5 space-y-2.5 sm:space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
+              <h3 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-1.5 sm:gap-2">
                 <Trophy className="w-4 h-4 text-amber-400" />
                 <span>لوحة الترتيب</span>
               </h3>
-              <span className="text-xs text-slate-400 tabular-nums">
+              <span className="text-[11px] sm:text-xs text-slate-400 tabular-nums">
                 غرفة {room.code}
               </span>
             </div>
@@ -703,8 +703,8 @@ export function WouldYouRatherGame({
             <div
               className={`${
                 isResults
-                  ? 'grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[260px] lg:max-h-[230px]'
-                  : 'space-y-2 max-h-[440px]'
+                  ? 'grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[220px] lg:max-h-[230px]'
+                  : 'space-y-1.5 sm:space-y-2 max-h-[240px] lg:max-h-[440px]'
               } overflow-y-auto pl-0.5`}
             >
               {rankedPlayers.map((p, index) => {
@@ -717,18 +717,18 @@ export function WouldYouRatherGame({
                 return (
                   <div
                     key={p.id}
-                    className={`flex items-center justify-between gap-2 p-2.5 rounded-2xl border ${
+                    className={`flex items-center justify-between gap-2 px-2.5 py-2 sm:p-2.5 rounded-xl sm:rounded-2xl border ${
                       isMe
                         ? 'bg-amber-400/10 border-amber-400/35'
                         : 'bg-[#0F1117] border-white/[0.06]'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-mono text-xs font-bold text-slate-400 w-5 text-center tabular-nums shrink-0">
+                      <span className="font-mono text-xs font-bold text-slate-400 w-4 sm:w-5 text-center tabular-nums shrink-0">
                         {index + 1}
                       </span>
                       <div
-                        className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl ${avatar.bgClass} flex items-center justify-center text-sm sm:text-base shrink-0`}
+                        className={`w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl ${avatar.bgClass} flex items-center justify-center text-xs sm:text-base shrink-0`}
                         aria-hidden="true"
                       >
                         {avatar.emoji}

@@ -235,7 +235,7 @@ export function Connect4Game({
   const previewRow =
     previewCol !== null ? getLowestEmptyRow(board, previewCol) : -1;
 
-  // Compute SVG winning line endpoints across the 7x6 coordinate space
+  // Gap-aware SVG winning line endpoints across the 7x6 coordinate space (viewBox 700x600, ~10-unit gap)
   const winningLineCoords = useMemo(() => {
     if (!game.winningCells || game.winningCells.length < 4) return null;
     const first = game.winningCells[0];
@@ -244,11 +244,14 @@ export function Connect4Game({
     const c1 = first % CONNECT4_COLS;
     const r2 = Math.floor(last / CONNECT4_COLS);
     const c2 = last % CONNECT4_COLS;
+    const gap = 10;
+    const cellW = (700 - gap * (CONNECT4_COLS - 1)) / CONNECT4_COLS;
+    const cellH = (600 - gap * (CONNECT4_ROWS - 1)) / CONNECT4_ROWS;
     return {
-      x1: ((c1 + 0.5) / CONNECT4_COLS) * 700,
-      y1: ((r1 + 0.5) / CONNECT4_ROWS) * 600,
-      x2: ((c2 + 0.5) / CONNECT4_COLS) * 700,
-      y2: ((r2 + 0.5) / CONNECT4_ROWS) * 600,
+      x1: c1 * (cellW + gap) + cellW / 2,
+      y1: r1 * (cellH + gap) + cellH / 2,
+      x2: c2 * (cellW + gap) + cellW / 2,
+      y2: r2 * (cellH + gap) + cellH / 2,
       slot: (board[first] === 2 ? 2 : 1) as 1 | 2,
     };
   }, [board, game.winningCells]);
@@ -328,7 +331,7 @@ export function Connect4Game({
 
     return (
       <div
-        className={`relative flex min-w-0 flex-1 items-center gap-2 rounded-2xl border px-2.5 py-2 transition-all sm:gap-3 sm:px-3.5 sm:py-2.5 ${
+        className={`relative flex min-w-0 items-center gap-2 rounded-2xl border px-2.5 py-2 transition-all sm:gap-2.5 sm:px-3 sm:py-2.5 ${
           isActive || isRoundWin
             ? style.cardActive
             : 'border-white/10 bg-[#151822]/90'
@@ -341,14 +344,14 @@ export function Connect4Game({
             {avatar.emoji}
           </div>
           <span
-            className={`absolute -bottom-1 -left-1 h-4 w-4 rounded-full border-2 border-[#12141C] ${style.discBg}`}
+            className={`absolute -bottom-1 -right-1 h-4 w-4 rounded-full border-2 border-[#12141C] ${style.discBg}`}
             aria-hidden="true"
           />
         </div>
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1">
-            <span className="truncate text-xs font-black text-white sm:text-sm">
+          <div className="flex min-w-0 items-center gap-1">
+            <span className="truncate text-xs font-black text-white leading-snug sm:text-sm">
               {player?.name ?? 'لاعب'}
             </span>
             {player?.isBot && (
@@ -360,17 +363,23 @@ export function Connect4Game({
               </span>
             )}
           </div>
-          <div className="mt-1 flex items-center gap-1.5">
-            {Array.from({ length: game.targetWins }).map((_, i) => (
-              <span
-                key={i}
-                className={`h-2 w-4 rounded-full transition-all ${
-                  i < wins ? style.dotBg : 'bg-white/12'
-                }`}
-              />
-            ))}
-            <span className={`text-[11px] font-black tabular-nums ${style.textAccent}`}>
-              {wins}/{game.targetWins}
+          <div className="mt-1.5 flex items-center gap-1">
+            <div className="flex items-center gap-1">
+              {Array.from({ length: game.targetWins }).map((_, i) => (
+                <span
+                  key={i}
+                  className={`h-1.5 w-3.5 rounded-full transition-all sm:h-2 sm:w-4 ${
+                    i < wins ? style.dotBg : 'bg-white/12'
+                  }`}
+                />
+              ))}
+            </div>
+            <span
+              className={`mr-0.5 text-[11px] font-black leading-none tabular-nums ${style.textAccent}`}
+            >
+              <bdi dir="ltr">
+                {wins}/{game.targetWins}
+              </bdi>
             </span>
           </div>
         </div>
@@ -379,29 +388,31 @@ export function Connect4Game({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[540px] flex-col items-center justify-center gap-2.5 sm:gap-3">
-      {/* Compact Top Duel HUD */}
-      <div className="flex w-full items-stretch gap-2 sm:gap-3">
+    <div className="mx-auto flex w-full max-w-[520px] flex-col items-center justify-center gap-2 sm:gap-3">
+      {/* Compact Symmetric Top Duel HUD */}
+      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-1.5 sm:gap-2.5">
         {renderPlayerCard(p1, p1Id, 1)}
 
-        <div className="flex shrink-0 flex-col items-center justify-center rounded-2xl border border-white/10 bg-[#141720]/95 px-2.5 py-1.5 text-center sm:px-3.5">
-          <span className="text-[10px] font-bold text-zinc-400">
+        <div className="flex min-w-[74px] shrink-0 flex-col items-center justify-center rounded-2xl border border-white/10 bg-[#141720]/95 px-2 py-1.5 text-center sm:min-w-[88px] sm:px-3">
+          <span className="text-[10px] font-bold leading-tight text-zinc-400 tabular-nums whitespace-nowrap">
             جولة {game.roundNumber}
           </span>
-          <span className="text-sm font-black tabular-nums text-white sm:text-base">
-            {p1Wins} : {p2Wins}
-          </span>
+          <div className="my-0.5 flex items-center justify-center gap-1.5 text-sm font-black leading-none tabular-nums sm:text-base">
+            <span className={SLOT_STYLE[1].textAccent}>{p1Wins}</span>
+            <span className="text-zinc-500">:</span>
+            <span className={SLOT_STYLE[2].textAccent}>{p2Wins}</span>
+          </div>
           {timerSec !== null && game.phase === 'playing' ? (
             <span
-              className={`mt-0.5 inline-flex items-center gap-1 text-[11px] font-black tabular-nums ${
+              className={`inline-flex items-center gap-0.5 text-[10.5px] font-black leading-tight tabular-nums whitespace-nowrap ${
                 isTimerUrgent ? 'text-rose-400 animate-pulse' : 'text-zinc-300'
               }`}
             >
-              <Clock className="h-3 w-3" />
-              {timerSec}ث
+              <Clock className="h-3 w-3 shrink-0" />
+              <span>{timerSec}ث</span>
             </span>
           ) : (
-            <span className="mt-0.5 text-[10px] font-bold text-zinc-500">
+            <span className="text-[10px] font-bold leading-tight text-zinc-500 tabular-nums whitespace-nowrap">
               أفضل من {game.bestOf}
             </span>
           )}
@@ -412,7 +423,7 @@ export function Connect4Game({
 
       {/* Turn Status & Synced Timer Progress Bar */}
       <div className="w-full overflow-hidden rounded-xl border border-white/10 bg-[#141721]/90">
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs font-bold">
+        <div className="flex min-h-[36px] items-center justify-between gap-2 px-3 py-1.5 text-xs font-bold">
           {game.phase === 'playing' ? (
             <div className="flex items-center gap-2">
               <span
@@ -468,11 +479,11 @@ export function Connect4Game({
       </div>
 
       {/* Interactive Connect 4 Board */}
-      <div className="w-full select-none">
+      <div className="mx-auto w-full max-w-[min(94vw,48dvh,490px)] select-none sm:max-w-[520px]">
         {/* Top Floating Preview Disc Rail */}
         <div
           dir="ltr"
-          className="mb-1.5 grid grid-cols-7 gap-1.5 px-2.5 sm:gap-2 sm:px-3.5"
+          className="mb-1 grid grid-cols-7 gap-1.5 px-2.5 sm:mb-1.5 sm:gap-2 sm:px-3.5"
         >
           {Array.from({ length: CONNECT4_COLS }).map((_, col) => {
             const canDropHere = isMyTurn && getLowestEmptyRow(board, col) >= 0;
@@ -488,7 +499,7 @@ export function Connect4Game({
                 onMouseLeave={() => setHoveredCol((prev) => (prev === col ? null : prev))}
                 onClick={() => void handleColumnSelect(col)}
                 aria-label={`إسقاط القرص في العمود ${col + 1}`}
-                className={`relative flex h-8 items-center justify-center rounded-lg transition sm:h-9 ${
+                className={`relative flex h-7 items-center justify-center rounded-lg transition sm:h-9 ${
                   canDropHere ? 'cursor-pointer' : 'cursor-default opacity-35'
                 }`}
               >
@@ -502,7 +513,7 @@ export function Connect4Game({
                       className="relative flex items-center justify-center"
                     >
                       <div
-                        className={`h-7 w-7 rounded-full border sm:h-8 sm:w-8 ${myColor.discBg} ${myColor.ring}`}
+                        className={`h-6 w-6 rounded-full border sm:h-8 sm:w-8 ${myColor.discBg} ${myColor.ring}`}
                       />
                     </motion.div>
                   )}
@@ -515,12 +526,10 @@ export function Connect4Game({
           })}
         </div>
 
-        {/* Sculpted Deep Navy Board Chassis */}
+        {/* Sculpted Deep Navy Board Chassis — Inner aspect-[7/6] + absolute grid prevents iOS Safari stretch */}
         <div className="relative mx-auto w-full rounded-[22px] border border-blue-400/25 bg-gradient-to-b from-[#1A2C5E] via-[#13224B] to-[#0D1838] p-2 shadow-[0_20px_50px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.2)] sm:rounded-[26px] sm:p-3">
-          <div
-            dir="ltr"
-            className="relative grid aspect-[7/6] w-full grid-cols-7 grid-rows-6 gap-1.5 sm:gap-2"
-          >
+          <div dir="ltr" className="relative aspect-[7/6] w-full">
+            <div className="absolute inset-0 grid grid-cols-7 grid-rows-6 gap-1.5 sm:gap-2">
             {/* Full-height column hit areas & hover column wash */}
             {Array.from({ length: CONNECT4_COLS }).map((_, col) => {
               const colPlayable = isMyTurn && getLowestEmptyRow(board, col) >= 0;
@@ -638,11 +647,15 @@ export function Connect4Game({
               }),
             )}
 
+            </div>
+
             {/* Animated SVG Winning 4-in-a-Row Connector Line */}
             {winningLineCoords && (
               <svg
                 viewBox="0 0 700 600"
+                preserveAspectRatio="none"
                 className="pointer-events-none absolute inset-0 z-30 h-full w-full overflow-visible"
+                aria-hidden="true"
               >
                 <defs>
                   <filter id="c4-win-glow" x="-30%" y="-30%" width="160%" height="160%">
@@ -663,7 +676,7 @@ export function Connect4Game({
                   strokeLinecap="round"
                   filter="url(#c4-win-glow)"
                   initial={{ pathLength: 0, opacity: 0 }}
-                  animate={{ pathLength: 1, opacity: 0.95 }}
+                  animate={{ pathLength: 1, opacity: 0.9 }}
                   transition={{ duration: 0.45, ease: 'easeOut' }}
                 />
                 <motion.line
@@ -696,70 +709,73 @@ export function Connect4Game({
         {(game.phase === 'round-end' ||
           (game.phase === 'finished' && showBoardOnFinish)) && (
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            className="flex w-full flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/12 bg-[#161924]/95 px-4 py-3 shadow-xl"
+            exit={{ opacity: 0, y: 6 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="flex w-full items-center justify-between gap-2.5 rounded-2xl border border-white/12 bg-[#161924]/95 px-3 py-2.5 shadow-xl sm:px-4 sm:py-3"
           >
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300 sm:h-9 sm:w-9">
                 {game.isDraw ? (
-                  <Equal className="h-5 w-5" />
+                  <Equal className="h-4 w-4 sm:h-5 sm:w-5" />
                 ) : (
-                  <Trophy className="h-5 w-5" />
+                  <Trophy className="h-4 w-4 sm:h-5 sm:w-5" />
                 )}
               </div>
-              <div>
-                <p className="text-sm font-black text-white">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-black text-white leading-snug sm:text-sm">
                   {game.isDraw
                     ? 'جولة متعادلة!'
                     : roundWinner
                       ? `فاز ${roundWinner.name} بالجولة ${game.roundNumber}`
                       : 'انتهت الجولة'}
                 </p>
-                <p className="text-[11px] font-semibold text-zinc-400">
+                <p className="truncate text-[11px] font-semibold text-zinc-400 leading-snug">
                   {game.phase === 'finished'
-                    ? 'يمكنك العودة لمنصة التتويج أو بدء مباراة جديدة'
+                    ? 'عد لمنصة التتويج أو ابدأ مباراة جديدة'
                     : isHost
-                      ? 'اضغط لبدء الجولة التالية مع تبديل البادئ'
+                      ? 'الجولة التالية تبدّل البادئ تلقائياً'
                       : 'بانتظار صاحب الغرفة لبدء الجولة التالية...'}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              {game.phase === 'finished' ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setShowBoardOnFinish(false)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-[#0B0C10] transition hover:bg-amber-300"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    منصة التتويج
-                  </button>
-                  {isHost && (
+            {(game.phase === 'finished' || isHost) && (
+              <div className="flex shrink-0 items-center gap-1.5">
+                {game.phase === 'finished' ? (
+                  <>
                     <button
                       type="button"
-                      onClick={() => void onRestartGame()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-white/8 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-white/14"
+                      onClick={() => setShowBoardOnFinish(false)}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-black text-[#0B0C10] whitespace-nowrap transition hover:bg-amber-300 cursor-pointer"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      مباراة جديدة
+                      <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                      <span>التتويج</span>
                     </button>
-                  )}
-                </>
-              ) : isHost ? (
-                <button
-                  type="button"
-                  onClick={() => void onNextRound()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#E12D39] px-4 py-2.5 text-xs font-black text-white shadow-lg shadow-[#E12D39]/25 transition hover:bg-[#F03E4A]"
-                >
-                  الجولة التالية
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                </button>
-              ) : null}
-            </div>
+                    {isHost && (
+                      <button
+                        type="button"
+                        onClick={() => void onRestartGame()}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/12 bg-white/8 px-3 py-2 text-xs font-bold text-white whitespace-nowrap transition hover:bg-white/14 cursor-pointer"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                        <span>جديدة</span>
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void onNextRound()}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#E12D39] px-3.5 py-2 text-xs font-black text-white whitespace-nowrap shadow-lg shadow-[#E12D39]/25 transition hover:bg-[#F03E4A] cursor-pointer"
+                  >
+                    <span>الجولة التالية</span>
+                    <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+                  </button>
+                )}
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

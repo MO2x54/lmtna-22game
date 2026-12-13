@@ -48,6 +48,10 @@ import {
 } from '../data/drawWords';
 import { GAMES, getGameById } from '../data/games';
 import {
+  buildExceedsMaxPlayersMessage,
+  getMaxPlayersForGame,
+} from '../lib/gamePlayerLimits';
+import {
   DEFAULT_MEEN_SETTINGS,
   getMeenCategoryLabel,
   MEEN_CATEGORIES,
@@ -121,7 +125,6 @@ import { SHAYEB_MIN_PLAYERS } from '../lib/shayebEngine';
 import {
   DEFAULT_UNO_SETTINGS,
   normalizeUnoSettings,
-  UNO_MAX_PLAYERS,
   UNO_MIN_PLAYERS,
   UNO_TOTAL_ROUNDS_OPTIONS,
   UNO_TURN_DURATION_OPTIONS,
@@ -145,10 +148,7 @@ import {
   DEFAULT_MEEN_ELAQRAB_SETTINGS,
   MEEN_ELAQRAB_CATEGORIES,
 } from '../data/meenElaqrabQuestions';
-import {
-  MEEN_ELAQRAB_MAX_PLAYERS,
-  MEEN_ELAQRAB_MIN_PLAYERS,
-} from '../lib/meenElaqrabEngine';
+import { MEEN_ELAQRAB_MIN_PLAYERS } from '../lib/meenElaqrabEngine';
 import {
   DEFAULT_WHO_AM_I_SETTINGS,
   getWhoAmICategoryLabel,
@@ -726,11 +726,10 @@ export function LobbyScreen({
                                                       : isUnoSelected
                                                         ? UNO_MIN_PLAYERS
                                                         : 1;
-  const maxPlayersForSelectedGame = isBilliardsSelected
-    ? getBilliardsMaxPlayers(billiardsSettings)
-    : isUnoSelected
-      ? UNO_MAX_PLAYERS
-      : MEEN_ELAQRAB_MAX_PLAYERS;
+  const maxPlayersForSelectedGame = getMaxPlayersForGame(
+    room.selectedGameId,
+    billiardsSettings,
+  );
   const readyPlayersCount = Math.max(0, players.length - offlineHumanCount);
   const needsMorePlayers =
     (isBaraSelected ||
@@ -762,8 +761,7 @@ export function LobbyScreen({
       isBilliardsSelected ||
       isUnoSelected) &&
     readyPlayersCount < requiredMinPlayers;
-  const exceedsMaxPlayers =
-    isBilliardsSelected && readyPlayersCount > maxPlayersForSelectedGame;
+  const exceedsMaxPlayers = readyPlayersCount > maxPlayersForSelectedGame;
 
   const handleCopyCode = async () => {
     const ok = await copyToClipboard(room.code);
@@ -1575,7 +1573,11 @@ export function LobbyScreen({
                 <h2 className="font-display font-bold text-base sm:text-lg text-white whitespace-nowrap">
                   اللاعبون
                 </h2>
-                <span className="text-xs font-bold text-slate-400 tabular-nums whitespace-nowrap">
+                <span
+                  className={`text-xs font-bold tabular-nums whitespace-nowrap ${
+                    exceedsMaxPlayers ? 'text-amber-300' : 'text-slate-400'
+                  }`}
+                >
                   ({players.length} / {maxPlayersForSelectedGame})
                 </span>
                 {awayHumanCount > 0 && (
@@ -3444,11 +3446,6 @@ export function LobbyScreen({
                   )}
                 </div>
 
-                {players.length > 2 && (
-                  <p className="text-xs text-amber-300/90 leading-relaxed">
-                    ملاحظة: يشارك أول لاعبين في الغرفة داخل لوحة كونكت 4، ويشاهد الباقون المواجهة مباشرة.
-                  </p>
-                )}
               </motion.div>
             )}
 
@@ -3552,11 +3549,6 @@ export function LobbyScreen({
                   )}
                 </div>
 
-                {players.length > 2 && (
-                  <p className="text-xs text-amber-300/90 leading-relaxed">
-                    ملاحظة: يشارك أول لاعبين في الغرفة داخل شبكة <bdi dir="ltr">XO</bdi>، ويشاهد الباقون المواجهة مباشرة.
-                  </p>
-                )}
               </motion.div>
             )}
 
@@ -3624,11 +3616,6 @@ export function LobbyScreen({
                   يدعم جميع قواعد الشطرنج الرسمية: التبييت، الأخذ بالتجاوز، ترقية الجندي، وكشف الكش مات والتعادل.
                 </p>
 
-                {players.length > 2 && (
-                  <p className="text-xs text-amber-300/90 leading-relaxed">
-                    ملاحظة: يشارك أول لاعبين في الغرفة داخل لوحة الشطرنج، ويشاهد الباقون المباراة مباشرة.
-                  </p>
-                )}
               </motion.div>
             )}
 
@@ -3871,11 +3858,6 @@ export function LobbyScreen({
                   )}
                 </div>
 
-                {players.length > 4 && (
-                  <p className="text-xs text-red-300 pt-0.5">
-                    ملاحظة: يشارك أول ٤ لاعبين في الغرفة على طاولة الدومينو.
-                  </p>
-                )}
               </motion.div>
             )}
 
@@ -4052,11 +4034,6 @@ export function LobbyScreen({
                     اللعب الفردي جاهز: سيتم إضافة ٣ بوتات تلقائياً عند البدء لإكمال طاولة من ٤ لاعبين.
                   </p>
                 )}
-                {players.length > UNO_MAX_PLAYERS && (
-                  <p className="text-xs text-red-300 pt-0.5">
-                    ملاحظة: يشارك أول {UNO_MAX_PLAYERS} لاعبين في الغرفة في لعبة أونو.
-                  </p>
-                )}
               </motion.div>
             )}
 
@@ -4118,11 +4095,6 @@ export function LobbyScreen({
                   )}
                 </div>
 
-                {players.length > 4 && (
-                  <p className="text-xs text-red-300 pt-0.5">
-                    ملاحظة: يشارك أول ٤ لاعبين في الغرفة على طاولة سبيدس.
-                  </p>
-                )}
               </motion.div>
             )}
 
@@ -6115,67 +6087,74 @@ export function LobbyScreen({
             )}
           </AnimatePresence>
 
-            {/* General Room Toggle (Timer) */}
-            <div className="pt-3.5 border-t border-white/[0.08] space-y-2.5">
-              <p className="text-xs font-bold text-slate-300">خيارات الغرفة والمؤقت</p>
+            {/* General Room Toggle (Timer) — hidden for games with their own dedicated clock/turn timer */}
+            {!isChessSelected && !isConnect4Selected && !isXoSelected && (
+              <div className="pt-3.5 border-t border-white/[0.08] space-y-2.5">
+                <p className="text-xs font-bold text-slate-300">خيارات الغرفة والمؤقت</p>
 
-              <div className="grid grid-cols-1 gap-2.5">
-                <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] px-3.5 py-3 flex items-center justify-between gap-3.5">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <Timer className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                    <div className="min-w-0 space-y-0.5">
-                      <span className="text-xs sm:text-[13px] font-bold text-white block leading-snug">
-                        المؤقت (التايمر)
-                      </span>
-                      <span className="text-[11px] text-slate-400 block leading-snug">
-                        {timerEnabled ? 'مفعّل لكل جولة' : 'مُلغى — اللعب بدون عد تنازلي'}
-                      </span>
+                <div className="grid grid-cols-1 gap-2.5">
+                  <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] px-3.5 py-3 flex items-center justify-between gap-3.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <Timer className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                      <div className="min-w-0 space-y-0.5">
+                        <span className="text-xs sm:text-[13px] font-bold text-white block leading-snug">
+                          المؤقت (التايمر)
+                        </span>
+                        <span className="text-[11px] text-slate-400 block leading-snug">
+                          {timerEnabled ? 'مفعّل لكل جولة' : 'مُلغى — اللعب بدون عد تنازلي'}
+                        </span>
+                      </div>
                     </div>
-                  </div>
 
-                  {isHost ? (
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={timerEnabled}
-                      onClick={() => onUpdateTimerEnabled(!timerEnabled)}
-                      className={`min-h-[34px] min-w-[74px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
-                        timerEnabled
-                          ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                          : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                      }`}
-                    >
-                      <span>{timerEnabled ? 'مفعّل' : 'مُلغى'}</span>
-                    </button>
-                  ) : (
-                    <span
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
-                        timerEnabled
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-amber-500/15 text-amber-300'
-                      }`}
-                    >
-                      {timerEnabled ? 'مفعّل' : 'مُلغى'}
-                    </span>
-                  )}
+                    {isHost ? (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={timerEnabled}
+                        onClick={() => onUpdateTimerEnabled(!timerEnabled)}
+                        className={`min-h-[34px] min-w-[74px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
+                          timerEnabled
+                            ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                            : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                        }`}
+                      >
+                        <span>{timerEnabled ? 'مفعّل' : 'مُلغى'}</span>
+                      </button>
+                    ) : (
+                      <span
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
+                          timerEnabled
+                            ? 'bg-emerald-500/15 text-emerald-300'
+                            : 'bg-amber-500/15 text-amber-300'
+                        }`}
+                      >
+                        {timerEnabled ? 'مفعّل' : 'مُلغى'}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Bottom Launch Bar: Alerts + Primary Start Game CTA */}
           <div className="px-4 py-3.5 sm:px-5 sm:py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-white/[0.08] bg-[#101218] flex flex-col gap-3 shrink-0">
-            {(error || (isHost && (needsMorePlayers || exceedsMaxPlayers))) && (
+            {(error || exceedsMaxPlayers || (isHost && needsMorePlayers)) && (
               <div
                 role="alert"
-                className="rounded-2xl bg-amber-400/10 border border-amber-400/30 p-2.5 space-y-2 text-xs text-amber-100"
+                className="rounded-2xl bg-amber-400/10 border border-amber-400/30 p-3 space-y-2 text-xs text-amber-100 min-w-0 overflow-hidden"
               >
-                <div className="flex items-start gap-2">
+                <div className="flex items-start gap-2 min-w-0">
                   <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                  <span className="leading-relaxed">
+                  <span className="leading-relaxed min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
                     {error ??
                       (exceedsMaxPlayers
-                        ? `الحد الأقصى لعدد اللاعبين في هذا النمط هو ${maxPlayersForSelectedGame} لاعبين (يوجد حالياً ${readyPlayersCount}). قم بطرد اللاعبين الزائدين أو غيّر نظام اللعب إلى التيم (٢ ضد ٢).`
+                        ? buildExceedsMaxPlayersMessage({
+                            gameId: room.selectedGameId,
+                            currentCount: readyPlayersCount,
+                            maxPlayers: maxPlayersForSelectedGame,
+                            billiardsSettings,
+                          })
                         : offlineHumanCount > 0
                           ? `تحتاج لعبة ${selectedGame.title} إلى ${requiredMinPlayers} لاعبين متصلين على الأقل (المتصلون حالياً ${readyPlayersCount}، و${offlineHumanCount} غير متصل).`
                           : `تحتاج لعبة ${selectedGame.title} إلى ${requiredMinPlayers} لاعبين على الأقل (يوجد حالياً ${players.length}).`)}
@@ -6270,16 +6249,18 @@ export function LobbyScreen({
                 </p>
                 <p
                   className={`text-[11px] truncate leading-tight mt-0.5 tabular-nums ${
-                    needsMorePlayers
+                    needsMorePlayers || exceedsMaxPlayers
                       ? 'text-amber-300 font-semibold'
                       : 'text-slate-400'
                   }`}
                 >
-                  {needsMorePlayers
-                    ? `ينقص ${Math.max(1, requiredMinPlayers - readyPlayersCount)} للبدء`
-                    : isHost
-                      ? 'اضغط لضبط الإعدادات'
-                      : 'بانتظار صاحب الغرفة'}
+                  {exceedsMaxPlayers
+                    ? `العدد زائد (${readyPlayersCount}/${maxPlayersForSelectedGame})`
+                    : needsMorePlayers
+                      ? `ينقص ${Math.max(1, requiredMinPlayers - readyPlayersCount)} للبدء`
+                      : isHost
+                        ? 'اضغط لضبط الإعدادات'
+                        : 'بانتظار صاحب الغرفة'}
                 </p>
               </div>
             </button>
@@ -6301,8 +6282,13 @@ export function LobbyScreen({
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.96 }}
-                  disabled={(needsMorePlayers && isAddingBot) || exceedsMaxPlayers}
+                  disabled={needsMorePlayers && isAddingBot}
                   onClick={() => {
+                    if (exceedsMaxPlayers) {
+                      sound.click();
+                      setMobileSettingsOpen(true);
+                      return;
+                    }
                     if (needsMorePlayers) {
                       sound.click();
                       const targetCount = isBilliardsSelected
@@ -6324,21 +6310,20 @@ export function LobbyScreen({
                       }
                       return;
                     }
-                    if (exceedsMaxPlayers) {
-                      setMobileSettingsOpen(true);
-                      return;
-                    }
                     onStartGame();
                   }}
                   className={`min-h-[42px] px-2.5 min-[380px]:px-3.5 rounded-xl font-display font-extrabold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
-                    needsMorePlayers
+                    exceedsMaxPlayers || needsMorePlayers
                       ? 'bg-amber-500/20 border border-amber-400/45 text-amber-200 hover:bg-amber-500/30'
-                      : exceedsMaxPlayers
-                        ? 'bg-zinc-800 border border-white/10 text-zinc-400 cursor-not-allowed'
-                        : 'bg-[#C81E2B] hover:bg-[#DC2626] text-white shadow-md shadow-[#C81E2B]/30'
+                      : 'bg-[#C81E2B] hover:bg-[#DC2626] text-white shadow-md shadow-[#C81E2B]/30'
                   }`}
                 >
-                  {needsMorePlayers ? (
+                  {exceedsMaxPlayers ? (
+                    <>
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>العدد زائد</span>
+                    </>
+                  ) : needsMorePlayers ? (
                     <>
                       <Bot className="w-4 h-4 shrink-0" />
                       <span>{isAddingBot ? 'جاري...' : 'إضافة بوت'}</span>

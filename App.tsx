@@ -331,8 +331,15 @@ export default function App() {
   const isCompactBoardPlaying =
     activeScreen === 'game' &&
     ((room?.selectedGameId === 'uno' && room?.unoGame?.phase === 'playing') ||
-      (room?.selectedGameId === 'connect4' && room?.connect4Game?.phase === 'playing') ||
-      (room?.selectedGameId === 'xo' && room?.xoGame?.phase === 'playing') ||
+      (room?.selectedGameId === 'shayeb' && room?.shayebGame?.phase === 'playing') ||
+      (room?.selectedGameId === 'spades' &&
+        (room?.spadesGame?.phase === 'bidding' ||
+          room?.spadesGame?.phase === 'playing')) ||
+      (room?.selectedGameId === 'connect4' &&
+        (room?.connect4Game?.phase === 'playing' ||
+          room?.connect4Game?.phase === 'round-end')) ||
+      (room?.selectedGameId === 'xo' &&
+        (room?.xoGame?.phase === 'playing' || room?.xoGame?.phase === 'round-end')) ||
       (room?.selectedGameId === 'chess' && room?.chessGame?.phase === 'playing') ||
       (room?.selectedGameId === 'with-or-against' &&
         (room?.withOrAgainstGame?.phase === 'voting' ||

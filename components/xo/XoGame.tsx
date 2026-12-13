@@ -244,7 +244,8 @@ export function XoGame({
     [board, isBusy, isMyTurn, onPlaceMark],
   );
 
-  // SVG winning strike-through coordinates in a 300x300 viewBox
+  // Gap-aware SVG winning strike-through coordinates in a 300x300 viewBox
+  // Matches the 3x3 grid (`gap-2.5` ≈ 10px on ~300px grid => cell = 93.33, centers at 46.67 / 150 / 253.33)
   const winningLineCoords = useMemo(() => {
     if (!game.winningCells || game.winningCells.length !== 3) return null;
     const first = game.winningCells[0];
@@ -253,11 +254,23 @@ export function XoGame({
     const c1 = first % 3;
     const r2 = Math.floor(last / 3);
     const c2 = last % 3;
+    const centers = [46.67, 150, 253.33];
+    const cx1 = centers[c1];
+    const cy1 = centers[r1];
+    const cx2 = centers[c2];
+    const cy2 = centers[r2];
+    const dx = cx2 - cx1;
+    const dy = cy2 - cy1;
+    const len = Math.hypot(dx, dy) || 1;
+    // Extend slightly beyond center points along the winning axis while staying comfortably inside cell borders
+    const overshoot = 15;
+    const ox = (dx / len) * overshoot;
+    const oy = (dy / len) * overshoot;
     return {
-      x1: c1 * 100 + 50,
-      y1: r1 * 100 + 50,
-      x2: c2 * 100 + 50,
-      y2: r2 * 100 + 50,
+      x1: cx1 - ox,
+      y1: cy1 - oy,
+      x2: cx2 + ox,
+      y2: cy2 + oy,
       slot: (board[first] === 2 ? 2 : 1) as 1 | 2,
     };
   }, [board, game.winningCells]);
@@ -337,7 +350,7 @@ export function XoGame({
 
     return (
       <div
-        className={`relative flex min-w-0 flex-1 items-center gap-2 rounded-2xl border px-2.5 py-2 transition-all sm:gap-3 sm:px-3.5 sm:py-2.5 ${
+        className={`relative flex min-w-0 items-center gap-2 rounded-2xl border px-2.5 py-2 transition-all sm:gap-2.5 sm:px-3 sm:py-2.5 ${
           isActive || isRoundWin
             ? style.cardActive
             : 'border-white/10 bg-[#151822]/90'
@@ -350,15 +363,15 @@ export function XoGame({
             {avatar.emoji}
           </div>
           <span
-            className={`absolute -bottom-1.5 -left-1.5 flex h-5 w-5 items-center justify-center rounded-md border text-[11px] font-black leading-none ${style.badgeBg}`}
+            className={`absolute -bottom-1 -right-1 flex h-[18px] w-[18px] items-center justify-center rounded-[6px] border text-[10px] font-black leading-none ring-2 ring-[#131620] ${style.badgeBg}`}
           >
             {style.symbol}
           </span>
         </div>
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1">
-            <span className="truncate text-xs font-black text-white sm:text-sm">
+          <div className="flex min-w-0 items-center gap-1">
+            <span className="truncate text-xs font-black text-white leading-snug sm:text-sm">
               {player?.name ?? 'لاعب'}
             </span>
             {player?.isBot && (
@@ -370,17 +383,23 @@ export function XoGame({
               </span>
             )}
           </div>
-          <div className="mt-1 flex items-center gap-1.5">
-            {Array.from({ length: game.targetWins }).map((_, i) => (
-              <span
-                key={i}
-                className={`h-2 w-4 rounded-full transition-all ${
-                  i < wins ? style.dotBg : 'bg-white/12'
-                }`}
-              />
-            ))}
-            <span className={`text-[11px] font-black tabular-nums ${style.textAccent}`}>
-              {wins}/{game.targetWins}
+          <div className="mt-1.5 flex items-center gap-1">
+            <div className="flex items-center gap-1">
+              {Array.from({ length: game.targetWins }).map((_, i) => (
+                <span
+                  key={i}
+                  className={`h-1.5 w-3.5 rounded-full transition-all sm:h-2 sm:w-4 ${
+                    i < wins ? style.dotBg : 'bg-white/12'
+                  }`}
+                />
+              ))}
+            </div>
+            <span
+              className={`mr-0.5 text-[11px] font-black leading-none tabular-nums ${style.textAccent}`}
+            >
+              <bdi dir="ltr">
+                {wins}/{game.targetWins}
+              </bdi>
             </span>
           </div>
         </div>
@@ -389,29 +408,31 @@ export function XoGame({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[440px] flex-col items-center justify-center gap-3 sm:gap-4">
-      {/* Compact Top Duel HUD */}
-      <div className="flex w-full items-stretch gap-2 sm:gap-3">
+    <div className="mx-auto flex w-full max-w-[432px] flex-col items-center justify-center gap-2.5 sm:gap-3.5">
+      {/* Compact Symmetric Top Duel HUD */}
+      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-1.5 sm:gap-2.5">
         {renderPlayerCard(p1, p1Id, 1)}
 
-        <div className="flex shrink-0 flex-col items-center justify-center rounded-2xl border border-white/10 bg-[#141720]/95 px-2.5 py-1.5 text-center sm:px-3.5">
-          <span className="text-[10px] font-bold text-zinc-400">
+        <div className="flex min-w-[74px] shrink-0 flex-col items-center justify-center rounded-2xl border border-white/10 bg-[#141720]/95 px-2 py-1.5 text-center sm:min-w-[88px] sm:px-3">
+          <span className="text-[10px] font-bold leading-tight text-zinc-400 tabular-nums whitespace-nowrap">
             جولة {game.roundNumber}
           </span>
-          <span className="text-sm font-black tabular-nums text-white sm:text-base">
-            {p1Wins} : {p2Wins}
-          </span>
+          <div className="my-0.5 flex items-center justify-center gap-1.5 text-sm font-black leading-none tabular-nums sm:text-base">
+            <span className={XO_SLOT_STYLE[1].textAccent}>{p1Wins}</span>
+            <span className="text-zinc-500">:</span>
+            <span className={XO_SLOT_STYLE[2].textAccent}>{p2Wins}</span>
+          </div>
           {timerSec !== null && game.phase === 'playing' ? (
             <span
-              className={`mt-0.5 inline-flex items-center gap-1 text-[11px] font-black tabular-nums ${
+              className={`inline-flex items-center gap-0.5 text-[10.5px] font-black leading-tight tabular-nums whitespace-nowrap ${
                 isTimerUrgent ? 'text-rose-400 animate-pulse' : 'text-zinc-300'
               }`}
             >
-              <Clock className="h-3 w-3" />
-              {timerSec}ث
+              <Clock className="h-3 w-3 shrink-0" />
+              <span>{timerSec}ث</span>
             </span>
           ) : (
-            <span className="mt-0.5 text-[10px] font-bold text-zinc-500">
+            <span className="text-[10px] font-bold leading-tight text-zinc-500 tabular-nums whitespace-nowrap">
               أفضل من {game.bestOf}
             </span>
           )}
@@ -422,40 +443,40 @@ export function XoGame({
 
       {/* Status & Turn Timer Strip */}
       <div className="w-full overflow-hidden rounded-xl border border-white/10 bg-[#141721]/90">
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 text-xs font-bold">
+        <div className="flex min-h-[38px] items-center justify-between gap-2 px-3 py-1.5 text-xs font-bold">
           {game.phase === 'playing' ? (
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <span
-                className={`flex h-5 w-5 items-center justify-center rounded-md border text-[11px] font-black ${XO_SLOT_STYLE[activeSlot].badgeBg}`}
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] font-black leading-none ${XO_SLOT_STYLE[activeSlot].badgeBg}`}
               >
                 {XO_SLOT_STYLE[activeSlot].symbol}
               </span>
-              <span className="text-zinc-100">
+              <span className="truncate text-zinc-100">
                 {isMyTurn
                   ? `دورك الآن — ضع علامة ${XO_SLOT_STYLE[mySlot].symbol}`
                   : isSpectator
-                    ? `دور ${activePlayer?.name ?? 'اللاعب'} (وضع المشاهدة)`
+                    ? `دور ${activePlayer?.name ?? 'اللاعب'} (مشاهدة)`
                     : `دور ${activePlayer?.name ?? 'المنافس'}...`}
               </span>
             </div>
           ) : game.isDraw ? (
-            <div className="flex items-center gap-2 text-amber-300">
-              <Equal className="h-4 w-4" />
-              <span>تعادل! لا فائز في هذه الجولة</span>
+            <div className="flex min-w-0 items-center gap-2 text-amber-300">
+              <Equal className="h-4 w-4 shrink-0" />
+              <span className="truncate">تعادل في الجولة {game.roundNumber}</span>
             </div>
           ) : (
-            <div className="flex items-center gap-2 text-emerald-300">
-              <Crown className="h-4 w-4 text-amber-400" />
-              <span>
+            <div className="flex min-w-0 items-center gap-2 text-emerald-300">
+              <Crown className="h-4 w-4 shrink-0 text-amber-400" />
+              <span className="truncate">
                 {roundWinner
                   ? `فاز ${roundWinner.name} بالجولة ${game.roundNumber}!`
-                  : 'انتهت الجولة!'}
+                  : `انتهت الجولة ${game.roundNumber}`}
               </span>
             </div>
           )}
 
           {game.draws > 0 && (
-            <span className="shrink-0 text-[10px] font-bold text-zinc-400">
+            <span className="shrink-0 text-[11px] font-bold text-zinc-400 tabular-nums whitespace-nowrap">
               تعادل: {game.draws}
             </span>
           )}
@@ -477,56 +498,57 @@ export function XoGame({
         )}
       </div>
 
-      {/* 3x3 Sculpted XO Arena */}
-      <div className="relative mx-auto aspect-square w-full max-w-[330px] rounded-[26px] border border-white/12 bg-gradient-to-b from-[#171B27] to-[#10131C] p-3 shadow-[0_22px_50px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.12)] sm:max-w-[370px] sm:p-4">
-        <div
-          dir="ltr"
-          className="relative grid h-full w-full grid-cols-3 grid-rows-3 gap-2.5 sm:gap-3"
-        >
-          {board.map((cell: XoCell, idx: number) => {
-            const isEmpty = cell === 0;
-            const canClick = isMyTurn && isEmpty && !isBusy;
-            const isWinningCell = winningSet.has(idx);
-            const hasWinner = winningSet.size === 3;
-            const isHovered = canClick && hoveredCell === idx;
+      {/* 3x3 Sculpted XO Arena — Inner aspect-square + absolute grid prevents iOS Safari row stretching */}
+      <div className="mx-auto w-full max-w-[min(86vw,43dvh,328px)] rounded-[24px] border border-white/12 bg-gradient-to-b from-[#171B27] to-[#10131C] p-3 shadow-[0_20px_48px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.12)] sm:max-w-[min(86vw,48dvh,364px)] sm:rounded-[26px] sm:p-3.5">
+        <div dir="ltr" className="relative aspect-square w-full">
+          <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 gap-2.5 sm:gap-3">
+            {board.map((cell: XoCell, idx: number) => {
+              const isEmpty = cell === 0;
+              const canClick = isMyTurn && isEmpty && !isBusy;
+              const isWinningCell = winningSet.has(idx);
+              const hasWinner = winningSet.size === 3;
+              const isHovered = canClick && hoveredCell === idx;
 
-            return (
-              <motion.button
-                key={idx}
-                type="button"
-                disabled={!canClick}
-                whileTap={canClick ? { scale: 0.94 } : undefined}
-                onMouseEnter={() => canClick && setHoveredCell(idx)}
-                onMouseLeave={() =>
-                  setHoveredCell((prev) => (prev === idx ? null : prev))
-                }
-                onClick={() => void handleCellClick(idx)}
-                aria-label={`الخانة ${idx + 1}`}
-                className={`relative flex items-center justify-center rounded-2xl border transition-all duration-150 focus:outline-none ${
-                  isWinningCell && cell !== 0
-                    ? XO_SLOT_STYLE[cell].cellWin
-                    : canClick
-                      ? 'cursor-pointer border-white/10 bg-[#1B2030] hover:border-white/25 hover:bg-[#22283B] active:bg-[#262D42]'
-                      : 'cursor-default border-white/8 bg-[#151925]'
-                } ${hasWinner && !isWinningCell ? 'opacity-40' : 'opacity-100'}`}
-              >
-                {cell === 1 && <AnimatedXMark />}
-                {cell === 2 && <AnimatedOMark />}
-                {isHovered && mySlot === 1 && <AnimatedXMark ghost />}
-                {isHovered && mySlot === 2 && <AnimatedOMark ghost />}
-              </motion.button>
-            );
-          })}
+              return (
+                <motion.button
+                  key={idx}
+                  type="button"
+                  disabled={!canClick}
+                  whileTap={canClick ? { scale: 0.94 } : undefined}
+                  onMouseEnter={() => canClick && setHoveredCell(idx)}
+                  onMouseLeave={() =>
+                    setHoveredCell((prev) => (prev === idx ? null : prev))
+                  }
+                  onClick={() => void handleCellClick(idx)}
+                  aria-label={`الخانة ${idx + 1}`}
+                  className={`relative flex h-full w-full min-h-0 min-w-0 items-center justify-center rounded-2xl border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
+                    isWinningCell && cell !== 0
+                      ? XO_SLOT_STYLE[cell].cellWin
+                      : canClick
+                        ? 'cursor-pointer border-white/10 bg-[#1B2030] hover:border-white/25 hover:bg-[#22283B] active:bg-[#262D42]'
+                        : 'cursor-default border-white/8 bg-[#151925]'
+                  } ${hasWinner && !isWinningCell ? 'opacity-40' : 'opacity-100'}`}
+                >
+                  {cell === 1 && <AnimatedXMark />}
+                  {cell === 2 && <AnimatedOMark />}
+                  {isHovered && mySlot === 1 && <AnimatedXMark ghost />}
+                  {isHovered && mySlot === 2 && <AnimatedOMark ghost />}
+                </motion.button>
+              );
+            })}
+          </div>
 
-          {/* Animated SVG Winning Strike-Through Line */}
+          {/* Animated SVG Winning Strike-Through Line — Exact same inset-0 box as 3x3 grid */}
           {winningLineCoords && (
             <svg
               viewBox="0 0 300 300"
+              preserveAspectRatio="none"
               className="pointer-events-none absolute inset-0 z-20 h-full w-full overflow-visible"
+              aria-hidden="true"
             >
               <defs>
                 <filter id="xo-win-glow" x="-30%" y="-30%" width="160%" height="160%">
-                  <feGaussianBlur stdDeviation="5" result="blur" />
+                  <feGaussianBlur stdDeviation="4.5" result="blur" />
                   <feMerge>
                     <feMergeNode in="blur" />
                     <feMergeNode in="SourceGraphic" />
@@ -539,12 +561,12 @@ export function XoGame({
                 x2={winningLineCoords.x2}
                 y2={winningLineCoords.y2}
                 stroke="#FFFFFF"
-                strokeWidth="10"
+                strokeWidth="9"
                 strokeLinecap="round"
                 filter="url(#xo-win-glow)"
                 initial={{ pathLength: 0, opacity: 0 }}
-                animate={{ pathLength: 1, opacity: 0.95 }}
-                transition={{ duration: 0.36, ease: 'easeOut' }}
+                animate={{ pathLength: 1, opacity: 0.78 }}
+                transition={{ duration: 0.34, ease: 'easeOut' }}
               />
               <motion.line
                 x1={winningLineCoords.x1}
@@ -556,7 +578,7 @@ export function XoGame({
                 strokeLinecap="round"
                 initial={{ pathLength: 0, opacity: 0 }}
                 animate={{ pathLength: 1, opacity: 1 }}
-                transition={{ duration: 0.36, delay: 0.04, ease: 'easeOut' }}
+                transition={{ duration: 0.34, delay: 0.04, ease: 'easeOut' }}
               />
             </svg>
           )}
@@ -568,30 +590,31 @@ export function XoGame({
         {(game.phase === 'round-end' ||
           (game.phase === 'finished' && showBoardOnFinish)) && (
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            className="flex w-full flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/12 bg-[#161924]/95 px-4 py-3 shadow-xl"
+            exit={{ opacity: 0, y: 6 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="flex w-full items-center justify-between gap-2.5 rounded-2xl border border-white/12 bg-[#161924]/95 px-3 py-2.5 shadow-xl sm:px-4 sm:py-3"
           >
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300 sm:h-9 sm:w-9">
                 {game.isDraw ? (
-                  <Equal className="h-5 w-5" />
+                  <Equal className="h-4 w-4 sm:h-5 sm:w-5" />
                 ) : (
-                  <Trophy className="h-5 w-5" />
+                  <Trophy className="h-4 w-4 sm:h-5 sm:w-5" />
                 )}
               </div>
-              <div>
-                <p className="text-sm font-black text-white">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-black text-white leading-snug sm:text-sm">
                   {game.isDraw
-                    ? 'تعادل في هذه الجولة!'
+                    ? 'جولة متعادلة!'
                     : roundWinner
                       ? `فاز ${roundWinner.name} بالجولة ${game.roundNumber}`
                       : 'انتهت الجولة'}
                 </p>
-                <p className="text-[11px] font-semibold text-zinc-400">
+                <p className="truncate text-[11px] font-semibold text-zinc-400 leading-snug">
                   {game.phase === 'finished'
-                    ? 'يمكنك العودة لمنصة التتويج أو بدء مباراة جديدة'
+                    ? 'عد لمنصة التتويج أو ابدأ مباراة جديدة'
                     : isHost
                       ? 'الجولة التالية تبدّل البادئ تلقائياً'
                       : 'بانتظار صاحب الغرفة لبدء الجولة التالية...'}
@@ -599,47 +622,51 @@ export function XoGame({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              {game.phase === 'finished' ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setShowBoardOnFinish(false)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-[#0B0C10] transition hover:bg-amber-300"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    منصة التتويج
-                  </button>
-                  {isHost && (
+            {(game.phase === 'finished' || isHost) && (
+              <div className="flex shrink-0 items-center gap-1.5">
+                {game.phase === 'finished' ? (
+                  <>
                     <button
                       type="button"
-                      onClick={() => void onRestartGame()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-white/8 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-white/14"
+                      onClick={() => setShowBoardOnFinish(false)}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-black text-[#0B0C10] whitespace-nowrap transition hover:bg-amber-300 cursor-pointer"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      مباراة جديدة
+                      <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                      <span>التتويج</span>
                     </button>
-                  )}
-                </>
-              ) : isHost ? (
-                <button
-                  type="button"
-                  onClick={() => void onNextRound()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#E12D39] px-4 py-2.5 text-xs font-black text-white shadow-lg shadow-[#E12D39]/25 transition hover:bg-[#F03E4A]"
-                >
-                  الجولة التالية
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                </button>
-              ) : null}
-            </div>
+                    {isHost && (
+                      <button
+                        type="button"
+                        onClick={() => void onRestartGame()}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/12 bg-white/8 px-3 py-2 text-xs font-bold text-white whitespace-nowrap transition hover:bg-white/14 cursor-pointer"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                        <span>جديدة</span>
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void onNextRound()}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#E12D39] px-3.5 py-2 text-xs font-black text-white whitespace-nowrap shadow-lg shadow-[#E12D39]/25 transition hover:bg-[#F03E4A] cursor-pointer"
+                  >
+                    <span>الجولة التالية</span>
+                    <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+                  </button>
+                )}
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
 
       {isSpectator && game.phase === 'playing' && (
         <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400">
-          <Users className="h-3.5 w-3.5" />
-          <span>أنت تشاهد المواجهة المباشرة بين {p1?.name ?? 'لاعب ١'} و{p2?.name ?? 'لاعب ٢'}</span>
+          <Users className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">
+            تشاهد المواجهة بين {p1?.name ?? 'لاعب ١'} و{p2?.name ?? 'لاعب ٢'}
+          </span>
         </div>
       )}
     </div>

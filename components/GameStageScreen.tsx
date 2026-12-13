@@ -987,7 +987,7 @@ export function GameStageScreen({
     );
   } else if (room.selectedGameId === 'connect4' && room.connect4Game) {
     stageContent = (
-      <div className="flex-1 flex flex-col justify-center px-3 py-2 sm:px-6 sm:py-4">
+      <div className="flex-1 min-h-0 flex flex-col justify-center px-3 py-2 sm:px-6 sm:py-4">
         <Connect4Game
           room={room}
           game={room.connect4Game}
@@ -1004,7 +1004,7 @@ export function GameStageScreen({
     );
   } else if (room.selectedGameId === 'xo' && room.xoGame) {
     stageContent = (
-      <div className="flex-1 flex flex-col justify-center px-3 py-2 sm:px-6 sm:py-4">
+      <div className="flex-1 min-h-0 flex flex-col justify-center px-3 py-2 sm:px-6 sm:py-4">
         <XoGame
           room={room}
           game={room.xoGame}
@@ -1021,7 +1021,7 @@ export function GameStageScreen({
     );
   } else if (room.selectedGameId === 'chess' && room.chessGame) {
     stageContent = (
-      <div className="flex-1 flex flex-col justify-center px-2 py-1.5 sm:px-6 sm:py-3">
+      <div className="flex-1 min-h-0 flex flex-col justify-center px-2 py-1.5 sm:px-6 sm:py-3">
         <ChessGame
           room={room}
           game={room.chessGame}
@@ -1038,7 +1038,7 @@ export function GameStageScreen({
     );
   } else if (room.selectedGameId === 'with-or-against' && room.withOrAgainstGame) {
     stageContent = (
-      <div className="flex-1 flex flex-col justify-center px-2.5 py-2 sm:px-6 sm:py-4">
+      <div className="flex-1 min-h-0 flex flex-col justify-center px-2.5 py-2 sm:px-6 sm:py-4">
         <WithOrAgainstGame
           room={room}
           game={room.withOrAgainstGame}
@@ -1508,8 +1508,15 @@ export function GameStageScreen({
       {isHost && !(room.selectedGameId === 'codenames' && room.codenamesGame) && (() => {
         const isUnoPlayingBar =
           (room.selectedGameId === 'uno' && room.unoGame?.phase === 'playing') ||
-          (room.selectedGameId === 'connect4' && room.connect4Game?.phase === 'playing') ||
-          (room.selectedGameId === 'xo' && room.xoGame?.phase === 'playing') ||
+          (room.selectedGameId === 'shayeb' && room.shayebGame?.phase === 'playing') ||
+          (room.selectedGameId === 'spades' &&
+            (room.spadesGame?.phase === 'bidding' ||
+              room.spadesGame?.phase === 'playing')) ||
+          (room.selectedGameId === 'connect4' &&
+            (room.connect4Game?.phase === 'playing' ||
+              room.connect4Game?.phase === 'round-end')) ||
+          (room.selectedGameId === 'xo' &&
+            (room.xoGame?.phase === 'playing' || room.xoGame?.phase === 'round-end')) ||
           (room.selectedGameId === 'chess' && room.chessGame?.phase === 'playing') ||
           (room.selectedGameId === 'with-or-against' &&
             (room.withOrAgainstGame?.phase === 'voting' ||
@@ -1701,8 +1708,15 @@ export function GameStageScreen({
       )}
 
       {(room.selectedGameId === 'uno' && room.unoGame?.phase === 'playing') ||
-      (room.selectedGameId === 'connect4' && room.connect4Game?.phase === 'playing') ||
-      (room.selectedGameId === 'xo' && room.xoGame?.phase === 'playing') ||
+      (room.selectedGameId === 'connect4' &&
+        (room.connect4Game?.phase === 'playing' ||
+          room.connect4Game?.phase === 'round-end')) ||
+      (room.selectedGameId === 'shayeb' && room.shayebGame?.phase === 'playing') ||
+      (room.selectedGameId === 'spades' &&
+        (room.spadesGame?.phase === 'bidding' ||
+          room.spadesGame?.phase === 'playing')) ||
+      (room.selectedGameId === 'xo' &&
+        (room.xoGame?.phase === 'playing' || room.xoGame?.phase === 'round-end')) ||
       (room.selectedGameId === 'chess' && room.chessGame?.phase === 'playing') ||
       (room.selectedGameId === 'with-or-against' &&
         (room.withOrAgainstGame?.phase === 'voting' ||

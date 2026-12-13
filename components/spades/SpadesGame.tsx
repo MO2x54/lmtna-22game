@@ -3,7 +3,6 @@ import {
   ArrowRight,
   Bot,
   Crown,
-  RotateCcw,
   Spade,
   Sparkles,
 } from 'lucide-react';
@@ -18,11 +17,14 @@ import { sound } from '../../lib/sound';
 import type {
   Player,
   RoomState,
-  SpadesCard,
   SpadesGameState,
-  SpadesSuit,
 } from '../../types/game';
 import { WinnerPodium, type PodiumEntry } from '../WinnerPodium';
+import { StandardPlayingCard } from '../cards/PlayingCardCenterArt';
+import {
+  PlayingCardFannedHand,
+  type FannedPlayingCardItem,
+} from '../cards/PlayingCardFannedHand';
 
 interface SpadesGameProps {
   room: RoomState;
@@ -35,62 +37,6 @@ interface SpadesGameProps {
   onNextRound: () => Promise<void> | void;
   onRestartGame: () => Promise<void> | void;
   onReturnToLobby: () => void;
-}
-
-const SUIT_INFO: Record<SpadesSuit, { symbol: string; textClass: string }> = {
-  spades: { symbol: '♠', textClass: 'text-slate-900' },
-  hearts: { symbol: '♥', textClass: 'text-rose-600' },
-  diamonds: { symbol: '♦', textClass: 'text-rose-600' },
-  clubs: { symbol: '♣', textClass: 'text-slate-900' },
-};
-
-function SpadesCardTile({
-  card,
-  playable = false,
-  dimmed = false,
-  onClick,
-}: {
-  card: SpadesCard;
-  playable?: boolean;
-  dimmed?: boolean;
-  onClick?: () => void;
-}) {
-  const info = SUIT_INFO[card.suit];
-  const isSpade = card.suit === 'spades';
-
-  return (
-    <motion.button
-      type="button"
-      disabled={!playable}
-      whileHover={playable ? { y: -8 } : undefined}
-      whileTap={playable ? { scale: 0.96 } : undefined}
-      onClick={onClick}
-      dir="ltr"
-      className={`w-14 h-22 sm:w-16 sm:h-24 rounded-2xl border-2 p-2 flex flex-col justify-between shadow-md select-none shrink-0 transition-all ${
-        isSpade
-          ? 'bg-gradient-to-br from-slate-100 to-amber-50'
-          : 'bg-gradient-to-br from-white to-slate-100'
-      } ${
-        playable
-          ? 'border-amber-400 hover:border-amber-300 ring-2 ring-amber-400/30 cursor-pointer'
-          : dimmed
-            ? 'border-slate-300/60 opacity-45 cursor-not-allowed'
-            : 'border-slate-300 cursor-default'
-      }`}
-    >
-      <div className={`flex items-center justify-between text-xs font-mono font-extrabold leading-none ${info.textClass}`}>
-        <span>{card.rank}</span>
-        <span>{info.symbol}</span>
-      </div>
-      <span className={`text-xl sm:text-2xl text-center leading-none ${info.textClass}`}>
-        {info.symbol}
-      </span>
-      <div className={`flex items-center justify-between text-xs font-mono font-extrabold leading-none rotate-180 ${info.textClass}`}>
-        <span>{card.rank}</span>
-        <span>{info.symbol}</span>
-      </div>
-    </motion.button>
-  );
 }
 
 export function SpadesGame({
@@ -125,6 +71,20 @@ export function SpadesGame({
 
   const team0Ids = [game.turnOrder[0], game.turnOrder[2]].filter(Boolean);
   const team1Ids = [game.turnOrder[1], game.turnOrder[3]].filter(Boolean);
+
+  const fannedHandCards: FannedPlayingCardItem[] = useMemo(() => {
+    return myHand.map((card) => {
+      const canPlay = legalCardIds.has(card.id);
+      const dimmed = game.phase === 'playing' && isMyTurn && !canPlay;
+      return {
+        id: card.id,
+        rank: card.rank,
+        suit: card.suit,
+        isPlayable: canPlay,
+        isDimmed: dimmed,
+      };
+    });
+  }, [myHand, legalCardIds, game.phase, isMyTurn]);
 
   const handleBid = async (bid: number) => {
     if (game.phase !== 'bidding' || !isMyTurn || isBusy) return;
@@ -174,141 +134,15 @@ export function SpadesGame({
     }
   };
 
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -10 }}
-      className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6"
-    >
-      {/* Header */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-3xl bg-[#15171E] border border-white/[0.08] px-5 py-4">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
-            <Spade className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="font-display font-extrabold text-xl text-white">سبيدس</h1>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#0F1117] border border-white/10 text-xs font-mono font-bold text-amber-300 tabular-nums">
-                جولة {game.roundNumber} · الهدف {game.targetScore}
-              </span>
-              {game.spadesBroken && (
-                <span className="px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/30 text-[11px] font-bold text-amber-200">
-                  تم كسر البستوني ♠
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-400 tabular-nums">
-              اللفات المكتملة: {game.completedTricksCount} / 13
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          {isHost && game.phase === 'finished' && (
-            <button
-              type="button"
-              onClick={onRestartGame}
-              className="min-h-[40px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>مباراة جديدة</span>
-            </button>
-          )}
-        </div>
-      </header>
-
-      {/* Teams Scoreboard */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {[
-          { idx: 0 as const, label: 'الفريق الأول', ids: team0Ids },
-          { idx: 1 as const, label: 'الفريق الثاني', ids: team1Ids },
-        ].map((team) => {
-          const isMine = myTeam === team.idx;
-          return (
-            <div
-              key={team.idx}
-              className={`rounded-2xl p-4 border flex items-center justify-between gap-3 ${
-                isMine
-                  ? 'bg-amber-400/10 border-amber-400/35'
-                  : 'bg-[#15171E] border-white/[0.08]'
-              }`}
-            >
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-display font-bold text-sm text-white">
-                    {team.label}
-                  </span>
-                  {isMine && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-400/20 text-amber-200">
-                      فريقك
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-slate-300 truncate">
-                  {team.ids.map((id) => playersMap[id]?.name ?? 'لاعب').join(' و ')}
-                </p>
-              </div>
-
-              <div className="text-left shrink-0">
-                <p className="font-mono font-extrabold text-2xl text-amber-300 tabular-nums">
-                  {game.teamScores[team.idx]}
-                </p>
-                <p className="text-[11px] text-slate-400 tabular-nums">
-                  الأكياس: {game.teamBags[team.idx]}/10
-                </p>
-              </div>
-            </div>
-          );
-        })}
-      </section>
-
-      {/* 4 Seats Status */}
-      <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {game.turnOrder.map((pid) => {
-          const p = playersMap[pid];
-          const avatar = getAvatarById(p?.avatarId ?? 'fox');
-          const isTurn = activeTurnId === pid;
-          const bid = game.bids[pid];
-          const won = game.tricksWon[pid] ?? 0;
-
-          return (
-            <div
-              key={pid}
-              className={`rounded-2xl p-3 border space-y-1.5 ${
-                isTurn
-                  ? 'bg-amber-400/15 border-amber-400'
-                  : 'bg-[#15171E] border-white/[0.08]'
-              }`}
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className={`w-8 h-8 rounded-xl ${avatar.bgClass} flex items-center justify-center text-base shrink-0`}
-                >
-                  {avatar.emoji}
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1">
-                    <span className="text-xs font-bold text-white truncate">
-                      {p?.name ?? 'لاعب'}
-                    </span>
-                    {p?.isBot && <Bot className="w-3 h-3 text-cyan-300 shrink-0" />}
-                  </div>
-                  <p className="text-[11px] text-slate-400 tabular-nums">
-                    {typeof bid === 'number'
-                      ? `الرهان: ${bid === 0 ? 'نيل (0)' : bid} · اللفات: ${won}`
-                      : 'لم يراهن بعد'}
-                  </p>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </section>
-
-      {/* Main Stage */}
-      {game.phase === 'finished' && game.roundSummary ? (
+  // Finished or Round Results screen (can scroll normally outside compact viewport lock)
+  if (game.phase === 'finished' && game.roundSummary) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -10 }}
+        className="max-w-5xl mx-auto px-3.5 sm:px-6 py-4 sm:py-7 space-y-4"
+      >
         <WinnerPodium
           title={`فاز ${game.winnerTeamIndex === 0 ? 'الفريق الأول' : 'الفريق الثاني'} بالمباراة!`}
           subtitle={`النتيجة النهائية بعد ${game.roundNumber} جولات`}
@@ -320,11 +154,11 @@ export function SpadesGame({
           onPlayAgain={onRestartGame}
           onReturnToLobby={onReturnToLobby}
           extraContent={
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
               {game.roundSummary.teams.map((t) => (
                 <div
                   key={t.teamIndex}
-                  className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 space-y-2 text-sm"
+                  className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-3.5 space-y-1.5 text-sm"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-display font-bold text-white">
@@ -332,7 +166,7 @@ export function SpadesGame({
                     </span>
                     <span
                       dir="ltr"
-                      className={`font-mono font-extrabold ${
+                      className={`font-mono font-extrabold tabular-nums ${
                         t.totalDelta >= 0 ? 'text-emerald-300' : 'text-rose-300'
                       }`}
                     >
@@ -350,15 +184,26 @@ export function SpadesGame({
             </div>
           }
         />
-      ) : game.phase === 'round-results' && game.roundSummary ? (
-        <section className="rounded-3xl bg-[#15171E] border border-amber-400/30 p-6 space-y-5">
+      </motion.div>
+    );
+  }
+
+  if (game.phase === 'round-results' && game.roundSummary) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -10 }}
+        className="max-w-4xl mx-auto px-3.5 sm:px-6 py-4 sm:py-7"
+      >
+        <section className="rounded-3xl bg-[#15171E] border border-amber-400/30 p-5 sm:p-6 space-y-5">
           <div className="text-center space-y-1">
-            <h2 className="font-display font-extrabold text-2xl text-white">
+            <h2 className="font-display font-extrabold text-xl sm:text-2xl text-white">
               {`نتيجة الجولة ${game.roundSummary.roundNumber}`}
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             {game.roundSummary.teams.map((t) => (
               <div
                 key={t.teamIndex}
@@ -370,7 +215,7 @@ export function SpadesGame({
                   </span>
                   <span
                     dir="ltr"
-                    className={`font-mono font-extrabold ${
+                    className={`font-mono font-extrabold tabular-nums ${
                       t.totalDelta >= 0 ? 'text-emerald-300' : 'text-rose-300'
                     }`}
                   >
@@ -387,13 +232,13 @@ export function SpadesGame({
             ))}
           </div>
 
-          <div className="flex justify-center gap-3 pt-2">
+          <div className="flex justify-center gap-3 pt-1">
             {isHost ? (
               <>
                 <button
                   type="button"
                   onClick={onNextRound}
-                  className="min-h-[46px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  className="min-h-[44px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>الجولة التالية</span>
@@ -401,7 +246,7 @@ export function SpadesGame({
                 <button
                   type="button"
                   onClick={onReturnToLobby}
-                  className="min-h-[46px] px-6 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] text-white font-display font-bold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  className="min-h-[44px] px-5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] text-white font-display font-bold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <ArrowRight className="w-4 h-4" />
                   <span>رجوع للغرفة</span>
@@ -414,105 +259,253 @@ export function SpadesGame({
             )}
           </div>
         </section>
-      ) : (
-        <div className="space-y-3 sm:space-y-5">
-          {/* Bidding Panel or Trick Table */}
-          {game.phase === 'bidding' ? (
-            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-3.5 sm:p-6 space-y-3.5 sm:space-y-4 text-center">
-              <h2 className="font-display font-bold text-base sm:text-lg text-white">
-                {isMyTurn
-                  ? 'دورك للمزايدة — كم لفة تتوقع أن تفوز بها؟'
-                  : `بانتظار ${playersMap[activeTurnId ?? '']?.name ?? '...'} لإعلان رهانه`}
-              </h2>
+      </motion.div>
+    );
+  }
 
-              {isMyTurn && (
-                <div className="flex flex-wrap items-center justify-center gap-2 max-w-xl mx-auto">
-                  {Array.from({ length: 14 }).map((_, bid) => (
-                    <button
-                      key={bid}
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleBid(bid)}
-                      className={`min-w-[46px] h-11 sm:h-12 px-3 rounded-xl border font-mono font-bold text-sm transition-colors cursor-pointer ${
-                        bid === 0
-                          ? 'bg-rose-500/15 border-rose-400/40 text-rose-200 hover:bg-rose-500/25'
-                          : 'bg-[#0F1117] border-white/10 text-white hover:border-amber-400 hover:text-amber-300'
-                      }`}
-                    >
-                      {bid === 0 ? 'نيل 0' : bid}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </section>
-          ) : (
-            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-3.5 sm:p-6 space-y-3 sm:space-y-4">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <h2 className="font-display font-bold text-sm sm:text-base text-white">
-                  {isMyTurn
-                    ? 'دورك للعب ورقة على الطاولة'
-                    : `الدور الآن: ${playersMap[activeTurnId ?? '']?.name ?? '...'}`}
-                </h2>
-                {game.lastCompletedTrick && (
-                  <span className="text-xs text-emerald-300 flex items-center gap-1">
-                    <Crown className="w-3.5 h-3.5" />
-                    <span>
-                      فاز باللفة السابقة: {playersMap[game.lastCompletedTrick.winnerId]?.name ?? 'لاعب'}
+  // Active Single-Screen 100dvh Table (Bidding & Playing)
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -6 }}
+      className="flex-1 min-h-0 w-full max-w-5xl mx-auto px-2 sm:px-5 py-1.5 sm:py-3 flex flex-col gap-1.5 sm:gap-2.5 overflow-hidden"
+    >
+      {/* Row 1: Compact Scoreboard & Round HUD */}
+      <header className="shrink-0 grid grid-cols-12 items-center gap-1.5 sm:gap-2.5 rounded-2xl bg-[#15171E] border border-white/[0.08] px-2.5 py-1.5 sm:px-4 sm:py-2">
+        {/* Team 0 */}
+        <div
+          className={`col-span-4 rounded-xl px-2 py-1 sm:px-3 sm:py-1.5 border flex items-center justify-between gap-1.5 min-w-0 ${
+            myTeam === 0
+              ? 'bg-amber-400/12 border-amber-400/40'
+              : 'bg-[#0F1117] border-white/[0.06]'
+          }`}
+        >
+          <div className="min-w-0">
+            <p className="font-display font-bold text-[10px] sm:text-xs text-white truncate">
+              فريق 1{myTeam === 0 ? ' (أنت)' : ''}
+            </p>
+            <p className="hidden sm:block text-[10px] text-slate-400 truncate">
+              {team0Ids.map((id) => playersMap[id]?.name ?? 'لاعب').join(' و ')}
+            </p>
+          </div>
+          <div className="text-left shrink-0">
+            <span className="font-mono font-extrabold text-sm sm:text-lg text-amber-300 tabular-nums leading-none block">
+              {game.teamScores[0]}
+            </span>
+            <span className="text-[9px] text-slate-400 tabular-nums leading-none">
+              كيس {game.teamBags[0]}/10
+            </span>
+          </div>
+        </div>
+
+        {/* Center Match Pill */}
+        <div className="col-span-4 flex flex-col items-center justify-center text-center min-w-0">
+          <div className="flex items-center gap-1 text-[11px] sm:text-xs font-display font-extrabold text-white">
+            <Spade className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="tabular-nums">ج{game.roundNumber}</span>
+            <span className="text-slate-500">·</span>
+            <span className="text-amber-300 tabular-nums">
+              {game.completedTricksCount}/13
+            </span>
+          </div>
+          <span className="text-[9px] sm:text-[11px] text-slate-400 tabular-nums truncate max-w-full">
+            {game.spadesBroken ? 'تم كسر البستوني ♠' : `الهدف ${game.targetScore}`}
+          </span>
+        </div>
+
+        {/* Team 1 */}
+        <div
+          className={`col-span-4 rounded-xl px-2 py-1 sm:px-3 sm:py-1.5 border flex items-center justify-between gap-1.5 min-w-0 ${
+            myTeam === 1
+              ? 'bg-amber-400/12 border-amber-400/40'
+              : 'bg-[#0F1117] border-white/[0.06]'
+          }`}
+        >
+          <div className="min-w-0">
+            <p className="font-display font-bold text-[10px] sm:text-xs text-white truncate">
+              فريق 2{myTeam === 1 ? ' (أنت)' : ''}
+            </p>
+            <p className="hidden sm:block text-[10px] text-slate-400 truncate">
+              {team1Ids.map((id) => playersMap[id]?.name ?? 'لاعب').join(' و ')}
+            </p>
+          </div>
+          <div className="text-left shrink-0">
+            <span className="font-mono font-extrabold text-sm sm:text-lg text-amber-300 tabular-nums leading-none block">
+              {game.teamScores[1]}
+            </span>
+            <span className="text-[9px] text-slate-400 tabular-nums leading-none">
+              كيس {game.teamBags[1]}/10
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {/* Row 2: 4 Compact Player Seats in a Single Row */}
+      <section className="shrink-0 grid grid-cols-4 gap-1.5 sm:gap-2.5">
+        {game.turnOrder.map((pid) => {
+          const p = playersMap[pid];
+          const avatar = getAvatarById(p?.avatarId ?? 'fox');
+          const isTurn = activeTurnId === pid;
+          const bid = game.bids[pid];
+          const won = game.tricksWon[pid] ?? 0;
+
+          return (
+            <div
+              key={pid}
+              className={`rounded-xl sm:rounded-2xl px-2 py-1.5 sm:px-3 sm:py-2 border transition-colors min-w-0 ${
+                isTurn
+                  ? 'bg-amber-400/15 border-amber-400 shadow-sm shadow-amber-500/15'
+                  : 'bg-[#15171E] border-white/[0.08]'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <span
+                  className={`w-6 h-6 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl ${avatar.bgClass} flex items-center justify-center text-xs sm:text-base shrink-0`}
+                >
+                  {avatar.emoji}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-0.5 min-w-0">
+                    <span className="text-[10px] sm:text-xs font-bold text-white truncate">
+                      {p?.name ?? 'لاعب'}
                     </span>
-                  </span>
-                )}
-              </div>
-
-              <div className="min-h-[112px] sm:min-h-[130px] rounded-2xl bg-[#0F1117] border border-white/[0.06] p-3 sm:p-4 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
-                {game.currentTrick.length === 0 ? (
-                  <p className="text-xs sm:text-sm text-slate-400">
-                    طاولة فارغة — ابدأ اللفة بلعب ورقة مناسبة.
+                    {p?.isBot && (
+                      <Bot className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-cyan-300 shrink-0" />
+                    )}
+                  </div>
+                  <p className="text-[9px] sm:text-[11px] text-slate-400 tabular-nums truncate leading-tight">
+                    {typeof bid === 'number'
+                      ? `${won}/${bid === 0 ? 'نيل' : bid}`
+                      : 'بانتظار...'}
                   </p>
-                ) : (
-                  game.currentTrick.map((play) => (
-                    <div key={play.card.id} className="flex flex-col items-center gap-1.5">
-                      <SpadesCardTile card={play.card} />
-                      <span className="text-xs font-semibold text-slate-300">
-                        {playersMap[play.playerId]?.name ?? 'لاعب'}
-                      </span>
-                    </div>
-                  ))
-                )}
+                </div>
               </div>
-            </section>
-          )}
+            </div>
+          );
+        })}
+      </section>
 
-          {/* My Hand */}
-          <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-3.5 sm:p-6 space-y-3 sm:space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display font-bold text-sm sm:text-base text-white">
-                أوراقك ({myHand.length})
-              </h3>
-              {game.phase === 'playing' && isMyTurn && (
-                <span className="text-xs font-bold text-amber-300">
-                  اضغط على ورقة مضيئة للعبها
+      {/* Row 3: Center Felt Arena (Bidding Panel OR Trick Table) */}
+      <section className="flex-1 min-h-0 rounded-2xl sm:rounded-3xl bg-gradient-to-b from-[#152238] via-[#101B2E] to-[#0D1525] border border-white/[0.09] px-3 py-2 sm:p-4 flex flex-col justify-center gap-2 sm:gap-3 shadow-xl overflow-hidden">
+        {game.phase === 'bidding' ? (
+          <div className="flex flex-col items-center justify-center gap-2 sm:gap-3 text-center">
+            <h2 className="font-display font-bold text-xs sm:text-base text-white leading-snug">
+              {isMyTurn
+                ? 'دورك للمزايدة — كم لفة تتوقع أن تفوز بها؟'
+                : `بانتظار ${playersMap[activeTurnId ?? '']?.name ?? '...'} لإعلان رهانه`}
+            </h2>
+
+            {isMyTurn && (
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-2 w-full max-w-md mx-auto">
+                {Array.from({ length: 14 }).map((_, bid) => (
+                  <button
+                    key={bid}
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => handleBid(bid)}
+                    className={`min-h-[38px] sm:min-h-[44px] px-1 rounded-xl border font-mono font-bold text-xs sm:text-sm tabular-nums transition-colors cursor-pointer ${
+                      bid === 0
+                        ? 'bg-rose-500/15 border-rose-400/40 text-rose-200 hover:bg-rose-500/25'
+                        : 'bg-[#0F1117] border-white/10 text-white hover:border-amber-400 hover:text-amber-300'
+                    }`}
+                  >
+                    {bid === 0 ? 'نيل' : bid}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="shrink-0 flex items-center justify-between gap-2 min-w-0">
+              <h2 className="font-display font-bold text-xs sm:text-sm text-white truncate">
+                {isMyTurn
+                  ? 'دورك — اختر ورقة من المروحة للعبها'
+                  : `الدور الآن: ${playersMap[activeTurnId ?? '']?.name ?? '...'}`}
+              </h2>
+              {game.lastCompletedTrick && (
+                <span className="text-[10px] sm:text-xs text-emerald-300 inline-flex items-center gap-1 shrink-0 truncate max-w-[46%]">
+                  <Crown className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                  <span className="truncate">
+                    فاز: {playersMap[game.lastCompletedTrick.winnerId]?.name ?? 'لاعب'}
+                  </span>
                 </span>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2.5">
-              {myHand.map((card) => {
-                const canPlay = legalCardIds.has(card.id);
-                const dimmed = game.phase === 'playing' && isMyTurn && !canPlay;
-                return (
-                  <SpadesCardTile
-                    key={card.id}
-                    card={card}
-                    playable={canPlay}
-                    dimmed={dimmed}
-                    onClick={() => handlePlay(card.id)}
-                  />
-                );
-              })}
+            <div className="flex-1 min-h-[106px] sm:min-h-[136px] rounded-2xl bg-[#0B1220]/70 border border-white/[0.06] px-2.5 py-2 flex items-center justify-center gap-2.5 sm:gap-5 overflow-hidden">
+              {game.currentTrick.length === 0 ? (
+                <p className="text-xs sm:text-sm text-slate-400 text-center">
+                  طاولة فارغة — ابدأ اللفة بلعب ورقة مناسبة.
+                </p>
+              ) : (
+                game.currentTrick.map((play, idx) => (
+                  <motion.div
+                    key={play.card.id}
+                    initial={{ opacity: 0, y: 14, scale: 0.88 }}
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                      scale: 1,
+                      rotate: (idx - (game.currentTrick.length - 1) / 2) * 3.5,
+                    }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                    className="flex flex-col items-center gap-1"
+                  >
+                    <div className="sm:hidden">
+                      <StandardPlayingCard
+                        rank={play.card.rank}
+                        suit={play.card.suit}
+                        size="sm"
+                      />
+                    </div>
+                    <div className="hidden sm:block">
+                      <StandardPlayingCard
+                        rank={play.card.rank}
+                        suit={play.card.suit}
+                        size="md"
+                      />
+                    </div>
+                    <span className="text-[10px] sm:text-xs font-semibold text-slate-300 truncate max-w-[68px] sm:max-w-[90px]">
+                      {playersMap[play.playerId]?.name ?? 'لاعب'}
+                    </span>
+                  </motion.div>
+                ))
+              )}
             </div>
-          </section>
+          </>
+        )}
+      </section>
+
+      {/* Row 4: Bottom Player Seat with Overlapping UNO-Style Curved Fan */}
+      <section
+        className={`shrink-0 rounded-2xl sm:rounded-3xl bg-[#15171E] border px-2 pt-2 pb-1.5 sm:px-4 sm:pt-2.5 sm:pb-2.5 transition-colors overflow-visible ${
+          isMyTurn
+            ? 'border-amber-400/65 shadow-lg shadow-amber-500/10'
+            : 'border-white/[0.08]'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 px-1 mb-0.5 sm:mb-1">
+          <h3 className="font-display font-bold text-xs sm:text-sm text-white tabular-nums">
+            أوراقك ({myHand.length})
+          </h3>
+          {game.phase === 'playing' && isMyTurn && (
+            <span className="text-[11px] sm:text-xs font-bold text-amber-300">
+              اضغط على ورقة مضيئة للعبها
+            </span>
+          )}
         </div>
-      )}
+
+        <PlayingCardFannedHand
+          cards={fannedHandCards}
+          disabled={game.phase !== 'playing' || !isMyTurn || isBusy}
+          compact
+          onCardClick={(item) => {
+            void handlePlay(item.id);
+          }}
+        />
+      </section>
     </motion.div>
   );
 }
