@@ -1608,7 +1608,7 @@ export function LobbyScreen({
                   <span>تغيير شخصيتي</span>
                 </button>
 
-                {isHost && hasAnyScore && !confirmResetScores && (
+                {!isWithOrAgainstSelected && isHost && hasAnyScore && !confirmResetScores && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1622,7 +1622,7 @@ export function LobbyScreen({
                   </button>
                 )}
 
-                {isHost && hasAnyScore && confirmResetScores && (
+                {!isWithOrAgainstSelected && isHost && hasAnyScore && confirmResetScores && (
                   <div className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/15 border border-rose-400/35 px-2.5 py-1 shrink-0">
                     <span className="text-[11px] font-bold text-rose-200 whitespace-nowrap">
                       تصفير النقاط؟
@@ -1948,7 +1948,7 @@ export function LobbyScreen({
                                 )}
                               </>
                             )}
-                            {totalScore > 0 && (
+                            {!isWithOrAgainstSelected && totalScore > 0 && (
                               <>
                                 <span aria-hidden="true">·</span>
                                 <span className="text-amber-300">{totalScore} ن</span>

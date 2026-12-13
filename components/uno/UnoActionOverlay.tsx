@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { UnoColor, UnoLastAction } from '../../types/game';
 import { UNO_COLOR_LABELS_AR } from '../../lib/unoEngine';
@@ -32,7 +33,7 @@ interface UnoActionOverlayProps {
   activeColor: UnoColor;
 }
 
-export function UnoActionOverlay({ action, activeColor }: UnoActionOverlayProps) {
+export const UnoActionOverlay = memo(function UnoActionOverlay({ action, activeColor }: UnoActionOverlayProps) {
   const effectiveColor: UnoColor =
     action?.chosenColor ??
     (action?.card?.color && action.card.color !== 'wild'
@@ -50,17 +51,17 @@ export function UnoActionOverlay({ action, activeColor }: UnoActionOverlayProps)
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center"
+          className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center will-change-transform"
         >
           {/* Expanding color shockwave halo */}
           <motion.div
-            initial={{ scale: 0.45, opacity: 0.85 }}
-            animate={{ scale: 1.55, opacity: 0 }}
-            transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute w-28 h-28 sm:w-36 sm:h-36 rounded-full border-[5px]"
+            initial={{ scale: 0.45, opacity: 0.8 }}
+            animate={{ scale: 1.32, opacity: 0 }}
+            transition={{ duration: 0.78, ease: [0.16, 1, 0.3, 1] }}
+            className="absolute w-20 h-20 sm:w-28 sm:h-28 rounded-full border-[4px]"
             style={{
               borderColor: visual.hex,
-              boxShadow: `0 0 36px ${visual.hex}`,
+              boxShadow: `0 0 28px ${visual.hex}`,
             }}
           />
 
@@ -69,16 +70,16 @@ export function UnoActionOverlay({ action, activeColor }: UnoActionOverlayProps)
             <motion.div
               initial={{ scale: 0.35, rotate: -28, opacity: 0 }}
               animate={{
-                scale: [0.35, 1.18, 1.0, 1.08],
+                scale: [0.35, 1.15, 1.0, 1.05],
                 rotate: [-28, 8, 0, 0],
                 opacity: [0, 1, 1, 0],
               }}
-              transition={{ duration: 1.05, times: [0, 0.28, 0.72, 1], ease: 'easeOut' }}
+              transition={{ duration: 0.98, times: [0, 0.28, 0.72, 1], ease: 'easeOut' }}
               className="flex flex-col items-center gap-1"
             >
               <svg
                 viewBox="0 0 100 100"
-                className="w-24 h-24 sm:w-28 sm:h-28 drop-shadow-[0_10px_22px_rgba(0,0,0,0.75)]"
+                className="w-16 h-16 sm:w-22 sm:h-22 drop-shadow-[0_10px_22px_rgba(0,0,0,0.75)]"
               >
                 <defs>
                   <linearGradient id={`skip-gloss-${action.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -122,7 +123,7 @@ export function UnoActionOverlay({ action, activeColor }: UnoActionOverlayProps)
                   strokeLinecap="round"
                 />
               </svg>
-              <span className="px-2.5 py-0.5 rounded-xl bg-black/80 border border-white/25 text-white font-display font-black text-xs shadow-lg">
+              <span className="px-2 py-0.5 rounded-lg bg-black/85 border border-white/25 text-white font-display font-black text-[10.5px] sm:text-xs shadow-lg">
                 منع الدور!
               </span>
             </motion.div>
@@ -133,18 +134,18 @@ export function UnoActionOverlay({ action, activeColor }: UnoActionOverlayProps)
             <motion.div
               initial={{ scale: 0.4, opacity: 0 }}
               animate={{
-                scale: [0.4, 1.18, 1.0, 1.05],
+                scale: [0.4, 1.15, 1.0, 1.04],
                 opacity: [0, 1, 1, 0],
               }}
-              transition={{ duration: 1.05, times: [0, 0.32, 0.74, 1], ease: 'easeOut' }}
+              transition={{ duration: 0.98, times: [0, 0.32, 0.74, 1], ease: 'easeOut' }}
               className="flex flex-col items-center gap-1"
             >
               <motion.svg
                 initial={{ rotate: 0 }}
                 animate={{ rotate: [0, 196, 180, 180] }}
-                transition={{ duration: 1.05, times: [0, 0.36, 0.74, 1], ease: 'easeOut' }}
+                transition={{ duration: 0.98, times: [0, 0.36, 0.74, 1], ease: 'easeOut' }}
                 viewBox="0 0 100 100"
-                className="w-24 h-24 sm:w-28 sm:h-28 drop-shadow-[0_10px_22px_rgba(0,0,0,0.75)]"
+                className="w-16 h-16 sm:w-22 sm:h-22 drop-shadow-[0_10px_22px_rgba(0,0,0,0.75)]"
                 fill="none"
               >
                 {/* White outer stroke */}
@@ -178,7 +179,7 @@ export function UnoActionOverlay({ action, activeColor }: UnoActionOverlayProps)
                 />
                 <path d="M40 74L25 82L40 90Z" fill={visual.hex} />
               </motion.svg>
-              <span className="px-2.5 py-0.5 rounded-xl bg-black/80 border border-white/25 text-white font-display font-black text-xs shadow-lg">
+              <span className="px-2 py-0.5 rounded-lg bg-black/85 border border-white/25 text-white font-display font-black text-[10.5px] sm:text-xs shadow-lg">
                 عكس الاتجاه!
               </span>
             </motion.div>
@@ -330,4 +331,4 @@ export function UnoActionOverlay({ action, activeColor }: UnoActionOverlayProps)
       )}
     </AnimatePresence>
   );
-}
+});

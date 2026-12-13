@@ -1,14 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { UnoCard } from '../../types/game';
 import { UnoCardFace, type UnoCardSize } from './UnoCard';
+
+export interface UnoCardOriginInfo {
+  element: HTMLElement | null;
+  angle: number;
+}
 
 interface UnoFannedHandProps {
   cards: UnoCard[];
   playableIds: Set<string>;
   pendingDrawnCardId: string | null;
+  hiddenCardIds?: Set<string>;
+  arrivingCardIds?: Set<string>;
   isMyTurn: boolean;
   disabled: boolean;
-  onCardClick: (card: UnoCard) => void;
+  onCardClick: (card: UnoCard, origin?: UnoCardOriginInfo) => void;
 }
 
 interface ArcRowProps {
@@ -19,12 +26,14 @@ interface ArcRowProps {
   containerWidth: number;
   playableIds: Set<string>;
   pendingDrawnCardId: string | null;
+  hiddenCardIds?: Set<string>;
+  arrivingCardIds?: Set<string>;
   isMyTurn: boolean;
   disabled: boolean;
-  onCardClick: (card: UnoCard) => void;
+  onCardClick: (card: UnoCard, origin?: UnoCardOriginInfo) => void;
 }
 
-function FannedArcRow({
+const FannedArcRow = memo(function FannedArcRow({
   cards,
   cardSize,
   cardWidth,
@@ -32,12 +41,21 @@ function FannedArcRow({
   containerWidth,
   playableIds,
   pendingDrawnCardId,
+  hiddenCardIds,
+  arrivingCardIds,
   isMyTurn,
   disabled,
   onCardClick,
 }: ArcRowProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const cardSlotRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const count = cards.length;
+
+  useEffect(() => {
+    if (hoveredId && !cards.some((c) => c.id === hoveredId)) {
+      setHoveredId(null);
+    }
+  }, [cards, hoveredId]);
 
   const layout = useMemo(() => {
     const safeWidth = Math.max(260, containerWidth - 16);
@@ -57,7 +75,10 @@ function FannedArcRow({
     const totalWidth = cardWidth + step * (count - 1);
     const isSmallCard = cardHeight <= 92;
     const maxAngle = Math.min(isSmallCard ? 15 : 18, Math.max(4, count * 1.75));
-    const maxDrop = Math.min(isSmallCard ? 15 : 22, Math.max(3, count * (isSmallCard ? 1.5 : 2.0)));
+    const maxDrop = Math.min(
+      isSmallCard ? 15 : 22,
+      Math.max(3, count * (isSmallCard ? 1.5 : 2.0)),
+    );
 
     return { step, totalWidth, maxAngle, maxDrop };
   }, [count, cardWidth, cardHeight, containerWidth]);
@@ -75,10 +96,12 @@ function FannedArcRow({
       }}
     >
       {cards.map((card, idx) => {
+        const isHiddenInFlight = Boolean(hiddenCardIds?.has(card.id));
+        const isArriving = Boolean(arrivingCardIds?.has(card.id));
         const isPlayable = playableIds.has(card.id);
         const isDrawnPending = card.id === pendingDrawnCardId;
         const shouldDim = isMyTurn && !isPlayable;
-        const isHovered = hoveredId === card.id && isPlayable && !disabled;
+        const isHovered = hoveredId === card.id && isPlayable && !disabled && !isHiddenInFlight;
 
         const t = count === 1 ? 0 : (idx / (count - 1)) * 2 - 1; // -1..+1
         const angle = t * layout.maxAngle;
@@ -94,25 +117,34 @@ function FannedArcRow({
                 ? -7
                 : -9
               : 0;
+        const arriveOffsetY = isArriving ? -16 : 0;
         const leftPx = idx * layout.step;
         const zIndex = isHovered ? 60 : isDrawnPending ? 45 : idx + 1;
 
         return (
           <div
             key={card.id}
+            ref={(el) => {
+              cardSlotRefs.current[card.id] = el;
+            }}
             onMouseEnter={() => setHoveredId(card.id)}
             onMouseLeave={() => setHoveredId((prev) => (prev === card.id ? null : prev))}
             onFocus={() => setHoveredId(card.id)}
             onBlur={() => setHoveredId((prev) => (prev === card.id ? null : prev))}
-            className={`absolute ${isCompactStage ? 'top-2.5' : 'top-3.5'} transition-[transform,filter] duration-150 ease-out`}
+            className={`absolute left-0 ${isCompactStage ? 'top-2.5' : 'top-3.5'} transition-transform duration-200 ease-out will-change-transform ${
+              isHiddenInFlight ? 'invisible pointer-events-none' : ''
+            }`}
             style={{
-              left: `${leftPx}px`,
               zIndex,
               transformOrigin: '50% 90%',
-              transform: `translateY(${arcDropY + playableLiftY}px) rotate(${isHovered ? angle * 0.35 : angle}deg) scale(${isHovered ? 1.07 : 1})`,
+              transform: `translate3d(${leftPx}px, ${
+                arcDropY + playableLiftY + arriveOffsetY
+              }px, 0) rotate(${isHovered ? angle * 0.35 : angle}deg) scale(${
+                isHovered ? 1.06 : isArriving ? 1.04 : 1
+              })`,
             }}
           >
-            {isDrawnPending && (
+            {isDrawnPending && !isHiddenInFlight && (
               <span
                 dir="rtl"
                 className="pointer-events-none absolute -top-3.5 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-1.5 py-0.5 rounded bg-amber-400 text-[#0B0C10] font-display font-black text-[9px] shadow"
@@ -126,20 +158,28 @@ function FannedArcRow({
               playable={isPlayable}
               dimmed={shouldDim}
               highlighted={isDrawnPending}
-              disabled={!isMyTurn || disabled}
-              onClick={() => onCardClick(card)}
+              disabled={!isMyTurn || disabled || isHiddenInFlight}
+              disableHoverLift
+              onClick={() =>
+                onCardClick(card, {
+                  element: cardSlotRefs.current[card.id] ?? null,
+                  angle: isHovered ? angle * 0.35 : angle,
+                })
+              }
             />
           </div>
         );
       })}
     </div>
   );
-}
+});
 
-export function UnoFannedHand({
+export const UnoFannedHand = memo(function UnoFannedHand({
   cards,
   playableIds,
   pendingDrawnCardId,
+  hiddenCardIds,
+  arrivingCardIds,
   isMyTurn,
   disabled,
   onCardClick,
@@ -239,6 +279,8 @@ export function UnoFannedHand({
             containerWidth={containerWidth}
             playableIds={playableIds}
             pendingDrawnCardId={pendingDrawnCardId}
+            hiddenCardIds={hiddenCardIds}
+            arrivingCardIds={arrivingCardIds}
             isMyTurn={isMyTurn}
             disabled={disabled}
             onCardClick={onCardClick}
@@ -247,4 +289,4 @@ export function UnoFannedHand({
       ))}
     </div>
   );
-}
+});

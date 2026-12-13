@@ -11,7 +11,7 @@ import type {
   UnoTotalRoundsOption,
   UnoTurnDurationOption,
 } from '../types/game';
-import { getConnectedOrBotPlayerIds } from './playerPresence';
+import { getConnectedOrBotPlayerIds, isPlayerOffline } from './playerPresence';
 
 export const UNO_MIN_PLAYERS = 1;
 export const UNO_MAX_PLAYERS = 8;
@@ -233,11 +233,36 @@ function getNextTurnPlayerId(
   currentId: string,
   direction: 1 | -1,
   steps = 1,
+  players?: Record<string, Player>,
 ): string {
   if (turnOrder.length === 0) return currentId;
   const idx = turnOrder.indexOf(currentId);
   const start = idx >= 0 ? idx : 0;
   const len = turnOrder.length;
+
+  // Smoothly skip offline/inactive seats when at least 2 active (online/away/bot) seats remain
+  if (players) {
+    const activeOnlineCount = turnOrder.filter(
+      (pid) => Boolean(players[pid]) && !isPlayerOffline(players[pid]),
+    ).length;
+    if (activeOnlineCount >= 2) {
+      let cursor = start;
+      let taken = 0;
+      let safety = 0;
+      while (taken < steps && safety < len * (steps + 2)) {
+        cursor = (((cursor + direction) % len) + len) % len;
+        safety += 1;
+        const cand = turnOrder[cursor];
+        if (cand && players[cand] && !isPlayerOffline(players[cand])) {
+          taken += 1;
+        }
+      }
+      if (taken === steps) {
+        return turnOrder[cursor];
+      }
+    }
+  }
+
   const nextIdx = (((start + direction * steps) % len) + len) % len;
   return turnOrder[nextIdx];
 }
@@ -291,16 +316,49 @@ function getPlayerName(players: Record<string, Player>, id: string): string {
   return players[id]?.name ?? 'لاعب';
 }
 
+/**
+ * Returns the deduplicated, strictly participating turn order for the current UNO round.
+ * Excludes spectators (not in turnOrder), players removed from room.players, and
+ * (during 'playing') any seat with 0 cards that cannot actively play.
+ */
+export function getActiveUnoTurnOrder(
+  players: Record<string, Player>,
+  game: UnoGameState,
+): string[] {
+  const seen = new Set<string>();
+  const existingInOrder: string[] = [];
+  for (const pid of game.turnOrder ?? []) {
+    if (!pid || seen.has(pid)) continue;
+    if (!players[pid]) continue;
+    seen.add(pid);
+    existingInOrder.push(pid);
+  }
+  if (game.phase !== 'playing') {
+    return existingInOrder;
+  }
+  // Important: client UI masks opponents' `hands[pid]` to `[]` for privacy while keeping `handCounts[pid]` accurate.
+  // Always check the max of `handCounts[pid]` and `hands[pid].length` so masked opponents are never dropped!
+  const withCards = existingInOrder.filter((pid) => {
+    const handLen = Array.isArray(game.hands?.[pid]) ? game.hands[pid].length : 0;
+    const countVal =
+      typeof game.handCounts?.[pid] === 'number' ? game.handCounts[pid] : handLen;
+    return Math.max(handLen, countVal) > 0;
+  });
+  return withCards.length > 0 ? withCards : existingInOrder;
+}
+
 export function getActiveUnoTurnPlayerId(
   players: Record<string, Player>,
   game: UnoGameState,
 ): string | null {
   if (game.phase !== 'playing') return null;
-  if (game.currentTurnId && players[game.currentTurnId]) {
+  const activeOrder = getActiveUnoTurnOrder(players, game);
+  if (activeOrder.length === 0) return null;
+  if (game.currentTurnId && activeOrder.includes(game.currentTurnId)) {
     return game.currentTurnId;
   }
-  const fallback = game.turnOrder.find((id) => Boolean(players[id]));
-  return fallback ?? null;
+  const firstOnline = activeOrder.find((pid) => !isPlayerOffline(players[pid]));
+  return firstOnline ?? activeOrder[0];
 }
 
 export function createUnoGamePatch(
@@ -431,7 +489,14 @@ export function applyUnoPlayCard(
   if (game.phase !== 'playing') {
     return { unoGame: game, scores: baseScores };
   }
-  if (game.currentTurnId !== actorId) {
+  const activeOrder = getActiveUnoTurnOrder(room.players, game);
+  if (activeOrder.length === 0 || !activeOrder.includes(actorId)) {
+    return { unoGame: game, scores: baseScores };
+  }
+  const effectiveCurrentTurnId = activeOrder.includes(game.currentTurnId)
+    ? game.currentTurnId
+    : activeOrder[0];
+  if (effectiveCurrentTurnId !== actorId) {
     return { unoGame: game, scores: baseScores };
   }
 
@@ -485,7 +550,7 @@ export function applyUnoPlayCard(
   // Win check immediately when last card is played
   if (remainingHand.length === 0) {
     let pointsWon = 0;
-    for (const pid of game.turnOrder) {
+    for (const pid of activeOrder) {
       if (pid === actorId) continue;
       for (const c of nextHands[pid] ?? []) {
         pointsWon += getUnoCardPointValue(c);
@@ -497,7 +562,7 @@ export function applyUnoPlayCard(
     const nextMatchScores: Record<string, number> = {
       ...(game.matchScores ?? {}),
     };
-    for (const pid of game.turnOrder) {
+    for (const pid of activeOrder) {
       nextMatchScores[pid] = nextMatchScores[pid] ?? 0;
     }
     nextMatchScores[actorId] = (nextMatchScores[actorId] ?? 0) + awarded;
@@ -506,12 +571,12 @@ export function applyUnoPlayCard(
     const isFinalRound = game.roundNumber >= totalRounds;
     let overallWinnerId = actorId;
     if (isFinalRound && totalRounds > 1) {
-      overallWinnerId = [...game.turnOrder].sort(
+      overallWinnerId = [...activeOrder].sort(
         (a, b) => (nextMatchScores[b] ?? 0) - (nextMatchScores[a] ?? 0),
       )[0] ?? actorId;
     }
 
-    const handCounts = computeHandCounts(game.turnOrder, nextHands);
+    const handCounts = computeHandCounts(activeOrder, nextHands);
     const winAction: UnoLastAction = {
       id: makeActionId(),
       type: 'win',
@@ -525,6 +590,7 @@ export function applyUnoPlayCard(
       unoGame: {
         ...game,
         phase: isFinalRound ? 'finished' : 'round-end',
+        turnOrder: activeOrder,
         turnEndsAt: null,
         topCard: card,
         activeColor: nextColor,
@@ -577,9 +643,9 @@ export function applyUnoPlayCard(
   if (card.value === 'reverse') {
     actionType = 'reverse';
     nextDirection = game.direction === 1 ? -1 : 1;
-    if (game.turnOrder.length === 2) {
+    if (activeOrder.length === 2) {
       steps = 2;
-      targetId = getNextTurnPlayerId(game.turnOrder, actorId, nextDirection, 1);
+      targetId = getNextTurnPlayerId(activeOrder, actorId, nextDirection, 1, room.players);
       message = `${actorName} عكس الاتجاه واستمر دوره!`;
     } else {
       steps = 1;
@@ -587,12 +653,12 @@ export function applyUnoPlayCard(
     }
   } else if (card.value === 'skip') {
     actionType = 'skip';
-    targetId = getNextTurnPlayerId(game.turnOrder, actorId, nextDirection, 1);
+    targetId = getNextTurnPlayerId(activeOrder, actorId, nextDirection, 1, room.players);
     steps = 2;
     message = `${actorName} منع دور ${getPlayerName(room.players, targetId)}!`;
   } else if (card.value === 'draw2') {
     actionType = 'draw2';
-    targetId = getNextTurnPlayerId(game.turnOrder, actorId, nextDirection, 1);
+    targetId = getNextTurnPlayerId(activeOrder, actorId, nextDirection, 1, room.players);
     const targetName = getPlayerName(room.players, targetId);
     const totalPenalty = game.allowStacking ? pendingDrawCount + 2 : 2;
     const targetHand = nextHands[targetId] ?? [];
@@ -639,7 +705,7 @@ export function applyUnoPlayCard(
     message = `${actorName} غيّر اللون إلى ${UNO_COLOR_LABELS_AR[nextColor]}`;
   } else if (card.value === 'wild4') {
     actionType = 'wild4';
-    targetId = getNextTurnPlayerId(game.turnOrder, actorId, nextDirection, 1);
+    targetId = getNextTurnPlayerId(activeOrder, actorId, nextDirection, 1, room.players);
     const targetName = getPlayerName(room.players, targetId);
     const totalPenalty = game.allowStacking ? pendingDrawCount + 4 : 4;
     const targetHand = nextHands[targetId] ?? [];
@@ -687,12 +753,13 @@ export function applyUnoPlayCard(
   }
 
   const nextTurnId = getNextTurnPlayerId(
-    game.turnOrder,
+    activeOrder,
     actorId,
     nextDirection,
     steps,
+    room.players,
   );
-  const handCounts = computeHandCounts(game.turnOrder, nextHands);
+  const handCounts = computeHandCounts(activeOrder, nextHands);
 
   const resolvedActionCount =
     forcedDrawCount ??
@@ -726,6 +793,7 @@ export function applyUnoPlayCard(
   return {
     unoGame: {
       ...game,
+      turnOrder: activeOrder,
       currentTurnId: nextTurnId,
       direction: nextDirection,
       topCard: card,
@@ -757,7 +825,12 @@ export function applyUnoDrawCard(
   actorId: string,
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
-  if (game.currentTurnId !== actorId) return game;
+  const activeOrder = getActiveUnoTurnOrder(room.players, game);
+  if (activeOrder.length === 0 || !activeOrder.includes(actorId)) return game;
+  const effectiveCurrentTurnId = activeOrder.includes(game.currentTurnId)
+    ? game.currentTurnId
+    : activeOrder[0];
+  if (effectiveCurrentTurnId !== actorId) return game;
   if (game.pendingDrawnCardId) return game;
 
   const now = Date.now();
@@ -790,12 +863,13 @@ export function applyUnoDrawCard(
       ...game.hands,
       [actorId]: nextActorHand,
     };
-    const handCounts = computeHandCounts(game.turnOrder, nextHands);
+    const handCounts = computeHandCounts(activeOrder, nextHands);
     const nextTurnId = getNextTurnPlayerId(
-      game.turnOrder,
+      activeOrder,
       actorId,
       game.direction,
       1,
+      room.players,
     );
     const stackDrawAction: UnoLastAction = {
       id: makeActionId(),
@@ -811,6 +885,7 @@ export function applyUnoDrawCard(
     };
     return {
       ...game,
+      turnOrder: activeOrder,
       currentTurnId: nextTurnId,
       hands: nextHands,
       handCounts,
@@ -857,7 +932,7 @@ export function applyUnoDrawCard(
     [actorId]: false,
   };
 
-  const handCounts = computeHandCounts(game.turnOrder, nextHands);
+  const handCounts = computeHandCounts(activeOrder, nextHands);
   const playableImmediately = canPlayUnoCard(
     drawnCard,
     game.topCard,
@@ -877,6 +952,8 @@ export function applyUnoDrawCard(
     };
     return {
       ...game,
+      turnOrder: activeOrder,
+      currentTurnId: actorId,
       hands: nextHands,
       handCounts,
       drawPile: drawRes.nextDrawPile,
@@ -894,10 +971,11 @@ export function applyUnoDrawCard(
   }
 
   const nextTurnId = getNextTurnPlayerId(
-    game.turnOrder,
+    activeOrder,
     actorId,
     game.direction,
     1,
+    room.players,
   );
 
   const drawPassAction: UnoLastAction = {
@@ -911,6 +989,7 @@ export function applyUnoDrawCard(
 
   return {
     ...game,
+    turnOrder: activeOrder,
     currentTurnId: nextTurnId,
     hands: nextHands,
     handCounts,
@@ -935,15 +1014,21 @@ export function applyUnoPassAfterDraw(
   actorId: string,
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
-  if (game.currentTurnId !== actorId) return game;
+  const activeOrder = getActiveUnoTurnOrder(room.players, game);
+  if (activeOrder.length === 0 || !activeOrder.includes(actorId)) return game;
+  const effectiveCurrentTurnId = activeOrder.includes(game.currentTurnId)
+    ? game.currentTurnId
+    : activeOrder[0];
+  if (effectiveCurrentTurnId !== actorId) return game;
   if (!game.pendingDrawnCardId) return game;
 
   const now = Date.now();
   const nextTurnId = getNextTurnPlayerId(
-    game.turnOrder,
+    activeOrder,
     actorId,
     game.direction,
     1,
+    room.players,
   );
   const passAction: UnoLastAction = {
     id: makeActionId(),
@@ -954,6 +1039,7 @@ export function applyUnoPassAfterDraw(
   };
   return {
     ...game,
+    turnOrder: activeOrder,
     currentTurnId: nextTurnId,
     pendingDrawnCardId: null,
     turnCount: game.turnCount + 1,
@@ -972,14 +1058,19 @@ export function applyUnoTimeoutTurn(
   if (game.phase !== 'playing') return game;
   if (!game.turnEndsAt || now < game.turnEndsAt) return game;
 
-  const actorId = game.currentTurnId;
-  if (!actorId || !game.turnOrder.includes(actorId)) return game;
+  const activeOrder = getActiveUnoTurnOrder(room.players, game);
+  if (activeOrder.length === 0) return game;
+
+  const actorId = activeOrder.includes(game.currentTurnId)
+    ? game.currentTurnId
+    : activeOrder[0];
   const actorName = getPlayerName(room.players, actorId);
   const nextTurnId = getNextTurnPlayerId(
-    game.turnOrder,
+    activeOrder,
     actorId,
     game.direction,
     1,
+    room.players,
   );
 
   if (game.pendingDrawnCardId) {
@@ -992,6 +1083,7 @@ export function applyUnoTimeoutTurn(
     };
     return {
       ...game,
+      turnOrder: activeOrder,
       currentTurnId: nextTurnId,
       pendingDrawnCardId: null,
       turnCount: game.turnCount + 1,
@@ -1017,7 +1109,7 @@ export function applyUnoTimeoutTurn(
     ...game.hands,
     [actorId]: nextActorHand,
   };
-  const handCounts = computeHandCounts(game.turnOrder, nextHands);
+  const handCounts = computeHandCounts(activeOrder, nextHands);
 
   const timeoutDrawAction: UnoLastAction = {
     id: makeActionId(),
@@ -1033,6 +1125,7 @@ export function applyUnoTimeoutTurn(
 
   return {
     ...game,
+    turnOrder: activeOrder,
     currentTurnId: nextTurnId,
     hands: nextHands,
     handCounts,
@@ -1062,6 +1155,8 @@ export function applyUnoCall(
   actorId: string,
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
+  const activeOrder = getActiveUnoTurnOrder(room.players, game);
+  if (!activeOrder.includes(actorId)) return game;
   const hand = game.hands[actorId] ?? [];
   const canArmWithTwo =
     hand.length === 2 &&
@@ -1109,12 +1204,13 @@ export function applyUnoCatchPenalty(
   targetId?: string,
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
+  const activeOrder = getActiveUnoTurnOrder(room.players, game);
   const vulnerableId = targetId ?? game.unoVulnerablePlayerId;
   if (!vulnerableId || vulnerableId !== game.unoVulnerablePlayerId) {
     return game;
   }
   if (catcherId === vulnerableId) return game;
-  if (!game.turnOrder.includes(catcherId)) return game;
+  if (!activeOrder.includes(catcherId) || !activeOrder.includes(vulnerableId)) return game;
 
   const targetHand = game.hands[vulnerableId] ?? [];
   if (targetHand.length !== 1 || game.unoCalledBy?.[vulnerableId]) {
@@ -1134,7 +1230,7 @@ export function applyUnoCatchPenalty(
     ...game.hands,
     [vulnerableId]: sortUnoHand([...targetHand, ...drawRes.drawn]),
   };
-  const handCounts = computeHandCounts(game.turnOrder, nextHands);
+  const handCounts = computeHandCounts(activeOrder, nextHands);
   const now = Date.now();
   const catchAction: UnoLastAction = {
     id: makeActionId(),
@@ -1148,6 +1244,7 @@ export function applyUnoCatchPenalty(
 
   return {
     ...game,
+    turnOrder: activeOrder,
     hands: nextHands,
     handCounts,
     drawPile: drawRes.nextDrawPile,

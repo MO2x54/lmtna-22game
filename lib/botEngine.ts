@@ -2053,10 +2053,14 @@ export function applySingleBotTick(room: RoomState): {
       }
     }
 
-    // If a human (or other player) forgot to call UNO, give them a fair ~2.6s window before a bot catches them
-    if (game.unoVulnerablePlayerId) {
+    // If a human (or other player) forgot to call UNO, give them a fair ~2.6s window before a participating bot catches them
+    if (game.unoVulnerablePlayerId && game.turnOrder.includes(game.unoVulnerablePlayerId)) {
       const elapsed = Date.now() - (game.lastAction?.timestamp ?? 0);
-      const catcherBot = bots.find((b) => b.id !== game.unoVulnerablePlayerId);
+      const catcherBot = bots.find(
+        (b) =>
+          b.id !== game.unoVulnerablePlayerId &&
+          game.turnOrder.includes(b.id),
+      );
       if (catcherBot && elapsed >= 2600) {
         const diff = getEffectiveBotDifficulty(catcherBot);
         if (Math.random() < (diff === 'hard' ? 0.85 : diff === 'medium' ? 0.55 : 0.25)) {

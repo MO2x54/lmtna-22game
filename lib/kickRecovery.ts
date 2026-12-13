@@ -613,10 +613,29 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
           winnerId,
         };
       } else {
-        const nextTurnId = nextOrder.includes(game.currentTurnId)
-          ? game.currentTurnId
-          : nextOrder[0];
         const removedWasCurrent = game.currentTurnId === removedPlayerId;
+        let nextTurnId = game.currentTurnId;
+        if (!nextOrder.includes(nextTurnId)) {
+          const oldOrder = game.turnOrder ?? [];
+          const oldIdx = oldOrder.indexOf(
+            removedWasCurrent ? removedPlayerId : game.currentTurnId,
+          );
+          if (oldIdx >= 0 && oldOrder.length > 0) {
+            const step = game.direction === -1 ? -1 : 1;
+            let resolved: string | null = null;
+            for (let offset = 1; offset <= oldOrder.length; offset += 1) {
+              const cand =
+                oldOrder[(((oldIdx + step * offset) % oldOrder.length) + oldOrder.length) % oldOrder.length];
+              if (nextOrder.includes(cand)) {
+                resolved = cand;
+                break;
+              }
+            }
+            nextTurnId = resolved ?? nextOrder[0];
+          } else {
+            nextTurnId = nextOrder[0];
+          }
+        }
         const now = Date.now();
         patch.unoGame = {
           ...game,
@@ -632,6 +651,8 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
               ? null
               : game.unoVulnerablePlayerId,
           pendingDrawnCardId: removedWasCurrent ? null : game.pendingDrawnCardId,
+          pendingDrawCount: removedWasCurrent ? 0 : game.pendingDrawCount ?? 0,
+          pendingDrawType: removedWasCurrent ? null : game.pendingDrawType ?? null,
           turnEndsAt:
             removedWasCurrent && (game.turnDurationSec ?? 0) > 0
               ? now + (game.turnDurationSec ?? 0) * 1000

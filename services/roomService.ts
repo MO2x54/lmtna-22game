@@ -2998,18 +2998,30 @@ function normalizeUnoCardsList(raw: unknown): UnoCard[] {
 
 function normalizeUnoGame(
   game: UnoGameState | null | undefined,
+  roomPlayers?: Record<string, Player>,
 ): UnoGameState | null {
   if (!game) return null;
-  const turnOrder = Array.isArray(game.turnOrder)
+  const rawOrder = Array.isArray(game.turnOrder)
     ? game.turnOrder.filter(Boolean)
     : game.turnOrder && typeof game.turnOrder === 'object'
       ? Object.values(game.turnOrder as Record<string, string>).filter(Boolean)
       : [];
 
+  const seen = new Set<string>();
+  const turnOrder: string[] = [];
+  for (const pid of rawOrder) {
+    if (!pid || seen.has(pid)) continue;
+    if (roomPlayers && Object.keys(roomPlayers).length > 0 && !roomPlayers[pid]) {
+      continue;
+    }
+    seen.add(pid);
+    turnOrder.push(pid);
+  }
+
   const rawHands = game.hands ?? {};
   const hands: Record<string, UnoCard[]> = {};
   const handCounts: Record<string, number> = {};
-  for (const pid of new Set([...turnOrder, ...Object.keys(rawHands)])) {
+  for (const pid of turnOrder) {
     const normalized = normalizeUnoCardsList(rawHands[pid]);
     hands[pid] = normalized;
     handCounts[pid] =
@@ -3079,7 +3091,10 @@ function normalizeUnoGame(
         : 0,
     turnEndsAt: typeof game.turnEndsAt === 'number' ? game.turnEndsAt : null,
     turnOrder,
-    currentTurnId: game.currentTurnId ?? turnOrder[0] ?? '',
+    currentTurnId:
+      game.currentTurnId && turnOrder.includes(game.currentTurnId)
+        ? game.currentTurnId
+        : turnOrder[0] ?? '',
     direction: game.direction === -1 ? -1 : 1,
     topCard,
     activeColor,
@@ -3579,12 +3594,38 @@ function normalizeWithOrAgainstGame(
       if (v === 'with' || v === 'against') votes[k] = v;
     }
   }
-  const roundScores: Record<string, number> = {};
-  if (raw.roundScores && typeof raw.roundScores === 'object') {
-    for (const [k, v] of Object.entries(raw.roundScores)) {
-      if (typeof v === 'number' && Number.isFinite(v)) roundScores[k] = v;
-    }
-  }
+  const rawSummary = raw.sessionSummary;
+  const sessionSummary =
+    rawSummary && typeof rawSummary === 'object'
+      ? {
+          roundsCompleted:
+            typeof rawSummary.roundsCompleted === 'number' && rawSummary.roundsCompleted >= 0
+              ? rawSummary.roundsCompleted
+              : 0,
+          totalWithVotes:
+            typeof rawSummary.totalWithVotes === 'number' && rawSummary.totalWithVotes >= 0
+              ? rawSummary.totalWithVotes
+              : 0,
+          totalAgainstVotes:
+            typeof rawSummary.totalAgainstVotes === 'number' && rawSummary.totalAgainstVotes >= 0
+              ? rawSummary.totalAgainstVotes
+              : 0,
+          unanimousRounds:
+            typeof rawSummary.unanimousRounds === 'number' && rawSummary.unanimousRounds >= 0
+              ? rawSummary.unanimousRounds
+              : 0,
+          boldVoiceMoments:
+            typeof rawSummary.boldVoiceMoments === 'number' && rawSummary.boldVoiceMoments >= 0
+              ? rawSummary.boldVoiceMoments
+              : 0,
+        }
+      : {
+          roundsCompleted: 0,
+          totalWithVotes: 0,
+          totalAgainstVotes: 0,
+          unanimousRounds: 0,
+          boldVoiceMoments: 0,
+        };
   return {
     phase:
       raw.phase === 'reveal' || raw.phase === 'finished' ? raw.phase : 'voting',
@@ -3600,9 +3641,9 @@ function normalizeWithOrAgainstGame(
     currentQuestion,
     votes,
     votingEndsAt: typeof raw.votingEndsAt === 'number' ? raw.votingEndsAt : null,
-    roundScores,
     lastResult:
       raw.lastResult && typeof raw.lastResult === 'object' ? raw.lastResult : null,
+    sessionSummary,
     skipsUsed: typeof raw.skipsUsed === 'number' ? raw.skipsUsed : 0,
     startedAt: typeof raw.startedAt === 'number' ? raw.startedAt : Date.now(),
     roundStartedAt:
@@ -3779,7 +3820,7 @@ function normalizeRoom(data: RoomState): RoomState {
     dominoGame: normalizeDominoGame(data.dominoGame),
     shayebGame: normalizeShayebGame(data.shayebGame),
     unoSettings: normalizeUnoSettings(data.unoSettings),
-    unoGame: normalizeUnoGame(data.unoGame),
+    unoGame: normalizeUnoGame(data.unoGame, players),
     connect4Settings: normalizeConnect4Settings(data.connect4Settings),
     connect4Game: normalizeConnect4Game(data.connect4Game),
     xoSettings: normalizeXoSettings(data.xoSettings),
@@ -8157,7 +8198,6 @@ class FirebaseRoomService implements RoomService {
       return stripUndefined({
         ...room,
         withOrAgainstGame: resolved.withOrAgainstGame,
-        scores: resolved.scores,
         updatedAt: Date.now(),
       });
     });
@@ -8177,7 +8217,6 @@ class FirebaseRoomService implements RoomService {
       return stripUndefined({
         ...room,
         withOrAgainstGame: resolved.withOrAgainstGame,
-        scores: resolved.scores,
         updatedAt: Date.now(),
       });
     });
@@ -14748,7 +14787,6 @@ class LocalRoomService implements RoomService {
     rooms[code] = {
       ...existing,
       withOrAgainstGame: resolved.withOrAgainstGame,
-      scores: resolved.scores,
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);
@@ -14769,7 +14807,6 @@ class LocalRoomService implements RoomService {
     rooms[code] = {
       ...existing,
       withOrAgainstGame: resolved.withOrAgainstGame,
-      scores: resolved.scores,
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);

@@ -18,6 +18,7 @@ import type {
   WithOrAgainstQuestion,
   WithOrAgainstRoundResult,
   WithOrAgainstRoundsOption,
+  WithOrAgainstSessionSummary,
   WithOrAgainstSettings,
 } from '../types/game';
 
@@ -125,13 +126,16 @@ export function createWithOrAgainstGamePatch(
     room.usedWithOrAgainstIds ?? [],
   );
 
-  const roundScores: Record<string, number> = {};
-  for (const pid of Object.keys(room.players ?? {})) {
-    roundScores[pid] = 0;
-  }
-
   const timerEnabled = room.timerEnabled !== false && settings.votingDurationSec > 0;
   const votingEndsAt = timerEnabled ? now + settings.votingDurationSec * 1000 : null;
+
+  const emptySummary: WithOrAgainstSessionSummary = {
+    roundsCompleted: 0,
+    totalWithVotes: 0,
+    totalAgainstVotes: 0,
+    unanimousRounds: 0,
+    boldVoiceMoments: 0,
+  };
 
   return {
     withOrAgainstGame: {
@@ -144,8 +148,8 @@ export function createWithOrAgainstGamePatch(
       currentQuestion: question,
       votes: {},
       votingEndsAt,
-      roundScores,
       lastResult: null,
+      sessionSummary: emptySummary,
       skipsUsed: 0,
       startedAt: now,
       roundStartedAt: now,
@@ -202,36 +206,31 @@ export function resolveWithOrAgainstRound(
     boldVoicePlayerId = againstVoters[0];
   }
 
-  const pointsAwarded: Record<string, number> = {};
-  const nextRoundScores: Record<string, number> = { ...(game.roundScores ?? {}) };
-  const nextRoomScores: Record<string, number> = { ...(room.scores ?? {}) };
-
-  for (const id of activeIds) {
-    const choice = votes[id];
-    let pts = 0;
-    if (choice) {
-      // Everyone who participates gets +10; matching majority or tie gets +15 bonus; lone bold voice gets +20 bold bonus!
-      pts = 10;
-      if (majorityChoice === 'tie' || choice === majorityChoice) {
-        pts += 15;
-      } else if (id === boldVoicePlayerId) {
-        pts += 20;
-      }
-    }
-    pointsAwarded[id] = pts;
-    nextRoundScores[id] = (nextRoundScores[id] ?? 0) + pts;
-    if (pts > 0) {
-      nextRoomScores[id] = (nextRoomScores[id] ?? 0) + pts;
-    }
-  }
-
   const lastResult: WithOrAgainstRoundResult = {
     withCount,
     againstCount,
     totalVotes,
     majorityChoice,
     boldVoicePlayerId,
-    pointsAwarded,
+  };
+
+  const prevSummary: WithOrAgainstSessionSummary = game.sessionSummary ?? {
+    roundsCompleted: 0,
+    totalWithVotes: 0,
+    totalAgainstVotes: 0,
+    unanimousRounds: 0,
+    boldVoiceMoments: 0,
+  };
+
+  const isUnanimous =
+    totalVotes >= 2 && (withCount === totalVotes || againstCount === totalVotes);
+
+  const nextSummary: WithOrAgainstSessionSummary = {
+    roundsCompleted: prevSummary.roundsCompleted + 1,
+    totalWithVotes: prevSummary.totalWithVotes + withCount,
+    totalAgainstVotes: prevSummary.totalAgainstVotes + againstCount,
+    unanimousRounds: prevSummary.unanimousRounds + (isUnanimous ? 1 : 0),
+    boldVoiceMoments: prevSummary.boldVoiceMoments + (boldVoicePlayerId ? 1 : 0),
   };
 
   return {
@@ -239,10 +238,10 @@ export function resolveWithOrAgainstRound(
       ...game,
       phase: 'reveal',
       votingEndsAt: null,
-      roundScores: nextRoundScores,
       lastResult,
+      sessionSummary: nextSummary,
     },
-    scores: nextRoomScores,
+    scores: room.scores ?? {},
   };
 }
 

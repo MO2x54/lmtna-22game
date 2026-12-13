@@ -1163,7 +1163,15 @@ export interface WithOrAgainstRoundResult {
   totalVotes: number;
   majorityChoice: WithOrAgainstChoice | 'tie';
   boldVoicePlayerId: string | null;
-  pointsAwarded: Record<string, number>;
+  pointsAwarded?: Record<string, number>;
+}
+
+export interface WithOrAgainstSessionSummary {
+  roundsCompleted: number;
+  totalWithVotes: number;
+  totalAgainstVotes: number;
+  unanimousRounds: number;
+  boldVoiceMoments: number;
 }
 
 export interface WithOrAgainstGameState {
@@ -1176,8 +1184,9 @@ export interface WithOrAgainstGameState {
   currentQuestion: WithOrAgainstQuestion;
   votes: Record<string, WithOrAgainstChoice>;
   votingEndsAt: number | null;
-  roundScores: Record<string, number>;
+  roundScores?: Record<string, number>;
   lastResult: WithOrAgainstRoundResult | null;
+  sessionSummary?: WithOrAgainstSessionSummary;
   skipsUsed: number;
   startedAt: number;
   roundStartedAt: number;

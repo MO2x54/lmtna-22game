@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { UnoCard, UnoCardColor, UnoColor } from '../../types/game';
 import { getUnoCardLabelAr } from '../../lib/unoEngine';
 
@@ -218,11 +219,9 @@ function WildDrawFourGraphic({ size }: { size: UnoCardSize }) {
 function CornerIndex({
   card,
   size,
-  inverted = false,
 }: {
   card: UnoCard;
   size: UnoCardSize;
-  inverted?: boolean;
 }) {
   const textSize =
     size === 'lg'
@@ -279,9 +278,7 @@ function CornerIndex({
   return (
     <span
       dir="ltr"
-      className={`pointer-events-none select-none font-display text-white drop-shadow-[0_1.5px_2px_rgba(0,0,0,0.45)] flex items-center justify-center ${
-        inverted ? 'rotate-180' : ''
-      }`}
+      className="pointer-events-none select-none font-display text-white drop-shadow-[0_1.5px_2px_rgba(0,0,0,0.45)] flex items-center justify-center tabular-nums"
     >
       {renderInner()}
     </span>
@@ -296,11 +293,12 @@ interface UnoCardFaceProps {
   dimmed?: boolean;
   highlighted?: boolean;
   disabled?: boolean;
+  disableHoverLift?: boolean;
   className?: string;
   onClick?: () => void;
 }
 
-export function UnoCardFace({
+export const UnoCardFace = memo(function UnoCardFace({
   card,
   size = 'md',
   activeColor,
@@ -308,6 +306,7 @@ export function UnoCardFace({
   dimmed = false,
   highlighted = false,
   disabled = false,
+  disableHoverLift = false,
   className = '',
   onClick,
 }: UnoCardFaceProps) {
@@ -354,7 +353,9 @@ export function UnoCardFace({
 
   const interactiveClasses = onClick
     ? playable && !disabled
-      ? 'cursor-pointer hover:-translate-y-2.5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white'
+      ? `cursor-pointer ${
+          disableHoverLift ? '' : 'hover:-translate-y-2.5 '
+        }active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white`
       : 'cursor-default'
     : '';
 
@@ -368,7 +369,7 @@ export function UnoCardFace({
 
   const content = (
     <div
-      className={`relative select-none bg-white transition-[transform,opacity,filter,box-shadow] duration-150 ease-out shrink-0 ${sizeClasses} ${stateClasses} ${interactiveClasses} ${className}`}
+      className={`relative select-none bg-white transition-[transform,opacity,box-shadow] duration-150 ease-out shrink-0 ${sizeClasses} ${stateClasses} ${interactiveClasses} ${className}`}
       style={
         showWildActiveRing
           ? {
@@ -394,7 +395,7 @@ export function UnoCardFace({
 
         {/* Bottom-right corner index */}
         <div className="absolute bottom-1 right-1 sm:bottom-1.5 sm:right-1.5 z-10">
-          <CornerIndex card={card} size={size} inverted />
+          <CornerIndex card={card} size={size} />
         </div>
 
         {/* Iconic tilted leaf emblem center */}
@@ -461,14 +462,14 @@ export function UnoCardFace({
       {content}
     </div>
   );
-}
+});
 
 interface UnoCardBackProps {
   size?: 'xs' | 'sm' | 'md' | 'lg';
   className?: string;
 }
 
-export function UnoCardBack({ size = 'md', className = '' }: UnoCardBackProps) {
+export const UnoCardBack = memo(function UnoCardBack({ size = 'md', className = '' }: UnoCardBackProps) {
   const dims =
     size === 'lg'
       ? 'w-[78px] h-[114px] sm:w-[94px] sm:h-[138px] p-[3.5px] sm:p-[4px] rounded-[13px] sm:rounded-[16px]'
@@ -529,4 +530,4 @@ export function UnoCardBack({ size = 'md', className = '' }: UnoCardBackProps) {
       </div>
     </div>
   );
-}
+});

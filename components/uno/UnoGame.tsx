@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -18,11 +18,14 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
+import { isPlayerAway, isPlayerOffline } from '../../lib/playerPresence';
 import { sound } from '../../lib/sound';
 import {
   UNO_COLORS,
   UNO_COLOR_LABELS_AR,
   canPlayUnoCard,
+  getActiveUnoTurnOrder,
+  getActiveUnoTurnPlayerId,
   sortUnoHand,
 } from '../../lib/unoEngine';
 import { getSyncedServerNow } from '../../services/roomService';
@@ -42,7 +45,7 @@ import {
 } from './UnoActionOverlay';
 import { UNO_COLOR_VISUALS, UnoCardBack, UnoCardFace } from './UnoCard';
 import { UnoCardFlightLayer, type UnoCardFlight } from './UnoCardFlightLayer';
-import { UnoFannedHand } from './UnoFannedHand';
+import { UnoFannedHand, type UnoCardOriginInfo } from './UnoFannedHand';
 
 interface UnoGameProps {
   room: RoomState;
@@ -75,13 +78,16 @@ interface CompassSeatLayout {
 }
 
 /**
- * Distributes opponents around Top, Left, and Right in clockwise order starting after the current player (Bottom):
+ * Distributes active opponents around Left (bottom->top), Top (left->right), and Right (top->bottom)
+ * in exact geometric clockwise order starting after the current player (Bottom):
  * - 1 opponent (2p): Top
- * - 2 opponents (3p): Left + Top (balanced around table)
+ * - 2 opponents (3p): Left + Right (balanced clockwise: Bottom -> Left -> Right -> Bottom)
  * - 3 opponents (4p): Left + Top + Right
- * - 4+ opponents (5-8p): Left + Top row + Right (scales smoothly as players join)
+ * - 4 opponents (5p): Left + Top[2] + Right
+ * - 5 opponents (6p): Left + Top[3] + Right
+ * - 6-7 opponents (7-8p): Left[2] (bottom->top) + Top[2-3] (left->right) + Right[2] (top->bottom)
  */
-function assignCompassSeats(
+export function assignCompassSeats(
   opponents: string[],
   currentPlayerId: string,
 ): CompassSeatLayout {
@@ -94,7 +100,7 @@ function assignCompassSeats(
     top = [opponents[0]];
   } else if (n === 2) {
     left = [opponents[0]];
-    top = [opponents[1]];
+    right = [opponents[1]];
   } else if (n === 3) {
     left = [opponents[0]];
     top = [opponents[1]];
@@ -123,7 +129,7 @@ function assignCompassSeats(
   return { top, left, right, sideByPlayerId };
 }
 
-function DirectionRing({
+const DirectionRing = memo(function DirectionRing({
   direction,
   colorHex,
   reversePulseKey,
@@ -133,60 +139,144 @@ function DirectionRing({
   reversePulseKey: number;
 }) {
   const isClockwise = direction === 1;
+  const rotatorRef = useRef<HTMLDivElement | null>(null);
+  const angleRef = useRef(0);
+  const velocityRef = useRef(direction * 48);
+  const targetDirectionRef = useRef<1 | -1>(direction);
+  targetDirectionRef.current = direction;
+
+  useEffect(() => {
+    let rafId = 0;
+    let lastTs = performance.now();
+    const BASE_SPEED_DEG_PER_SEC = 48;
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
+      lastTs = now;
+
+      const targetVel = targetDirectionRef.current * BASE_SPEED_DEG_PER_SEC;
+      const blend = 1 - Math.exp(-8.5 * dt);
+      velocityRef.current += (targetVel - velocityRef.current) * blend;
+      angleRef.current = (angleRef.current + velocityRef.current * dt) % 360;
+
+      if (rotatorRef.current) {
+        rotatorRef.current.style.transform = `rotate3d(0, 0, 1, ${angleRef.current.toFixed(2)}deg)`;
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
+
   return (
-    <motion.div
-      key={`dir-pulse-${reversePulseKey}`}
+    <div
       aria-hidden="true"
-      initial={reversePulseKey > 0 ? { scale: 1.16 } : false}
-      animate={{ scale: 1 }}
-      transition={{ type: 'spring', stiffness: 280, damping: 18 }}
       className="pointer-events-none absolute inset-0 flex items-center justify-center"
     >
-      <motion.div
-        animate={{ rotate: isClockwise ? 360 : -360 }}
-        transition={{ duration: 15, repeat: Infinity, ease: 'linear' }}
-        className="w-full h-full flex items-center justify-center"
+      {/* Non-remounting reverse pulse halo */}
+      <AnimatePresence>
+        {reversePulseKey > 0 && (
+          <motion.div
+            key={reversePulseKey}
+            initial={{ scale: 0.88, opacity: 0.7 }}
+            animate={{ scale: 1.18, opacity: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            className="absolute inset-1 rounded-full border-[2.5px] will-change-transform"
+            style={{ borderColor: colorHex }}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Continuous rAF GPU spin — smooth velocity easing on reverse, never freezes or jumps */}
+      <div
+        ref={rotatorRef}
+        className="w-full h-full flex items-center justify-center will-change-transform"
       >
         <svg
-          viewBox="0 0 240 240"
-          className={`w-full h-full transition-transform duration-300 ${
-            isClockwise ? '' : '-scale-x-100'
-          }`}
+          viewBox="0 0 260 260"
+          className="w-full h-full"
+          style={{
+            transform: isClockwise ? 'scaleX(1)' : 'scaleX(-1)',
+            transition: 'transform 300ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
           fill="none"
         >
           <defs>
-            <linearGradient id="uno-ring-grad-top" x1="0%" y1="100%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor={colorHex} stopOpacity="0.06" />
-              <stop offset="55%" stopColor={colorHex} stopOpacity="0.7" />
-              <stop offset="100%" stopColor={colorHex} stopOpacity="1" />
+            <linearGradient id="uno-ring-grad-top" x1="10%" y1="35%" x2="90%" y2="25%">
+              <stop offset="0%" stopColor={colorHex} stopOpacity="0.16" />
+              <stop offset="52%" stopColor={colorHex} stopOpacity="0.86" />
+              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.98" />
             </linearGradient>
-            <linearGradient id="uno-ring-grad-bot" x1="100%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor={colorHex} stopOpacity="0.06" />
-              <stop offset="55%" stopColor={colorHex} stopOpacity="0.7" />
-              <stop offset="100%" stopColor={colorHex} stopOpacity="1" />
+            <linearGradient id="uno-ring-grad-bot" x1="90%" y1="65%" x2="10%" y2="75%">
+              <stop offset="0%" stopColor={colorHex} stopOpacity="0.16" />
+              <stop offset="52%" stopColor={colorHex} stopOpacity="0.86" />
+              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.98" />
             </linearGradient>
           </defs>
 
-          <path
-            d="M 32 148 A 94 94 0 0 1 124 26"
-            stroke="url(#uno-ring-grad-top)"
-            strokeWidth="9.5"
-            strokeLinecap="round"
+          {/* Subtle orbital guide track */}
+          <circle
+            cx="130"
+            cy="130"
+            r="114"
+            stroke={colorHex}
+            strokeOpacity="0.22"
+            strokeWidth="2.2"
+            strokeDasharray="6 8"
           />
-          <polygon points="122,14 144,27 121,40" fill={colorHex} />
 
+          {/* Soft glow halos built into vector paths (zero per-frame CSS filter cost) */}
           <path
-            d="M 208 92 A 94 94 0 0 1 116 214"
-            stroke="url(#uno-ring-grad-bot)"
-            strokeWidth="9.5"
+            d="M 26.7 81.8 A 114 114 0 0 1 223.4 64.6"
+            stroke={colorHex}
+            strokeOpacity="0.22"
+            strokeWidth="13"
             strokeLinecap="round"
           />
-          <polygon points="118,226 96,213 119,200" fill={colorHex} />
+          <path
+            d="M 233.3 178.2 A 114 114 0 0 1 36.6 195.4"
+            stroke={colorHex}
+            strokeOpacity="0.22"
+            strokeWidth="13"
+            strokeLinecap="round"
+          />
+
+          {/* Top clockwise sweeping arrow (r = 114, inner clearance >= 104) */}
+          <path
+            d="M 26.7 81.8 A 114 114 0 0 1 223.4 64.6"
+            stroke="url(#uno-ring-grad-top)"
+            strokeWidth="7.5"
+            strokeLinecap="round"
+          />
+          <polygon
+            points="228.6,72.0 227.6,53.2 211.2,64.6"
+            fill={colorHex}
+            stroke="#FFFFFF"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+
+          {/* Bottom clockwise sweeping arrow (180° opposite) */}
+          <path
+            d="M 233.3 178.2 A 114 114 0 0 1 36.6 195.4"
+            stroke="url(#uno-ring-grad-bot)"
+            strokeWidth="7.5"
+            strokeLinecap="round"
+          />
+          <polygon
+            points="31.4,188.0 32.4,206.8 48.8,195.4"
+            fill={colorHex}
+            stroke="#FFFFFF"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
         </svg>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   );
-}
+});
 
 function getActionToneClass(action: UnoLastAction): string {
   if (action.type === 'uno-penalty' || action.type === 'timeout') {
@@ -215,6 +305,7 @@ interface OpponentSeatCardProps {
   player?: Player;
   cardCount: number;
   isTheirTurn: boolean;
+  isWaitingSpectator?: boolean;
   hasUnoSafe: boolean;
   isVulnerable: boolean;
   canCatch: boolean;
@@ -225,11 +316,12 @@ interface OpponentSeatCardProps {
   setSeatRef: (el: HTMLDivElement | null) => void;
 }
 
-function OpponentSeatCard({
+const OpponentSeatCard = memo(function OpponentSeatCard({
   playerId,
   player,
   cardCount,
   isTheirTurn,
+  isWaitingSpectator = false,
   hasUnoSafe,
   isVulnerable,
   canCatch,
@@ -241,6 +333,8 @@ function OpponentSeatCard({
 }: OpponentSeatCardProps) {
   const avatar = getAvatarById(player?.avatarId ?? 'fox');
   const isSide = orientation === 'side';
+  const isOffline = !isWaitingSpectator && Boolean(player) && isPlayerOffline(player);
+  const isAway = !isWaitingSpectator && !isOffline && Boolean(player) && isPlayerAway(player);
   const visibleBacksMobile = Math.min(cardCount, isSide ? 3 : compactTop ? 4 : 5);
   const visibleBacksDesktop = Math.min(cardCount, isSide ? 5 : 7);
 
@@ -248,18 +342,22 @@ function OpponentSeatCard({
     <div
       ref={setSeatRef}
       dir="rtl"
-      className={`rounded-2xl border transition-all flex flex-col min-w-0 ${
+      className={`rounded-2xl border transition-colors duration-200 flex flex-col min-w-0 ${
         isSide
           ? 'w-full px-1.5 sm:px-2.5 py-1.5 sm:py-2 gap-1'
           : compactTop
             ? 'w-[106px] sm:w-[158px] px-2 py-1 sm:py-1.5 gap-0.5 sm:gap-1'
             : 'w-[156px] sm:w-[196px] px-2 sm:px-3 py-1 sm:py-1.5 gap-0.5 sm:gap-1'
       } ${
-        isVulnerable
-          ? 'bg-red-500/20 border-red-400/75 shadow-md shadow-red-600/20'
-          : isTheirTurn
-            ? 'bg-[#181E32]/95 border-amber-300/85 shadow-md shadow-amber-400/15'
-            : 'bg-[#111421]/85 border-white/[0.08]'
+        isWaitingSpectator
+          ? 'bg-[#0E1320]/75 border-dashed border-sky-400/35 opacity-80'
+          : isVulnerable
+            ? 'bg-red-500/20 border-red-400/75 shadow-md shadow-red-600/20'
+            : isTheirTurn
+              ? 'bg-[#181E32]/95 border-amber-300/85 shadow-md shadow-amber-400/20'
+              : isOffline
+                ? 'bg-[#111421]/65 border-white/[0.06] opacity-70'
+                : 'bg-[#111421]/85 border-white/[0.08]'
       }`}
     >
       {/* Row 1: Avatar + Name + Dedicated Card Count Badge (zero overlap) */}
@@ -290,7 +388,7 @@ function OpponentSeatCard({
           {player?.isBot && (
             <Bot className="w-3 h-3 text-amber-300 shrink-0 hidden sm:inline" />
           )}
-          {isSide && (
+          {isSide && !isWaitingSpectator && (
             <span
               title={`${cardCount} بطاقات`}
               className={`sm:hidden shrink-0 min-w-[20px] h-[18px] px-1 rounded-md font-mono font-extrabold text-[10px] flex items-center justify-center tabular-nums border ${
@@ -310,26 +408,32 @@ function OpponentSeatCard({
           </span>
         )}
 
-        <span
-          title={`${cardCount} بطاقات`}
-          className={`${isSide ? 'hidden sm:flex' : 'flex'} shrink-0 min-w-[20px] sm:min-w-[22px] h-[18px] sm:h-5.5 px-1 sm:px-1.5 rounded-lg font-mono font-extrabold text-[10px] sm:text-[11px] items-center justify-center tabular-nums border ${
-            cardCount <= 2
-              ? 'bg-red-500/25 border-red-400/55 text-red-100'
-              : 'bg-white/[0.08] border-white/12 text-white'
-          }`}
-        >
-          {cardCount}
-        </span>
+        {!isWaitingSpectator && (
+          <span
+            title={`${cardCount} بطاقات`}
+            className={`${isSide ? 'hidden sm:flex' : 'flex'} shrink-0 min-w-[20px] sm:min-w-[22px] h-[18px] sm:h-5.5 px-1 sm:px-1.5 rounded-lg font-mono font-extrabold text-[10px] sm:text-[11px] items-center justify-center tabular-nums border ${
+              cardCount <= 2
+                ? 'bg-red-500/25 border-red-400/55 text-red-100'
+                : 'bg-white/[0.08] border-white/12 text-white'
+            }`}
+          >
+            {cardCount}
+          </span>
+        )}
       </div>
 
-      {/* Row 2: Mini Fanned "لمتنا" Card Backs */}
+      {/* Row 2: Mini Fanned "لمتنا" Card Backs (or Waiting Indicator) */}
       <div
         dir="ltr"
         className={`flex items-center justify-center ${
           isSide ? 'h-[26px] sm:h-[38px]' : 'h-[26px] sm:h-[38px]'
         }`}
       >
-        {cardCount > 0 ? (
+        {isWaitingSpectator ? (
+          <span dir="rtl" className="text-[9.5px] sm:text-[10.5px] font-semibold text-sky-300/85">
+            بدون كروت
+          </span>
+        ) : cardCount > 0 ? (
           <>
             <div className="flex sm:hidden items-center justify-center -space-x-2.5">
               {Array.from({ length: visibleBacksMobile }).map((_, bIdx) => {
@@ -361,14 +465,20 @@ function OpponentSeatCard({
             </div>
           </>
         ) : (
-          <span className="text-[9.5px] font-bold text-emerald-300">
+          <span dir="rtl" className="text-[9.5px] font-bold text-emerald-300">
             0 كروت
           </span>
         )}
       </div>
 
       {/* Row 3: Single Clean Status Indicator or Catch Button (Zero Truncation) */}
-      {isVulnerable && canCatch ? (
+      {isWaitingSpectator ? (
+        <div className="flex items-center justify-center gap-1 min-h-[16px]">
+          <span className="px-1.5 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/35 text-sky-200 text-[9px] sm:text-[10px] font-bold leading-none">
+            منتظر
+          </span>
+        </div>
+      ) : isVulnerable && canCatch ? (
         <button
           type="button"
           disabled={isActionBusy}
@@ -389,31 +499,286 @@ function OpponentSeatCard({
             </span>
           )}
         </div>
+      ) : isTheirTurn ? (
+        <div className="flex items-center justify-center gap-1 min-h-[16px]">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-300 shrink-0" />
+          <span className="text-[9.5px] sm:text-[10px] font-bold text-amber-300 truncate">
+            {isSide ? (
+              <>
+                <span className="sm:hidden">دوره</span>
+                <span className="hidden sm:inline">يلعب الآن</span>
+              </>
+            ) : (
+              'يلعب الآن'
+            )}
+          </span>
+        </div>
+      ) : isOffline ? (
+        <div className="flex items-center justify-center gap-1 min-h-[16px]">
+          <span className="w-1.5 h-1.5 rounded-full bg-rose-400/80 shrink-0" />
+          <span className="text-[9px] sm:text-[10px] font-semibold text-zinc-400 truncate">
+            غير متصل
+          </span>
+        </div>
+      ) : isAway ? (
+        <div className="flex items-center justify-center gap-1 min-h-[16px]">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-400/80 shrink-0" />
+          <span className="text-[9px] sm:text-[10px] font-semibold text-amber-300/85 truncate">
+            في الخارج
+          </span>
+        </div>
       ) : (
         <div className="flex items-center justify-center min-h-[16px]">
-          <span
-            className={`text-[9.5px] sm:text-[10px] font-semibold truncate ${
-              isTheirTurn ? 'text-amber-300' : 'text-zinc-400'
-            }`}
-          >
-            {isTheirTurn ? (
-              isSide ? (
-                <>
-                  <span className="sm:hidden">دوره</span>
-                  <span className="hidden sm:inline">يلعب الآن</span>
-                </>
-              ) : (
-                'يلعب الآن'
-              )
-            ) : (
-              'منتظر'
-            )}
+          <span className="text-[9.5px] sm:text-[10px] font-medium text-zinc-400 truncate">
+            مشارك
           </span>
         </div>
       )}
     </div>
   );
+});
+
+interface UnoTurnDockProps {
+  isParticipant: boolean;
+  isMyTurn: boolean;
+  myAvatarId: string;
+  activeTurnPlayer?: Player;
+  myHandLength: number;
+  playableCount: number;
+  hasPlayableCard: boolean;
+  pendingDrawCount: number;
+  pendingDrawType: 'draw2' | 'wild4' | null;
+  hasPendingDrawnCard: boolean;
+  hasTurnTimer: boolean;
+  turnEndsAt: number | null;
+  turnDurationSec: number;
+  canPressUno: boolean;
+  isUnoArmed: boolean;
+  isActionBusy: boolean;
+  onPressUno: () => void;
+  onPassAfterDraw: () => void;
+  onDrawFromPile: () => void;
 }
+
+/**
+ * Isolated bottom turn/timer/action dock.
+ * Owns its own 250ms countdown tick and GPU-composited scaleX progress bar so timer updates
+ * never re-render the UNO table, cards, direction ring, or overlays.
+ */
+const UnoTurnDock = memo(function UnoTurnDock({
+  isParticipant,
+  isMyTurn,
+  myAvatarId,
+  activeTurnPlayer,
+  myHandLength,
+  playableCount,
+  hasPlayableCard,
+  pendingDrawCount,
+  pendingDrawType,
+  hasPendingDrawnCard,
+  hasTurnTimer,
+  turnEndsAt,
+  turnDurationSec,
+  canPressUno,
+  isUnoArmed,
+  isActionBusy,
+  onPressUno,
+  onPassAfterDraw,
+  onDrawFromPile,
+}: UnoTurnDockProps) {
+  const [nowMs, setNowMs] = useState(() => getSyncedServerNow());
+
+  useEffect(() => {
+    if (!hasTurnTimer || !turnEndsAt) return;
+    setNowMs(getSyncedServerNow());
+    const id = window.setInterval(() => {
+      setNowMs(getSyncedServerNow());
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [hasTurnTimer, turnEndsAt]);
+
+  const remainingMs =
+    hasTurnTimer && turnEndsAt ? Math.max(0, turnEndsAt - nowMs) : null;
+  const remainingSec =
+    remainingMs !== null ? Math.max(0, Math.ceil(remainingMs / 1000)) : null;
+  const progressRatio =
+    hasTurnTimer && turnDurationSec > 0 && remainingMs !== null
+      ? Math.max(0, Math.min(1, remainingMs / (turnDurationSec * 1000)))
+      : 0;
+
+  const isTimerUrgent = remainingSec !== null && remainingSec <= 5;
+  const isTimerWarn =
+    remainingSec !== null && remainingSec > 5 && remainingSec <= 9;
+
+  const displayAvatar = getAvatarById(
+    isMyTurn
+      ? myAvatarId
+      : activeTurnPlayer?.avatarId ?? myAvatarId,
+  );
+
+  const statusText = !isParticipant
+    ? `دور ${activeTurnPlayer?.name ?? 'اللاعب'}`
+    : isMyTurn
+      ? hasPendingDrawnCard
+        ? 'العب الكرت المسحوب أو تخطّ'
+        : pendingDrawCount > 0 && hasPlayableCard
+          ? `تراكم +${pendingDrawCount} · دافع أو اسحب`
+          : 'دورك الآن!'
+      : `دور ${activeTurnPlayer?.name ?? 'اللاعب'}`;
+
+  return (
+    <div
+      className={`w-full max-w-md mx-auto rounded-xl sm:rounded-2xl border px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-2 transition-colors duration-200 ${
+        isMyTurn
+          ? hasPendingDrawnCard
+            ? 'bg-[#1D1B14]/95 border-amber-400/60 shadow-lg shadow-amber-500/10'
+            : 'bg-[#171C2D]/95 border-emerald-400/55 shadow-lg shadow-emerald-500/10'
+          : 'bg-[#111420]/90 border-white/[0.08]'
+      }`}
+    >
+      <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div
+          className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl ${displayAvatar.bgClass} border border-white/15 flex items-center justify-center text-sm sm:text-base shrink-0`}
+        >
+          {displayAvatar.emoji}
+        </div>
+
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-center justify-between gap-1.5">
+            <span
+              className={`font-display font-extrabold text-[11px] sm:text-sm truncate ${
+                isMyTurn
+                  ? hasPendingDrawnCard
+                    ? 'text-amber-200'
+                    : 'text-emerald-200'
+                  : 'text-white'
+              }`}
+            >
+              {statusText}
+            </span>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isParticipant && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] border border-white/10 px-1.5 py-0.5 text-[10.5px] sm:text-[11px] font-bold text-zinc-200 leading-none">
+                  <span className="font-mono font-extrabold text-white tabular-nums">
+                    {myHandLength}
+                  </span>
+                  <span>{myHandLength === 1 ? 'كرت' : 'كروت'}</span>
+                </span>
+              )}
+
+              {remainingSec !== null && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] sm:text-[11px] font-bold leading-none ${
+                    isTimerUrgent
+                      ? 'bg-red-500/25 border-red-400/65 text-red-100'
+                      : isTimerWarn
+                        ? 'bg-amber-400/20 border-amber-300/55 text-amber-100'
+                        : 'bg-white/[0.06] border-white/12 text-zinc-200'
+                  }`}
+                >
+                  <Clock className="w-3 h-3 shrink-0" />
+                  <span className="font-mono font-extrabold tabular-nums">
+                    {remainingSec}
+                  </span>
+                  <span>ث</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          {hasTurnTimer ? (
+            <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div
+                className={`w-full h-full rounded-full origin-right will-change-transform transition-transform duration-200 ease-linear ${
+                  isTimerUrgent
+                    ? 'bg-red-500'
+                    : isTimerWarn
+                      ? 'bg-amber-400'
+                      : isMyTurn
+                        ? hasPendingDrawnCard
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-400'
+                        : 'bg-sky-400/70'
+                }`}
+                style={{ transform: `scaleX(${progressRatio})` }}
+              />
+            </div>
+          ) : (
+            <p className="text-[10px] sm:text-[11px] text-zinc-400 truncate">
+              {!isParticipant
+                ? 'ستنضم تلقائياً مع بداية الجولة القادمة'
+                : isMyTurn
+                  ? hasPendingDrawnCard
+                    ? 'اضغط على الكرت المضيء في يدك للعبه فوراً'
+                    : pendingDrawCount > 0 && hasPlayableCard
+                      ? `العب ${pendingDrawType === 'wild4' ? '+4' : '+2 أو +4'} أو اسحب +${pendingDrawCount}`
+                      : hasPlayableCard
+                        ? `لديك ${playableCount} ${playableCount === 1 ? 'كرت متاح' : 'كروت متاحة'}`
+                        : 'اضغط على كومة «لمتنا» للسحب'
+                  : 'جهّز كرتك للدور القادم'}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Integrated Dock Controls (UNO / Pass / Draw) */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        {canPressUno && (
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.95 }}
+            disabled={isActionBusy}
+            onClick={onPressUno}
+            className="min-h-[30px] sm:min-h-[36px] px-2.5 sm:px-3.5 rounded-lg sm:rounded-xl bg-gradient-to-l from-[#E12D39] via-[#C81E2B] to-[#F59E0B] hover:brightness-110 text-white font-display font-black text-[11px] sm:text-xs inline-flex items-center gap-1 shadow-md shadow-red-600/35 border border-amber-200/60 cursor-pointer"
+          >
+            <Hand className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <span>أونو!</span>
+          </motion.button>
+        )}
+
+        {!canPressUno && isUnoArmed && myHandLength <= 2 && isParticipant && (
+          <span className="min-h-[28px] px-2 rounded-lg bg-emerald-500/18 border border-emerald-400/45 text-emerald-200 font-display font-extrabold text-[10.5px] inline-flex items-center gap-1">
+            <Check className="w-3 h-3 shrink-0" />
+            <span>أونو</span>
+          </span>
+        )}
+
+        {isMyTurn && hasPendingDrawnCard && (
+          <button
+            type="button"
+            disabled={isActionBusy}
+            onClick={onPassAfterDraw}
+            className="min-h-[30px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-lg sm:rounded-xl bg-white/[0.09] hover:bg-white/[0.16] border border-white/15 text-zinc-100 font-display font-bold text-[11px] sm:text-xs inline-flex items-center gap-1 transition-colors cursor-pointer"
+          >
+            <SkipForward className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <span>تخطي</span>
+          </button>
+        )}
+
+        {isMyTurn && !hasPendingDrawnCard && (
+          <button
+            type="button"
+            disabled={isActionBusy}
+            onClick={onDrawFromPile}
+            className={`min-h-[30px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-lg sm:rounded-xl font-display font-extrabold text-[11px] sm:text-xs inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              pendingDrawCount > 0
+                ? 'bg-[#C81E2B] hover:bg-[#DC2626] text-white shadow'
+                : hasPlayableCard
+                  ? 'bg-white/[0.07] hover:bg-white/[0.14] border border-white/12 text-zinc-100'
+                  : 'bg-amber-400 hover:bg-amber-300 text-[#0B0C10] shadow-md shadow-amber-500/25'
+            }`}
+          >
+            <Layers className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <span>
+              {pendingDrawCount > 0 ? `+${pendingDrawCount}` : 'سحب'}
+            </span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+});
 
 export function UnoGame({
   room,
@@ -434,30 +799,65 @@ export function UnoGame({
   const [pendingWildCard, setPendingWildCard] = useState<UnoCard | null>(null);
   const [isActionBusy, setIsActionBusy] = useState(false);
   const [localArmedUno, setLocalArmedUno] = useState(false);
-  const [nowMs, setNowMs] = useState(() => getSyncedServerNow());
   const [activeOverlayAction, setActiveOverlayAction] = useState<
     (UnoLastAction & { type: AnimatedUnoActionType }) | null
   >(null);
   const [reversePulseKey, setReversePulseKey] = useState(0);
   const [cardFlights, setCardFlights] = useState<UnoCardFlight[]>([]);
+  const [displayedTopCard, setDisplayedTopCard] = useState<UnoCard>(game.topCard);
+  const [displayedActiveColor, setDisplayedActiveColor] = useState<UnoColor>(game.activeColor);
+  const [inFlightDrawnCardIds, setInFlightDrawnCardIds] = useState<Set<string>>(() => new Set());
+  const [arrivingCardIds, setArrivingCardIds] = useState<Set<string>>(() => new Set());
 
   const lastActionIdRef = useRef<string | null>(null);
   const initializedActionRef = useRef(false);
   const timeoutFiredKeyRef = useRef<string | null>(null);
   const autoForcedDrawKeyRef = useRef<string | null>(null);
   const flightTimersRef = useRef<number[]>([]);
+  const overlayTimerRef = useRef<number | null>(null);
+  const overlayDelayTimerRef = useRef<number | null>(null);
+  const commitTopCardTimerRef = useRef<number | null>(null);
+  const pendingTopCardIdRef = useRef<string | null>(null);
+  const pendingPlayFlightRef = useRef<{
+    flightId: string;
+    card: UnoCard;
+    color: UnoColor;
+  } | null>(null);
+  const pendingSelfDrawFlightIdRef = useRef<string | null>(null);
+  const pendingDrawnSetRef = useRef<Set<string>>(new Set());
+  const drawRevealTimerRef = useRef<number | null>(null);
+  const drawSettleTimerRef = useRef<number | null>(null);
+  const prevMyHandIdsRef = useRef<Set<string> | null>(null);
+  const prevHandRoundRef = useRef<number>(game.roundNumber);
+  const lastPlayedOriginRef = useRef<{
+    cardId: string;
+    x: number;
+    y: number;
+    angle: number;
+    timestamp: number;
+  } | null>(null);
 
   const arenaRef = useRef<HTMLDivElement | null>(null);
   const discardPileRef = useRef<HTMLDivElement | null>(null);
+  const discardCardSlotRef = useRef<HTMLDivElement | null>(null);
   const drawPileRef = useRef<HTMLDivElement | null>(null);
+  const drawPileCardRef = useRef<HTMLDivElement | null>(null);
+  const myHandRef = useRef<HTMLDivElement | null>(null);
   const seatRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const seatRefCallbacksRef = useRef<
+    Record<string, (el: HTMLDivElement | null) => void>
+  >({});
 
-  const setSeatRef = useCallback(
-    (pid: string) => (el: HTMLDivElement | null) => {
-      seatRefs.current[pid] = el;
-    },
-    [],
-  );
+  const getSeatRef = useCallback((pid: string) => {
+    let cb = seatRefCallbacksRef.current[pid];
+    if (!cb) {
+      cb = (el: HTMLDivElement | null) => {
+        seatRefs.current[pid] = el;
+      };
+      seatRefCallbacksRef.current[pid] = cb;
+    }
+    return cb;
+  }, []);
 
   const playerMap = useMemo(() => {
     const map: Record<string, Player> = {};
@@ -465,17 +865,27 @@ export function UnoGame({
     return map;
   }, [players]);
 
+  // Strictly participating seats only (excludes spectators/waiting players & removed players)
+  const activeTurnOrder = useMemo(
+    () => getActiveUnoTurnOrder(playerMap, game),
+    [playerMap, game],
+  );
+  const activeTurnPlayerId = useMemo(
+    () => getActiveUnoTurnPlayerId(playerMap, game) ?? game.currentTurnId,
+    [playerMap, game],
+  );
+
   const myHand = useMemo(
     () => sortUnoHand(game.hands?.[currentPlayerId] ?? []),
     [game.hands, currentPlayerId],
   );
 
-  const isParticipant = game.turnOrder.includes(currentPlayerId);
-  const waitingSpectatorsCount = Math.max(0, players.length - game.turnOrder.length);
+  const isParticipant = activeTurnOrder.includes(currentPlayerId);
+  const waitingSpectatorsCount = Math.max(0, players.length - activeTurnOrder.length);
   const isMyTurn =
     game.phase === 'playing' &&
     isParticipant &&
-    game.currentTurnId === currentPlayerId;
+    activeTurnPlayerId === currentPlayerId;
 
   const activeColorVisual =
     UNO_COLOR_VISUALS[game.activeColor] ?? UNO_COLOR_VISUALS.red;
@@ -539,45 +949,31 @@ export function UnoGame({
     !iCalledUno;
   const canPressUno = canArmUnoWithTwo || canCallUnoWithOne;
 
+  const activeOrderSet = useMemo(() => new Set(activeTurnOrder), [activeTurnOrder]);
+
   const opponents = useMemo(() => {
-    const order = game.turnOrder ?? [];
-    if (order.length === 0) return [];
-    const myIdx = order.indexOf(currentPlayerId);
-    const rotated =
+    const myIdx = activeTurnOrder.indexOf(currentPlayerId);
+    const rotatedActive =
       myIdx >= 0
-        ? [...order.slice(myIdx + 1), ...order.slice(0, myIdx)]
-        : order;
-    return rotated.filter((id) => id !== currentPlayerId);
-  }, [game.turnOrder, currentPlayerId]);
+        ? [...activeTurnOrder.slice(myIdx + 1), ...activeTurnOrder.slice(0, myIdx)]
+        : activeTurnOrder;
+    const activeOpps = rotatedActive.filter((id) => id !== currentPlayerId);
+    const waitingOpps = players
+      .map((p) => p.id)
+      .filter((id) => id !== currentPlayerId && !activeOrderSet.has(id));
+    return [...activeOpps, ...waitingOpps].slice(0, 7);
+  }, [activeTurnOrder, activeOrderSet, currentPlayerId, players]);
 
   const compassSeats = useMemo(
     () => assignCompassSeats(opponents, currentPlayerId),
     [opponents, currentPlayerId],
   );
 
-  // Turn timer countdown & smooth progress ratio
+  // Single scheduled timeout trigger (zero root 200ms re-render storm!)
   const hasTurnTimer =
     game.phase === 'playing' &&
     typeof game.turnEndsAt === 'number' &&
     game.turnEndsAt > 0;
-  const remainingMs = hasTurnTimer
-    ? Math.max(0, (game.turnEndsAt ?? 0) - nowMs)
-    : null;
-  const remainingSec =
-    remainingMs !== null ? Math.max(0, Math.ceil(remainingMs / 1000)) : null;
-  const timerProgressPct =
-    hasTurnTimer && (game.turnDurationSec ?? 0) > 0 && remainingMs !== null
-      ? Math.max(0, Math.min(100, (remainingMs / ((game.turnDurationSec ?? 20) * 1000)) * 100))
-      : 0;
-
-  useEffect(() => {
-    if (!hasTurnTimer) return;
-    setNowMs(getSyncedServerNow());
-    const id = window.setInterval(() => {
-      setNowMs(getSyncedServerNow());
-    }, 200);
-    return () => window.clearInterval(id);
-  }, [hasTurnTimer, game.turnEndsAt]);
 
   useEffect(() => {
     if (!hasTurnTimer || !game.turnEndsAt) return;
@@ -585,17 +981,20 @@ export function UnoGame({
     if (timeoutFiredKeyRef.current === key) return;
 
     const graceMs = isMyTurn ? 150 : isHost ? 700 : 1600;
-    const remaining = game.turnEndsAt - nowMs;
-    if (remaining <= -graceMs) {
+    const delayMs = Math.max(0, game.turnEndsAt + graceMs - getSyncedServerNow());
+
+    const timerId = window.setTimeout(() => {
+      if (timeoutFiredKeyRef.current === key) return;
       timeoutFiredKeyRef.current = key;
       void onTimeoutTurn();
-    }
+    }, delayMs);
+
+    return () => window.clearTimeout(timerId);
   }, [
     hasTurnTimer,
     game.turnEndsAt,
     game.roundNumber,
     game.turnCount,
-    nowMs,
     isMyTurn,
     isHost,
     onTimeoutTurn,
@@ -649,8 +1048,132 @@ export function UnoGame({
         window.clearTimeout(t);
       }
       flightTimersRef.current = [];
+      if (overlayTimerRef.current !== null) {
+        window.clearTimeout(overlayTimerRef.current);
+        overlayTimerRef.current = null;
+      }
+      if (overlayDelayTimerRef.current !== null) {
+        window.clearTimeout(overlayDelayTimerRef.current);
+        overlayDelayTimerRef.current = null;
+      }
+      if (commitTopCardTimerRef.current !== null) {
+        window.clearTimeout(commitTopCardTimerRef.current);
+        commitTopCardTimerRef.current = null;
+      }
+      if (drawRevealTimerRef.current !== null) {
+        window.clearTimeout(drawRevealTimerRef.current);
+        drawRevealTimerRef.current = null;
+      }
+      if (drawSettleTimerRef.current !== null) {
+        window.clearTimeout(drawSettleTimerRef.current);
+        drawSettleTimerRef.current = null;
+      }
     };
   }, []);
+
+  const revealDrawnCardsNow = useCallback(() => {
+    if (drawRevealTimerRef.current !== null) {
+      window.clearTimeout(drawRevealTimerRef.current);
+      drawRevealTimerRef.current = null;
+    }
+    const addedSet = pendingDrawnSetRef.current;
+    if (addedSet.size === 0) return;
+    pendingDrawnSetRef.current = new Set();
+    setInFlightDrawnCardIds(new Set());
+    setArrivingCardIds(addedSet);
+    if (drawSettleTimerRef.current !== null) {
+      window.clearTimeout(drawSettleTimerRef.current);
+    }
+    drawSettleTimerRef.current = window.setTimeout(() => {
+      setArrivingCardIds(new Set());
+      drawSettleTimerRef.current = null;
+    }, 150);
+  }, []);
+
+  const triggerDiscardLandSettle = useCallback(() => {
+    const el = discardCardSlotRef.current;
+    if (!el || typeof el.animate !== 'function') return;
+    el.animate(
+      [
+        { transform: 'rotate(-3deg) scale(1.038)' },
+        { transform: 'rotate(-3deg) scale(1)' },
+      ],
+      {
+        duration: 120,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      },
+    );
+  }, []);
+
+  const commitPlayFlightLanding = useCallback(
+    (flightId: string) => {
+      const pending = pendingPlayFlightRef.current;
+      if (pending && pending.flightId === flightId) {
+        if (commitTopCardTimerRef.current !== null) {
+          window.clearTimeout(commitTopCardTimerRef.current);
+          commitTopCardTimerRef.current = null;
+        }
+        pendingTopCardIdRef.current = null;
+        pendingPlayFlightRef.current = null;
+        setDisplayedTopCard(pending.card);
+        setDisplayedActiveColor(pending.color);
+        triggerDiscardLandSettle();
+      }
+      setCardFlights((prev) => prev.filter((f) => f.id !== flightId));
+    },
+    [triggerDiscardLandSettle],
+  );
+
+  const handleFlightComplete = useCallback(
+    (flightId: string) => {
+      if (pendingPlayFlightRef.current?.flightId === flightId) {
+        commitPlayFlightLanding(flightId);
+        return;
+      }
+      if (pendingSelfDrawFlightIdRef.current === flightId) {
+        pendingSelfDrawFlightIdRef.current = null;
+        revealDrawnCardsNow();
+      }
+      setCardFlights((prev) => prev.filter((f) => f.id !== flightId));
+    },
+    [commitPlayFlightLanding, revealDrawnCardsNow],
+  );
+
+  // Defer revealing newly drawn cards in the local player's hand until the physical card flight lands
+  useEffect(() => {
+    const currentIds = new Set(myHand.map((c) => c.id));
+    if (game.phase !== 'playing' || prevHandRoundRef.current !== game.roundNumber) {
+      prevHandRoundRef.current = game.roundNumber;
+      prevMyHandIdsRef.current = currentIds;
+      pendingDrawnSetRef.current = new Set();
+      setInFlightDrawnCardIds(new Set());
+      setArrivingCardIds(new Set());
+      return;
+    }
+
+    const prevIds = prevMyHandIdsRef.current;
+    prevMyHandIdsRef.current = currentIds;
+    if (!prevIds || prevIds.size === 0) return;
+
+    const addedIds: string[] = [];
+    for (const id of currentIds) {
+      if (!prevIds.has(id)) addedIds.push(id);
+    }
+    if (addedIds.length === 0) return;
+
+    const addedSet = new Set(addedIds);
+    pendingDrawnSetRef.current = addedSet;
+    setInFlightDrawnCardIds(addedSet);
+
+    if (drawRevealTimerRef.current !== null) {
+      window.clearTimeout(drawRevealTimerRef.current);
+    }
+    // Safety fallback in case tab was backgrounded or draw flight wasn't spawned
+    const fallbackMs = addedIds.length > 1 ? 460 : 350;
+    drawRevealTimerRef.current = window.setTimeout(() => {
+      revealDrawnCardsNow();
+    }, fallbackMs);
+  }, [myHand, game.phase, game.roundNumber, revealDrawnCardsNow]);
 
   const measurePointInArena = useCallback(
     (
@@ -660,33 +1183,47 @@ export function UnoGame({
       const arena = arenaRef.current;
       if (!arena) return { x: 180, y: 200 };
       const arenaRect = arena.getBoundingClientRect();
+      const w = arenaRect.width || 360;
+      const h = arenaRect.height || 480;
+      const clampX = (v: number) => Math.max(26, Math.min(w - 26, v));
+      const clampY = (v: number) => Math.max(26, Math.min(h - 26, v));
 
       if (el) {
         const r = el.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
           return {
-            x: r.left - arenaRect.left + r.width / 2,
-            y: r.top - arenaRect.top + r.height / 2,
+            x: clampX(r.left - arenaRect.left + r.width / 2),
+            y: clampY(r.top - arenaRect.top + r.height / 2),
           };
         }
       }
 
-      const w = arenaRect.width || 360;
-      const h = arenaRect.height || 480;
-      if (fallbackSide === 'top') return { x: w * 0.5, y: h * 0.12 };
-      if (fallbackSide === 'bottom') return { x: w * 0.5, y: h * 0.86 };
-      if (fallbackSide === 'left') return { x: w * 0.1, y: h * 0.44 };
-      if (fallbackSide === 'right') return { x: w * 0.9, y: h * 0.44 };
-      if (fallbackSide === 'draw') return { x: w * 0.68, y: h * 0.44 };
+      if (fallbackSide === 'top') return { x: w * 0.5, y: h * 0.14 };
+      if (fallbackSide === 'bottom') return { x: w * 0.5, y: h * 0.82 };
+      if (fallbackSide === 'left') return { x: w * 0.11, y: h * 0.44 };
+      if (fallbackSide === 'right') return { x: w * 0.89, y: h * 0.44 };
+      if (fallbackSide === 'draw') return { x: w * 0.66, y: h * 0.44 };
       return { x: w * 0.44, y: h * 0.44 };
     },
     [],
   );
 
-  // Synchronized Action-Card Overlays + Card Flight Animations + Sound (strictly once per unique action.id)
+  // Keep latest values in refs so the action animation effect fires strictly once per unique lastAction.id
+  const latestLastActionRef = useRef<UnoLastAction | null | undefined>(game.lastAction);
+  latestLastActionRef.current = game.lastAction;
+  const latestTopCardRef = useRef<UnoCard>(game.topCard);
+  latestTopCardRef.current = game.topCard;
+  const latestActiveColorRef = useRef<UnoColor>(game.activeColor);
+  latestActiveColorRef.current = game.activeColor;
+  const latestSideMapRef = useRef<Record<string, SeatSide>>(compassSeats.sideByPlayerId);
+  latestSideMapRef.current = compassSeats.sideByPlayerId;
+
+  const lastActionId = game.lastAction?.id ?? null;
+
+  // Synchronized Action-Card Overlays + Solid Spatial Card Flights + Sound (strictly once per unique action.id)
   useEffect(() => {
-    const action = game.lastAction;
-    if (!action) return;
+    const action = latestLastActionRef.current;
+    if (!action || !lastActionId) return;
 
     if (!initializedActionRef.current) {
       initializedActionRef.current = true;
@@ -716,10 +1253,13 @@ export function UnoGame({
       setReversePulseKey((k) => k + 1);
     }
 
-    // Build synchronized card flights (Play -> Center AND Draw/Penalty -> Target Seat)
+    // Build synchronized solid card flights (Player -> Center AND Draw Pile -> Target Seat/Hand)
     const spawnedFlights: UnoCardFlight[] = [];
+    const sideByPlayerId = latestSideMapRef.current;
+    const isCompactTable =
+      (typeof window !== 'undefined' ? window.innerWidth : 640) < 640;
     const actorSide: SeatSide =
-      compassSeats.sideByPlayerId[action.actorId] ??
+      sideByPlayerId[action.actorId] ??
       (action.actorId === currentPlayerId ? 'bottom' : 'top');
 
     const isCardPlayAction =
@@ -732,43 +1272,107 @@ export function UnoGame({
         action.type === 'wild4' ||
         action.type === 'win');
 
+    const playFlightDurationMs = 380;
+    let playFlightId: string | null = null;
+    let flushedPlayFlightId: string | null = null;
+
     if (isCardPlayAction && action.card) {
-      const from = measurePointInArena(seatRefs.current[action.actorId] ?? null, actorSide);
+      const isSelfPlay = action.actorId === currentPlayerId;
+      const cachedOrigin = lastPlayedOriginRef.current;
+      const useExactHandOrigin =
+        isSelfPlay &&
+        cachedOrigin &&
+        cachedOrigin.cardId === action.card.id &&
+        Date.now() - cachedOrigin.timestamp < 5000;
+
+      const from = useExactHandOrigin
+        ? { x: cachedOrigin.x, y: cachedOrigin.y }
+        : isSelfPlay
+          ? measurePointInArena(myHandRef.current ?? seatRefs.current[action.actorId] ?? null, 'bottom')
+          : measurePointInArena(seatRefs.current[action.actorId] ?? null, actorSide);
+
+      if (useExactHandOrigin) {
+        lastPlayedOriginRef.current = null;
+      }
+
       const to = measurePointInArena(discardPileRef.current, 'center');
-      const fromRotate =
-        actorSide === 'left'
+      const fromRotate = useExactHandOrigin
+        ? cachedOrigin.angle
+        : actorSide === 'left'
           ? -24
           : actorSide === 'right'
             ? 24
             : actorSide === 'top'
               ? 14
-              : -12;
+              : -8;
+
+      playFlightId = `fly-play-${action.id}`;
       spawnedFlights.push({
-        id: `fly-play-${action.id}`,
+        id: playFlightId,
         kind: 'play',
         fromX: from.x,
         fromY: from.y,
         toX: to.x,
         toY: to.y,
         card: action.card,
-        activeColor: action.chosenColor ?? game.activeColor,
+        activeColor: action.chosenColor ?? latestActiveColorRef.current,
         fromRotate,
         toRotate: -3,
+        fromScale: isSelfPlay ? (isCompactTable ? 0.86 : 1) : isCompactTable ? 0.52 : 0.64,
+        toScale: isCompactTable ? 0.82 : 1,
+        durationMs: playFlightDurationMs,
         delayMs: 0,
       });
+
+      // Flush any previous in-flight card immediately on rapid back-to-back plays
+      if (pendingPlayFlightRef.current) {
+        const prevPending = pendingPlayFlightRef.current;
+        flushedPlayFlightId = prevPending.flightId;
+        if (commitTopCardTimerRef.current !== null) {
+          window.clearTimeout(commitTopCardTimerRef.current);
+          commitTopCardTimerRef.current = null;
+        }
+        setDisplayedTopCard(prevPending.card);
+        setDisplayedActiveColor(prevPending.color);
+        pendingPlayFlightRef.current = null;
+      }
+
+      // Keep previous card solid on the discard pile until PlayFlightCard calls onFlightComplete on exact landing frame
+      const landedCard = latestTopCardRef.current;
+      const landedColor = latestActiveColorRef.current;
+      pendingTopCardIdRef.current = landedCard.id;
+      pendingPlayFlightRef.current = {
+        flightId: playFlightId,
+        card: landedCard,
+        color: landedColor,
+      };
+      const flightIdToFinish = playFlightId;
+      // Defensive fallback only for backgrounded tabs where rAF pauses
+      commitTopCardTimerRef.current = window.setTimeout(() => {
+        commitPlayFlightLanding(flightIdToFinish);
+      }, playFlightDurationMs + 160);
     }
+
+    const drawSourceEl = drawPileCardRef.current ?? drawPileRef.current;
+    const drawFromScale = isCompactTable ? 0.78 : 1;
 
     // Forced draw attached to +2 / +4 (automatic forced draw or immediate rule)
     if (action.forcedDrawTargetId && (action.forcedDrawCount ?? 0) > 0) {
       const victimId = action.forcedDrawTargetId;
+      const isVictimSelf = victimId === currentPlayerId;
       const victimSide: SeatSide =
-        compassSeats.sideByPlayerId[victimId] ??
-        (victimId === currentPlayerId ? 'bottom' : 'top');
-      const from = measurePointInArena(drawPileRef.current, 'draw');
-      const to = measurePointInArena(seatRefs.current[victimId] ?? null, victimSide);
+        sideByPlayerId[victimId] ?? (isVictimSelf ? 'bottom' : 'top');
+      const from = measurePointInArena(drawSourceEl, 'draw');
+      const to = isVictimSelf
+        ? measurePointInArena(myHandRef.current ?? seatRefs.current[victimId] ?? null, 'bottom')
+        : measurePointInArena(seatRefs.current[victimId] ?? null, victimSide);
       const penaltyCount = action.forcedDrawCount ?? action.count ?? 2;
+      const drawFlightId = `fly-forced-${action.id}`;
+      if (isVictimSelf) {
+        pendingSelfDrawFlightIdRef.current = drawFlightId;
+      }
       spawnedFlights.push({
-        id: `fly-forced-${action.id}`,
+        id: drawFlightId,
         kind: 'draw',
         fromX: from.x,
         fromY: from.y,
@@ -776,17 +1380,29 @@ export function UnoGame({
         toY: to.y,
         cardCount: penaltyCount,
         badgeText: `+${penaltyCount} إجباري`,
-        delayMs: isCardPlayAction ? 220 : 0,
+        fromScale: drawFromScale,
+        toScale: isVictimSelf ? (isCompactTable ? 0.86 : 0.96) : isCompactTable ? 0.42 : 0.48,
+        toRotate: victimSide === 'left' ? -16 : victimSide === 'right' ? 16 : 0,
+        isToSelf: isVictimSelf,
+        durationMs: isVictimSelf ? 340 : 370,
+        delayMs: isCardPlayAction ? 200 : 0,
       });
     } else if (
       action.type === 'draw' ||
       (action.type === 'timeout' && (action.count ?? 0) > 0)
     ) {
-      const from = measurePointInArena(drawPileRef.current, 'draw');
-      const to = measurePointInArena(seatRefs.current[action.actorId] ?? null, actorSide);
+      const isActorSelf = action.actorId === currentPlayerId;
+      const from = measurePointInArena(drawSourceEl, 'draw');
+      const to = isActorSelf
+        ? measurePointInArena(myHandRef.current ?? seatRefs.current[action.actorId] ?? null, 'bottom')
+        : measurePointInArena(seatRefs.current[action.actorId] ?? null, actorSide);
       const cnt = action.count ?? 1;
+      const drawFlightId = `fly-draw-${action.id}`;
+      if (isActorSelf) {
+        pendingSelfDrawFlightIdRef.current = drawFlightId;
+      }
       spawnedFlights.push({
-        id: `fly-draw-${action.id}`,
+        id: drawFlightId,
         kind: 'draw',
         fromX: from.x,
         fromY: from.y,
@@ -794,16 +1410,27 @@ export function UnoGame({
         toY: to.y,
         cardCount: cnt,
         badgeText: cnt > 1 ? `+${cnt}` : null,
+        fromScale: drawFromScale,
+        toScale: isActorSelf ? (isCompactTable ? 0.86 : 0.96) : isCompactTable ? 0.42 : 0.48,
+        toRotate: actorSide === 'left' ? -16 : actorSide === 'right' ? 16 : 0,
+        isToSelf: isActorSelf,
+        durationMs: isActorSelf ? 320 : 360,
         delayMs: 0,
       });
     } else if (action.type === 'uno-penalty' && action.targetId) {
+      const isVictimSelf = action.targetId === currentPlayerId;
       const victimSide: SeatSide =
-        compassSeats.sideByPlayerId[action.targetId] ??
-        (action.targetId === currentPlayerId ? 'bottom' : 'top');
-      const from = measurePointInArena(drawPileRef.current, 'draw');
-      const to = measurePointInArena(seatRefs.current[action.targetId] ?? null, victimSide);
+        sideByPlayerId[action.targetId] ?? (isVictimSelf ? 'bottom' : 'top');
+      const from = measurePointInArena(drawSourceEl, 'draw');
+      const to = isVictimSelf
+        ? measurePointInArena(myHandRef.current ?? seatRefs.current[action.targetId] ?? null, 'bottom')
+        : measurePointInArena(seatRefs.current[action.targetId] ?? null, victimSide);
+      const drawFlightId = `fly-penalty-${action.id}`;
+      if (isVictimSelf) {
+        pendingSelfDrawFlightIdRef.current = drawFlightId;
+      }
       spawnedFlights.push({
-        id: `fly-penalty-${action.id}`,
+        id: drawFlightId,
         kind: 'draw',
         fromX: from.x,
         fromY: from.y,
@@ -811,29 +1438,75 @@ export function UnoGame({
         toY: to.y,
         cardCount: 2,
         badgeText: '+2 عقوبة!',
+        fromScale: drawFromScale,
+        toScale: isVictimSelf ? (isCompactTable ? 0.86 : 0.96) : isCompactTable ? 0.42 : 0.48,
+        toRotate: victimSide === 'left' ? -16 : victimSide === 'right' ? 16 : 0,
+        isToSelf: isVictimSelf,
+        durationMs: isVictimSelf ? 340 : 370,
         delayMs: 0,
       });
     }
 
     if (spawnedFlights.length > 0) {
-      const idsToClear = new Set(spawnedFlights.map((f) => f.id));
-      setCardFlights((prev) => [...prev.slice(-4), ...spawnedFlights]);
-      const clearTimer = window.setTimeout(() => {
-        setCardFlights((prev) => prev.filter((f) => !idsToClear.has(f.id)));
-      }, 1050);
-      flightTimersRef.current.push(clearTimer);
+      const nonPlayIds = new Set(
+        spawnedFlights.filter((f) => f.id !== playFlightId).map((f) => f.id),
+      );
+      setCardFlights((prev) => [
+        ...prev.filter((f) => f.id !== flushedPlayFlightId).slice(-4),
+        ...spawnedFlights,
+      ]);
+      // Defensive cleanup timer only in case a tab was backgrounded mid-draw
+      if (nonPlayIds.size > 0) {
+        const clearTimer = window.setTimeout(() => {
+          setCardFlights((prev) => prev.filter((f) => !nonPlayIds.has(f.id)));
+        }, 1250);
+        flightTimersRef.current.push(clearTimer);
+      }
     }
 
     if (isAnimatedUnoAction(action)) {
-      setActiveOverlayAction(action);
-      const timer = window.setTimeout(() => {
-        setActiveOverlayAction((cur) => (cur?.id === action.id ? null : cur));
-      }, 1150);
-      return () => window.clearTimeout(timer);
+      if (overlayDelayTimerRef.current !== null) {
+        window.clearTimeout(overlayDelayTimerRef.current);
+        overlayDelayTimerRef.current = null;
+      }
+      if (overlayTimerRef.current !== null) {
+        window.clearTimeout(overlayTimerRef.current);
+        overlayTimerRef.current = null;
+      }
+      const actionIdToClear = action.id;
+      const startDelayMs = isCardPlayAction ? 260 : 0;
+      const triggerOverlay = () => {
+        setActiveOverlayAction(action);
+        overlayTimerRef.current = window.setTimeout(() => {
+          setActiveOverlayAction((cur) => (cur?.id === actionIdToClear ? null : cur));
+          overlayTimerRef.current = null;
+        }, 1050);
+      };
+      if (startDelayMs > 0) {
+        overlayDelayTimerRef.current = window.setTimeout(() => {
+          overlayDelayTimerRef.current = null;
+          triggerOverlay();
+        }, startDelayMs);
+      } else {
+        triggerOverlay();
+      }
     }
-  }, [game.lastAction, game.activeColor, compassSeats.sideByPlayerId, currentPlayerId, measurePointInArena]);
+  }, [lastActionId, currentPlayerId, measurePointInArena, commitPlayFlightLanding]);
 
-  const activeTurnPlayer = playerMap[game.currentTurnId];
+  // Runs AFTER the action flight effect: syncs discard pile immediately on non-play transitions (e.g. new round/reset)
+  useEffect(() => {
+    if (pendingTopCardIdRef.current === game.topCard.id) return;
+    if (commitTopCardTimerRef.current !== null) {
+      window.clearTimeout(commitTopCardTimerRef.current);
+      commitTopCardTimerRef.current = null;
+      pendingTopCardIdRef.current = null;
+      pendingPlayFlightRef.current = null;
+    }
+    setDisplayedTopCard(game.topCard);
+    setDisplayedActiveColor(game.activeColor);
+  }, [game.topCard, game.activeColor]);
+
+  const activeTurnPlayer = playerMap[activeTurnPlayerId];
 
   // Compact 3-line fading action log synced via Firebase
   const recentLog = useMemo(() => {
@@ -846,68 +1519,103 @@ export function UnoGame({
     return list.slice(-3);
   }, [game.recentActions, game.lastAction]);
 
-  const runAction = async (fn: () => Promise<void> | void) => {
-    if (isActionBusy) return;
+  const busyRef = useRef(isActionBusy);
+  busyRef.current = isActionBusy;
+
+  const runAction = useCallback(async (fn: () => Promise<void> | void) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setIsActionBusy(true);
     try {
       await Promise.resolve(fn());
     } finally {
+      busyRef.current = false;
       setIsActionBusy(false);
     }
-  };
+  }, []);
 
-  const handleCardClick = (card: UnoCard) => {
-    if (!isMyTurn || isActionBusy || !playableIds.has(card.id)) return;
-    sound.click();
-    if (card.color === 'wild') {
-      setPendingWildCard(card);
-      return;
-    }
-    const declareUnoNow = myHand.length === 2 && isUnoArmed;
-    void runAction(() => onPlayCard(card.id, undefined, declareUnoNow));
-  };
+  const handleCardClick = useCallback(
+    (card: UnoCard, origin?: UnoCardOriginInfo) => {
+      if (!isMyTurn || busyRef.current || !playableIds.has(card.id)) return;
+      sound.click();
 
-  const handleChooseWildColor = (color: UnoColor) => {
-    if (!pendingWildCard || isActionBusy) return;
-    const cardToPlay = pendingWildCard;
-    setPendingWildCard(null);
-    sound.click();
-    const declareUnoNow = myHand.length === 2 && isUnoArmed;
-    void runAction(() => onPlayCard(cardToPlay.id, color, declareUnoNow));
-  };
+      // Record exact card slot coordinates inside the tabletop arena so the played card launches directly from hand
+      if (origin?.element) {
+        const pt = measurePointInArena(origin.element, 'bottom');
+        lastPlayedOriginRef.current = {
+          cardId: card.id,
+          x: pt.x,
+          y: pt.y,
+          angle: origin.angle,
+          timestamp: Date.now(),
+        };
+      }
 
-  const handleDrawFromPile = () => {
-    if (!isMyTurn || isActionBusy || Boolean(game.pendingDrawnCardId)) return;
+      if (card.color === 'wild') {
+        setPendingWildCard(card);
+        return;
+      }
+      const declareUnoNow = myHand.length === 2 && isUnoArmed;
+      void runAction(() => onPlayCard(card.id, undefined, declareUnoNow));
+    },
+    [
+      isMyTurn,
+      playableIds,
+      myHand.length,
+      isUnoArmed,
+      onPlayCard,
+      runAction,
+      measurePointInArena,
+    ],
+  );
+
+  const handleChooseWildColor = useCallback(
+    (color: UnoColor) => {
+      if (!pendingWildCard || busyRef.current) return;
+      const cardToPlay = pendingWildCard;
+      setPendingWildCard(null);
+      sound.click();
+      const declareUnoNow = myHand.length === 2 && isUnoArmed;
+      void runAction(() => onPlayCard(cardToPlay.id, color, declareUnoNow));
+    },
+    [pendingWildCard, myHand.length, isUnoArmed, onPlayCard, runAction],
+  );
+
+  const handleDrawFromPile = useCallback(() => {
+    if (!isMyTurn || busyRef.current || Boolean(game.pendingDrawnCardId)) return;
     sound.click();
     void runAction(() => onDrawCard());
-  };
+  }, [isMyTurn, game.pendingDrawnCardId, onDrawCard, runAction]);
 
-  const handlePassAfterDraw = () => {
-    if (!isMyTurn || isActionBusy || !game.pendingDrawnCardId) return;
+  const handlePassAfterDraw = useCallback(() => {
+    if (!isMyTurn || busyRef.current || !game.pendingDrawnCardId) return;
     sound.click();
     void runAction(() => onPassAfterDraw());
-  };
+  }, [isMyTurn, game.pendingDrawnCardId, onPassAfterDraw, runAction]);
 
-  const handlePressUno = () => {
-    if (!canPressUno || isActionBusy) return;
+  const handlePressUno = useCallback(() => {
+    if (!canPressUno || busyRef.current) return;
     sound.buzz();
     if (myHand.length === 2) {
       setLocalArmedUno(true);
     }
     void runAction(() => onCallUno());
-  };
+  }, [canPressUno, myHand.length, onCallUno, runAction]);
 
-  const handleCatchPenalty = (targetId: string) => {
-    if (isActionBusy) return;
-    sound.buzz();
-    void runAction(() => onCatchUnoPenalty(targetId));
-  };
+  const handleCatchPenalty = useCallback(
+    (targetId: string) => {
+      if (busyRef.current) return;
+      sound.buzz();
+      void runAction(() => onCatchUnoPenalty(targetId));
+    },
+    [onCatchUnoPenalty, runAction],
+  );
 
   // Multi-round intermediate screen
   if (game.phase === 'round-end') {
     const roundWinnerId = game.roundWinnerId ?? game.winnerId;
     const roundWinner = roundWinnerId ? playerMap[roundWinnerId] : null;
-    const standings = [...game.turnOrder]
+    const standings = [...activeTurnOrder]
       .map((pid) => ({
         id: pid,
         player: playerMap[pid],
@@ -1027,7 +1735,7 @@ export function UnoGame({
   if (game.phase === 'finished') {
     const winnerPlayer = game.winnerId ? playerMap[game.winnerId] : null;
     const isMultiRound = (game.totalRounds ?? 1) > 1;
-    const podiumEntries: PodiumEntry[] = game.turnOrder
+    const podiumEntries: PodiumEntry[] = activeTurnOrder
       .map((pid) => {
         const p = playerMap[pid];
         const remaining = game.handCounts?.[pid] ?? 0;
@@ -1099,13 +1807,11 @@ export function UnoGame({
     ? myHand.find((c) => c.id === game.pendingDrawnCardId) ?? null
     : null;
 
-  const isTimerUrgent = remainingSec !== null && remainingSec <= 5;
-  const isTimerWarn = remainingSec !== null && remainingSec > 5 && remainingSec <= 9;
   const hasSideRails = compassSeats.left.length > 0 || compassSeats.right.length > 0;
 
   return (
     <div className="w-full max-w-5xl mx-auto flex-1 min-h-0 flex flex-col px-1.5 sm:px-5 py-1 sm:py-2 gap-1 sm:gap-2">
-      {/* Slim Top Status Bar */}
+      {/* Slim Top Status Bar — Global Table Info Only (Turn & Timer Unified in Bottom Dock) */}
       <section className="shrink-0 rounded-xl sm:rounded-2xl bg-[#15171E] border border-white/[0.08] px-2 sm:px-4 py-1 sm:py-1.5 flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-1 sm:gap-2 min-w-0">
           <span className="inline-flex items-center gap-1 rounded-lg sm:rounded-xl bg-[#C81E2B]/18 border border-[#E12D39]/40 px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10.5px] sm:text-xs font-display font-black text-red-200 tabular-nums shrink-0">
@@ -1141,60 +1847,44 @@ export function UnoGame({
             <span className="hidden sm:inline">
               {game.direction === 1 ? 'مع عقارب الساعة' : 'عكس عقارب الساعة'}
             </span>
+            <span className="sm:hidden">
+              {game.direction === 1 ? 'مع العقارب' : 'عكس العقارب'}
+            </span>
           </div>
 
           {pendingDrawCount > 0 && (
-            <div className="inline-flex items-center gap-0.5 rounded-lg sm:rounded-xl bg-red-500/20 border border-red-400/55 px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10.5px] sm:text-xs font-display font-black text-red-100 shrink-0">
+            <div className="inline-flex items-center gap-1 rounded-lg sm:rounded-xl bg-red-500/20 border border-red-400/55 px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10.5px] sm:text-xs font-display font-black text-red-100 shrink-0">
               <Flame className="w-3 h-3 text-amber-300 shrink-0" />
-              <span dir="ltr">+{pendingDrawCount}</span>
-            </div>
-          )}
-
-          {waitingSpectatorsCount > 0 && (
-            <div className="hidden md:inline-flex items-center gap-1 rounded-xl bg-sky-500/12 border border-sky-400/30 px-2 py-1 text-[11px] font-semibold text-sky-200 shrink-0">
-              <Users className="w-3 h-3 shrink-0" />
-              <span>+{waitingSpectatorsCount} للجولة القادمة</span>
+              <span>سحب</span>
+              <span dir="ltr" className="font-mono tabular-nums">
+                +{pendingDrawCount}
+              </span>
             </div>
           )}
         </div>
 
-        {/* Turn Timer & Current Turn */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          {remainingSec !== null && (
+        {/* Active Players & Waiting Spectators Count (No Confusing '+' Prefix) */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {waitingSpectatorsCount > 0 && (
             <div
-              className={`inline-flex items-center gap-1 rounded-lg sm:rounded-xl border px-1.5 sm:px-2 py-0.5 sm:py-1 text-[11px] sm:text-xs font-mono font-extrabold tabular-nums ${
-                isTimerUrgent
-                  ? 'bg-red-500/25 border-red-400/65 text-red-100 animate-pulse'
-                  : isTimerWarn
-                    ? 'bg-amber-400/20 border-amber-300/55 text-amber-100'
-                    : 'bg-[#0F1117] border-white/12 text-zinc-200'
-              }`}
+              title={`${waitingSpectatorsCount} منتظر للجولة القادمة`}
+              className="inline-flex items-center gap-1 rounded-lg sm:rounded-xl bg-sky-500/12 border border-sky-400/30 px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-semibold text-sky-200 shrink-0"
             >
-              <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span>{remainingSec}ث</span>
+              <span>منتظر:</span>
+              <span className="font-mono font-bold tabular-nums">
+                {waitingSpectatorsCount}
+              </span>
             </div>
           )}
-
-          <div
-            className={`inline-flex items-center gap-1 rounded-lg sm:rounded-xl border px-2 py-0.5 sm:py-1 text-[10.5px] sm:text-xs font-bold max-w-[116px] sm:max-w-none ${
-              isMyTurn
-                ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-100'
-                : 'bg-[#0F1117] border-white/10 text-zinc-200'
-            }`}
-          >
-            {activeTurnPlayer && (
-              <span className="text-xs sm:text-sm leading-none shrink-0">
-                {getAvatarById(activeTurnPlayer.avatarId).emoji}
-              </span>
-            )}
-            <span className="truncate">
-              {isMyTurn ? 'دورك الآن' : activeTurnPlayer?.name ?? 'لاعب'}
-            </span>
-          </div>
+          <span className="inline-flex items-center gap-1 rounded-lg sm:rounded-xl bg-[#0F1117] border border-white/10 px-2 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-bold text-zinc-300 shrink-0">
+            <Users className="w-3 h-3 text-zinc-400 shrink-0" />
+            <span className="font-mono tabular-nums">{activeTurnOrder.length}</span>
+            <span className="hidden sm:inline text-zinc-400 font-medium">مشاركين</span>
+          </span>
         </div>
       </section>
 
-      {/* Main UNO Tabletop Arena — Compass Seating (Top / Left / Right / Bottom) + 100dvh Mobile Fit */}
+      {/* Main UNO Tabletop Arena — Geometric Clockwise Compass Seating (Top / Left / Right / Bottom) */}
       <section
         ref={arenaRef}
         className="relative flex-1 min-h-0 flex flex-col justify-between rounded-2xl sm:rounded-3xl border border-white/[0.09] overflow-hidden shadow-2xl px-1.5 sm:px-4 pt-1.5 sm:pt-3 pb-1.5 sm:pb-3 gap-1 sm:gap-2"
@@ -1203,23 +1893,32 @@ export function UnoGame({
         }}
       >
         {/* Synchronized Card Flight Layer (Player -> Center & Draw Pile -> Target Player) */}
-        <UnoCardFlightLayer flights={cardFlights} />
+        <UnoCardFlightLayer
+          flights={cardFlights}
+          onFlightComplete={handleFlightComplete}
+        />
 
-        {/* TOP SEAT(S) */}
+        {/* TOP SEAT(S) — Strictly LTR left-to-right to match clockwise flow */}
         {compassSeats.top.length > 0 && (
-          <div className="relative z-10 shrink-0 flex items-start justify-center gap-1.5 sm:gap-2.5">
+          <div
+            dir="ltr"
+            className="relative z-10 shrink-0 flex items-start justify-center gap-1.5 sm:gap-2.5"
+          >
             {compassSeats.top.map((pid) => {
               const opp = playerMap[pid];
-              const cardCount = game.handCounts?.[pid] ?? 0;
+              const isWaitingSeat = !activeOrderSet.has(pid);
+              const cardCount = isWaitingSeat ? 0 : (game.handCounts?.[pid] ?? 0);
               return (
                 <OpponentSeatCard
                   key={pid}
                   playerId={pid}
                   player={opp}
                   cardCount={cardCount}
-                  isTheirTurn={game.currentTurnId === pid}
-                  hasUnoSafe={cardCount === 1 && Boolean(game.unoCalledBy?.[pid])}
+                  isTheirTurn={!isWaitingSeat && activeTurnPlayerId === pid}
+                  isWaitingSpectator={isWaitingSeat}
+                  hasUnoSafe={!isWaitingSeat && cardCount === 1 && Boolean(game.unoCalledBy?.[pid])}
                   isVulnerable={
+                    !isWaitingSeat &&
                     game.unoVulnerablePlayerId === pid &&
                     cardCount === 1 &&
                     !game.unoCalledBy?.[pid]
@@ -1229,7 +1928,7 @@ export function UnoGame({
                   orientation="top"
                   compactTop={compassSeats.top.length >= 2}
                   onCatch={handleCatchPenalty}
-                  setSeatRef={setSeatRef(pid)}
+                  setSeatRef={getSeatRef(pid)}
                 />
               );
             })}
@@ -1239,27 +1938,30 @@ export function UnoGame({
         {/* MIDDLE COMPASS ROW: Physical Left Seat(s) | Center Table + Log | Physical Right Seat(s) */}
         <div
           dir="ltr"
-          className={`relative z-10 flex-1 min-h-0 grid items-center gap-1.5 sm:gap-3 ${
+          className={`relative z-10 flex-1 min-h-0 grid items-center gap-1 sm:gap-3 ${
             hasSideRails
-              ? 'grid-cols-[72px_minmax(0,1fr)_72px] sm:grid-cols-[136px_minmax(0,1fr)_136px] md:grid-cols-[158px_minmax(0,1fr)_158px]'
+              ? 'grid-cols-[64px_minmax(0,1fr)_64px] sm:grid-cols-[136px_minmax(0,1fr)_136px] md:grid-cols-[158px_minmax(0,1fr)_158px]'
               : 'grid-cols-1'
           }`}
         >
-          {/* Physical LEFT Seat Rail */}
+          {/* Physical LEFT Seat Rail — flex-col-reverse so left[0] is bottom-left and left[1] is top-left (clockwise) */}
           {hasSideRails && (
-            <div className="flex flex-col items-center justify-center gap-1.5 sm:gap-2.5 min-w-0">
+            <div className="flex flex-col-reverse items-center justify-center gap-1.5 sm:gap-2.5 min-w-0">
               {compassSeats.left.map((pid) => {
                 const opp = playerMap[pid];
-                const cardCount = game.handCounts?.[pid] ?? 0;
+                const isWaitingSeat = !activeOrderSet.has(pid);
+                const cardCount = isWaitingSeat ? 0 : (game.handCounts?.[pid] ?? 0);
                 return (
                   <OpponentSeatCard
                     key={pid}
                     playerId={pid}
                     player={opp}
                     cardCount={cardCount}
-                    isTheirTurn={game.currentTurnId === pid}
-                    hasUnoSafe={cardCount === 1 && Boolean(game.unoCalledBy?.[pid])}
+                    isTheirTurn={!isWaitingSeat && activeTurnPlayerId === pid}
+                    isWaitingSpectator={isWaitingSeat}
+                    hasUnoSafe={!isWaitingSeat && cardCount === 1 && Boolean(game.unoCalledBy?.[pid])}
                     isVulnerable={
+                      !isWaitingSeat &&
                       game.unoVulnerablePlayerId === pid &&
                       cardCount === 1 &&
                       !game.unoCalledBy?.[pid]
@@ -1268,7 +1970,7 @@ export function UnoGame({
                     isActionBusy={isActionBusy}
                     orientation="side"
                     onCatch={handleCatchPenalty}
-                    setSeatRef={setSeatRef(pid)}
+                    setSeatRef={getSeatRef(pid)}
                   />
                 );
               })}
@@ -1278,9 +1980,9 @@ export function UnoGame({
           {/* CENTER TABLE: Discard Card + Direction Ring + Draw Pile ("لمتنا") + 3-Line Fading Log */}
           <div
             dir="rtl"
-            className="flex flex-col items-center justify-center min-w-0 gap-2 sm:gap-2.5 py-1"
+            className="flex flex-col items-center justify-center min-w-0 gap-1.5 sm:gap-2.5 py-0.5 sm:py-1"
           >
-            <div className="flex items-center justify-center gap-2.5 sm:gap-9">
+            <div className="flex items-center justify-center gap-2 sm:gap-7 md:gap-10">
               {/* Draw Pile ("لمتنا") */}
               <div
                 ref={drawPileRef}
@@ -1303,7 +2005,10 @@ export function UnoGame({
                       : 'cursor-default'
                   }`}
                 >
-                  <div className="relative scale-[0.76] sm:scale-100 origin-center">
+                  <div
+                    ref={drawPileCardRef}
+                    className="relative scale-[0.78] sm:scale-100 origin-center"
+                  >
                     <div className="absolute -bottom-1 -right-1 opacity-60 pointer-events-none">
                       <UnoCardBack size="md" />
                     </div>
@@ -1323,7 +2028,7 @@ export function UnoGame({
                   </div>
                 </button>
 
-                <div className="text-center leading-none -mt-1.5 sm:mt-0">
+                <div className="text-center leading-none -mt-1 sm:mt-0">
                   <span
                     className={`block text-[9.5px] sm:text-xs font-display font-extrabold ${
                       isMyTurn && !game.pendingDrawnCardId && pendingDrawCount > 0
@@ -1341,103 +2046,110 @@ export function UnoGame({
                           : 'اضغط للسحب!'
                       : 'كومة السحب'}
                   </span>
-                  <span className="text-[9px] sm:text-[10px] font-mono text-zinc-400 tabular-nums">
-                    {game.drawPileCount} كرت
+                  <span className="text-[9px] sm:text-[10px] text-zinc-400">
+                    <span className="font-mono tabular-nums">{game.drawPileCount}</span> كرت
                   </span>
                 </div>
               </div>
 
-              {/* Active Discard Pile + Direction Ring + Action Symbol Overlay */}
-              <div
-                ref={discardPileRef}
-                className="relative w-[118px] h-[118px] sm:w-[196px] sm:h-[196px] flex items-center justify-center shrink-0"
-              >
-                <DirectionRing
-                  direction={game.direction}
-                  colorHex={activeColorVisual.ringColor}
-                  reversePulseKey={reversePulseKey}
-                />
+              {/* Active Discard Pile + Clear Outer Direction Ring + Action Symbol Overlay */}
+              <div className="flex flex-col items-center shrink-0">
+                <div
+                  ref={discardPileRef}
+                  className="relative w-[130px] h-[130px] sm:w-[196px] sm:h-[196px] md:w-[218px] md:h-[218px] flex items-center justify-center shrink-0"
+                >
+                  <DirectionRing
+                    direction={game.direction}
+                    colorHex={activeColorVisual.ringColor}
+                    reversePulseKey={reversePulseKey}
+                  />
 
-                <AnimatePresence mode="popLayout">
-                  <motion.div
-                    key={game.topCard.id}
-                    initial={{ scale: 0.78, opacity: 0.25, rotate: -10 }}
-                    animate={{ scale: 1, opacity: 1, rotate: -3 }}
-                    exit={{ scale: 0.88, opacity: 0 }}
-                    transition={{ type: 'spring', stiffness: 420, damping: 28, delay: 0.14 }}
-                    className="relative z-10 scale-[0.78] sm:scale-100 origin-center"
-                  >
-                    <UnoCardFace
-                      card={game.topCard}
-                      size="lg"
-                      activeColor={game.activeColor}
-                    />
-                  </motion.div>
-                </AnimatePresence>
-
-                {/* Synchronized Action-Card Overlay (Skip, Reverse, +2, Wild, +4, UNO) */}
-                <UnoActionOverlay
-                  action={activeOverlayAction}
-                  activeColor={game.activeColor}
-                />
-
-                {game.topCard.color === 'wild' && (
+                  {/* Stable solid discard pile card — swaps on exact landing frame with zero remount */}
                   <div
-                    className={`absolute -bottom-1 sm:-bottom-1.5 z-20 inline-flex items-center gap-1 rounded-lg sm:rounded-xl border px-1.5 sm:px-2 py-0.5 text-[9.5px] sm:text-[11px] font-display font-extrabold shadow-lg backdrop-blur-sm ${activeColorVisual.badgeClass}`}
+                    ref={discardCardSlotRef}
+                    className="relative z-10 flex items-center justify-center"
+                    style={{ transform: 'rotate(-3deg)' }}
+                  >
+                    <div className="scale-[0.82] sm:scale-100 origin-center">
+                      <UnoCardFace
+                        card={displayedTopCard}
+                        size="md"
+                        activeColor={displayedActiveColor}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Synchronized Action-Card Overlay (Skip, Reverse, +2, Wild, +4, UNO) */}
+                  <UnoActionOverlay
+                    action={activeOverlayAction}
+                    activeColor={game.activeColor}
+                  />
+                </div>
+
+                {displayedTopCard.color === 'wild' && (
+                  <div
+                    className={`mt-0.5 inline-flex items-center gap-1 rounded-lg sm:rounded-xl border px-1.5 sm:px-2 py-0.5 text-[9.5px] sm:text-[11px] font-display font-extrabold shadow-lg backdrop-blur-sm ${
+                      (UNO_COLOR_VISUALS[displayedActiveColor] ?? activeColorVisual).badgeClass
+                    }`}
                   >
                     <span
-                      className={`w-2 h-2 rounded-full border border-white/70 ${activeColorVisual.swatchClass}`}
+                      className={`w-2 h-2 rounded-full border border-white/70 ${
+                        (UNO_COLOR_VISUALS[displayedActiveColor] ?? activeColorVisual).swatchClass
+                      }`}
                     />
-                    <span>{activeColorVisual.labelAr}</span>
+                    <span>
+                      {(UNO_COLOR_VISUALS[displayedActiveColor] ?? activeColorVisual).labelAr}
+                    </span>
                   </div>
                 )}
               </div>
             </div>
 
-            {/* 3-Line Fading Recent Action Feed directly under the center table (Unobstructed) */}
-            {recentLog.length > 0 && (
-              <div
-                aria-live="polite"
-                className="w-full max-w-md mx-auto text-center space-y-0.5 min-h-[36px] sm:min-h-[44px] flex flex-col justify-end px-1 mt-0.5"
-              >
-                {recentLog.map((entry, idx) => {
-                  const distanceFromNewest = recentLog.length - 1 - idx;
-                  const opacityClass =
-                    distanceFromNewest === 0
-                      ? 'opacity-100 font-bold text-[10.5px] sm:text-[13px]'
-                      : distanceFromNewest === 1
-                        ? 'opacity-65 font-medium text-[9.5px] sm:text-xs'
-                        : 'opacity-40 font-normal text-[9px] sm:text-[11px] hidden min-[370px]:block';
-                  return (
-                    <p
-                      key={entry.id}
-                      className={`leading-tight truncate transition-opacity ${opacityClass} ${getActionToneClass(
-                        entry,
-                      )}`}
-                    >
-                      {entry.message}
-                    </p>
-                  );
-                })}
-              </div>
-            )}
+            {/* 3-Line Fading Recent Action Feed directly under the center table (Fixed height prevents vertical jitter) */}
+            <div
+              aria-live="polite"
+              className="w-full max-w-md mx-auto text-center space-y-0.5 h-[42px] sm:h-[52px] overflow-hidden flex flex-col justify-end px-1 mt-0.5"
+            >
+              {recentLog.map((entry, idx) => {
+                const distanceFromNewest = recentLog.length - 1 - idx;
+                const opacityClass =
+                  distanceFromNewest === 0
+                    ? 'opacity-100 font-bold text-[10.5px] sm:text-[13px]'
+                    : distanceFromNewest === 1
+                      ? 'opacity-65 font-medium text-[9.5px] sm:text-xs'
+                      : 'opacity-40 font-normal text-[9px] sm:text-[11px] hidden min-[370px]:block';
+                return (
+                  <p
+                    key={entry.id}
+                    className={`leading-tight truncate transition-opacity duration-200 ${opacityClass} ${getActionToneClass(
+                      entry,
+                    )}`}
+                  >
+                    {entry.message}
+                  </p>
+                );
+              })}
+            </div>
           </div>
 
-          {/* Physical RIGHT Seat Rail */}
+          {/* Physical RIGHT Seat Rail — flex-col so right[0] is top-right and right[1] is bottom-right (clockwise) */}
           {hasSideRails && (
             <div className="flex flex-col items-center justify-center gap-1.5 sm:gap-2.5 min-w-0">
               {compassSeats.right.map((pid) => {
                 const opp = playerMap[pid];
-                const cardCount = game.handCounts?.[pid] ?? 0;
+                const isWaitingSeat = !activeOrderSet.has(pid);
+                const cardCount = isWaitingSeat ? 0 : (game.handCounts?.[pid] ?? 0);
                 return (
                   <OpponentSeatCard
                     key={pid}
                     playerId={pid}
                     player={opp}
                     cardCount={cardCount}
-                    isTheirTurn={game.currentTurnId === pid}
-                    hasUnoSafe={cardCount === 1 && Boolean(game.unoCalledBy?.[pid])}
+                    isTheirTurn={!isWaitingSeat && activeTurnPlayerId === pid}
+                    isWaitingSpectator={isWaitingSeat}
+                    hasUnoSafe={!isWaitingSeat && cardCount === 1 && Boolean(game.unoCalledBy?.[pid])}
                     isVulnerable={
+                      !isWaitingSeat &&
                       game.unoVulnerablePlayerId === pid &&
                       cardCount === 1 &&
                       !game.unoCalledBy?.[pid]
@@ -1446,7 +2158,7 @@ export function UnoGame({
                     isActionBusy={isActionBusy}
                     orientation="side"
                     onCatch={handleCatchPenalty}
-                    setSeatRef={setSeatRef(pid)}
+                    setSeatRef={getSeatRef(pid)}
                   />
                 );
               })}
@@ -1454,19 +2166,21 @@ export function UnoGame({
           )}
         </div>
 
-        {/* BOTTOM PLAYER ZONE: Clean Fanned Arc Hand + Integrated Turn/Action Dock (Zero Floating Center Banners) */}
+        {/* BOTTOM PLAYER ZONE: Clean Fanned Arc Hand + Unified Turn/Timer/Action Dock */}
         <div
-          ref={setSeatRef(currentPlayerId)}
+          ref={getSeatRef(currentPlayerId)}
           className="relative z-20 shrink-0 flex flex-col gap-1.5 sm:gap-2 pt-0.5"
         >
           {/* Fanned Arc Player Hand — Zero Horizontal Scrollbar */}
-          <div>
+          <div ref={myHandRef}>
             {isParticipant ? (
               myHand.length > 0 ? (
                 <UnoFannedHand
                   cards={myHand}
                   playableIds={playableIds}
                   pendingDrawnCardId={game.pendingDrawnCardId}
+                  hiddenCardIds={inFlightDrawnCardIds}
+                  arrivingCardIds={arrivingCardIds}
                   isMyTurn={isMyTurn}
                   disabled={isActionBusy}
                   onCardClick={handleCardClick}
@@ -1483,133 +2197,28 @@ export function UnoGame({
             )}
           </div>
 
-          {/* Slim Bottom Player Turn, Timer & Action Dock (Draw / Pass / UNO integrated cleanly) */}
-          <div
-            className={`w-full max-w-md mx-auto rounded-xl sm:rounded-2xl border px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-2 transition-colors ${
-              isMyTurn
-                ? pendingDrawnCard
-                  ? 'bg-[#1D1B14]/95 border-amber-400/60 shadow-lg shadow-amber-500/10'
-                  : 'bg-[#171C2D]/95 border-emerald-400/55 shadow-lg shadow-emerald-500/10'
-                : 'bg-[#111420]/90 border-white/[0.08]'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              <div
-                className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl ${
-                  getAvatarById(playerMap[currentPlayerId]?.avatarId ?? 'fox').bgClass
-                } border border-white/15 flex items-center justify-center text-sm sm:text-base shrink-0`}
-              >
-                {getAvatarById(playerMap[currentPlayerId]?.avatarId ?? 'fox').emoji}
-              </div>
-
-              <div className="min-w-0 flex-1 space-y-0.5 sm:space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`font-display font-extrabold text-[11px] sm:text-sm truncate ${
-                      isMyTurn && pendingDrawnCard ? 'text-amber-200' : 'text-white'
-                    }`}
-                  >
-                    {isMyTurn
-                      ? pendingDrawnCard
-                        ? 'العب الكرت المسحوب أو تخطّ'
-                        : pendingDrawCount > 0 && hasPlayableCard
-                          ? `تراكم +${pendingDrawCount} · دافع أو اسحب`
-                          : 'دورك الآن!'
-                      : `بانتظار ${activeTurnPlayer?.name ?? 'اللاعب'}...`}
-                  </span>
-                  <span className="text-[10.5px] sm:text-[11px] font-mono font-bold text-zinc-300 tabular-nums shrink-0">
-                    {myHand.length} كروت
-                  </span>
-                </div>
-
-                {hasTurnTimer ? (
-                  <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-[width] duration-200 ease-linear ${
-                        isTimerUrgent
-                          ? 'bg-red-500'
-                          : isTimerWarn
-                            ? 'bg-amber-400'
-                            : isMyTurn
-                              ? pendingDrawnCard
-                                ? 'bg-amber-400'
-                                : 'bg-emerald-400'
-                              : 'bg-sky-400/70'
-                      }`}
-                      style={{ width: `${timerProgressPct}%` }}
-                    />
-                  </div>
-                ) : (
-                  <p className="text-[10px] sm:text-[11px] text-zinc-400 truncate">
-                    {isMyTurn
-                      ? pendingDrawnCard
-                        ? 'اضغط على الكرت المضيء في يدك للعبه فوراً'
-                        : pendingDrawCount > 0 && hasPlayableCard
-                          ? `العب ${pendingDrawType === 'wild4' ? '+4' : '+2 أو +4'} أو اسحب +${pendingDrawCount}`
-                          : hasPlayableCard
-                            ? `لديك ${playableIds.size} ${playableIds.size === 1 ? 'كرت متاح' : 'كروت متاحة'}`
-                            : 'اضغط على كومة «لمتنا» للسحب'
-                      : 'جهّز كرتك للدور القادم'}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Integrated Dock Controls (UNO / Pass / Draw) */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              {canPressUno && (
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.95 }}
-                  disabled={isActionBusy}
-                  onClick={handlePressUno}
-                  className="min-h-[30px] sm:min-h-[36px] px-2.5 sm:px-3.5 rounded-lg sm:rounded-xl bg-gradient-to-l from-[#E12D39] via-[#C81E2B] to-[#F59E0B] hover:brightness-110 text-white font-display font-black text-[11px] sm:text-xs tracking-wide inline-flex items-center gap-1 shadow-md shadow-red-600/35 border border-amber-200/60 cursor-pointer"
-                >
-                  <Hand className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                  <span>أونو!</span>
-                </motion.button>
-              )}
-
-              {!canPressUno && isUnoArmed && myHand.length <= 2 && (
-                <span className="min-h-[28px] px-2 rounded-lg bg-emerald-500/18 border border-emerald-400/45 text-emerald-200 font-display font-extrabold text-[10.5px] inline-flex items-center gap-1">
-                  <Check className="w-3 h-3 shrink-0" />
-                  <span>أونو</span>
-                </span>
-              )}
-
-              {isMyTurn && pendingDrawnCard && (
-                <button
-                  type="button"
-                  disabled={isActionBusy}
-                  onClick={handlePassAfterDraw}
-                  className="min-h-[30px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-lg sm:rounded-xl bg-white/[0.09] hover:bg-white/[0.16] border border-white/15 text-zinc-100 font-display font-bold text-[11px] sm:text-xs inline-flex items-center gap-1 transition-colors cursor-pointer"
-                >
-                  <SkipForward className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                  <span>تخطي</span>
-                </button>
-              )}
-
-              {isMyTurn && !game.pendingDrawnCardId && (
-                <button
-                  type="button"
-                  disabled={isActionBusy}
-                  onClick={handleDrawFromPile}
-                  className={`min-h-[30px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-lg sm:rounded-xl font-display font-extrabold text-[11px] sm:text-xs inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                    pendingDrawCount > 0
-                      ? 'bg-[#C81E2B] hover:bg-[#DC2626] text-white shadow'
-                      : hasPlayableCard
-                        ? 'bg-white/[0.07] hover:bg-white/[0.14] border border-white/12 text-zinc-100'
-                        : 'bg-amber-400 hover:bg-amber-300 text-[#0B0C10] shadow-md shadow-amber-500/25'
-                  }`}
-                >
-                  <Layers className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                  <span>
-                    {pendingDrawCount > 0 ? `+${pendingDrawCount}` : 'سحب'}
-                  </span>
-                </button>
-              )}
-            </div>
-          </div>
+          {/* Unified Turn Status, Countdown & Action Controls Dock */}
+          <UnoTurnDock
+            isParticipant={isParticipant}
+            isMyTurn={isMyTurn}
+            myAvatarId={playerMap[currentPlayerId]?.avatarId ?? 'fox'}
+            activeTurnPlayer={activeTurnPlayer}
+            myHandLength={myHand.length}
+            playableCount={playableIds.size}
+            hasPlayableCard={hasPlayableCard}
+            pendingDrawCount={pendingDrawCount}
+            pendingDrawType={pendingDrawType}
+            hasPendingDrawnCard={Boolean(pendingDrawnCard)}
+            hasTurnTimer={hasTurnTimer}
+            turnEndsAt={game.turnEndsAt ?? null}
+            turnDurationSec={game.turnDurationSec ?? 20}
+            canPressUno={canPressUno}
+            isUnoArmed={isUnoArmed}
+            isActionBusy={isActionBusy}
+            onPressUno={handlePressUno}
+            onPassAfterDraw={handlePassAfterDraw}
+            onDrawFromPile={handleDrawFromPile}
+          />
         </div>
       </section>
 
