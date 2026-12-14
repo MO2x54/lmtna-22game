@@ -822,11 +822,17 @@ export function FlagsGame({
               </div>
             </div>
 
-            {/* Host Next Button / Auto-Advance Countdown */}
-            <div className="pt-2.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5">
+            {/* Host Next Button / Auto-Advance Countdown — Sticky mobile dock */}
+            <div
+              className={
+                isHost
+                  ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#15171E]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:static sm:mx-0 sm:px-0 sm:py-0 sm:pt-2.5 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-white/[0.06] sm:shadow-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2'
+                  : 'pt-2.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5'
+              }
+            >
               {autoAdvanceSec > 0 ? (
-                <span className="text-xs font-semibold text-amber-300 tabular-nums inline-flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5" />
+                <span className="text-xs font-semibold text-amber-300 tabular-nums inline-flex items-center justify-center sm:justify-start gap-1.5">
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {game.roundNumber >= game.totalRounds
                       ? `الانتقال للنتائج النهائية تلقائياً خلال ${autoAdvanceRemainingSec} ث...`
@@ -834,7 +840,7 @@ export function FlagsGame({
                   </span>
                 </span>
               ) : (
-                <span />
+                <span className="hidden sm:inline" />
               )}
 
               {isHost ? (
@@ -845,7 +851,7 @@ export function FlagsGame({
                     cancelAutoAdvance();
                     void onNextRound();
                   }}
-                  className="min-h-[46px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[46px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-lg shadow-[#C81E2B]/25"
                 >
                   <span>
                     {game.roundNumber >= game.totalRounds

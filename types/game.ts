@@ -325,6 +325,8 @@ export interface DrawGameState {
   turnPointsAwarded: Record<string, number>;
   matchScores: Record<string, number>;
   correctGuessesCount: Record<string, number>;
+  wordCountRevealed?: boolean;
+  revealedLetterIndices?: number[];
 }
 
 // ---------- Telephone (تليفون قديم) Types ----------
@@ -2871,6 +2873,11 @@ export interface RoomService {
     playerId: string,
     text: string,
   ): Promise<'correct' | 'close' | 'guess' | 'ignored'>;
+  revealDrawHint(
+    code: string,
+    actorId: string,
+    kind: 'word-count' | 'letter',
+  ): Promise<void>;
   endDrawTurn(code: string, actorId: string): Promise<void>;
   nextDrawTurn(code: string, hostId: string): Promise<void>;
   restartDrawGame(code: string, hostId: string): Promise<void>;

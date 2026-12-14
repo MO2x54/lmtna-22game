@@ -3,7 +3,10 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Eye,
   Flame,
+  Hash,
+  Lightbulb,
   Lock,
   Paintbrush,
   SendHorizontal,
@@ -13,7 +16,11 @@ import { motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { getDrawConcreteCategoryLabel } from '../../data/drawWords';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
-import { buildMaskedWordHint, countWordLetters } from '../../lib/drawEngine';
+import {
+  countWordSegments,
+  formatWordCountArabic,
+  getMaxDrawLetterHints,
+} from '../../lib/drawEngine';
 import { sound } from '../../lib/sound';
 import type {
   ConnectionMode,
@@ -31,6 +38,7 @@ interface DrawPlayViewProps {
   mode: ConnectionMode;
   onSyncStrokes: (strokes: DrawStroke[]) => void;
   onSubmitGuess: (text: string) => Promise<'correct' | 'close' | 'guess' | 'ignored'>;
+  onRevealHint: (kind: 'word-count' | 'letter') => Promise<void> | void;
   onEndTurn: () => void;
   onSimulateDemoAction?: () => void;
 }
@@ -67,6 +75,7 @@ export function DrawPlayView({
   mode: _mode,
   onSyncStrokes,
   onSubmitGuess,
+  onRevealHint,
   onEndTurn,
   onSimulateDemoAction: _onSimulateDemoAction,
 }: DrawPlayViewProps) {
@@ -95,10 +104,24 @@ export function DrawPlayView({
   const wordCategory = game.currentWord
     ? getDrawConcreteCategoryLabel(game.currentWord.category)
     : '';
-  const letterCount = countWordLetters(secretWord);
+  const wordCount = countWordSegments(secretWord);
+  const wordCountRevealed = Boolean(game.wordCountRevealed);
+  const revealedLetterIndices = game.revealedLetterIndices ?? [];
+  const maxLetterHints = getMaxDrawLetterHints(secretWord);
+  const canRevealMoreLetters =
+    wordCountRevealed && revealedLetterIndices.length < maxLetterHints;
+  const revealedLetters = useMemo(() => {
+    const chars = Array.from(secretWord);
+    const firstNonSpaceIdx = chars.findIndex((ch) => ch.trim().length > 0);
+    return revealedLetterIndices
+      .map((idx) => ({
+        idx,
+        char: chars[idx] ?? '',
+        isFirst: idx === firstNonSpaceIdx,
+      }))
+      .filter((item) => item.char.trim().length > 0);
+  }, [secretWord, revealedLetterIndices]);
   const hasTimer = Boolean(game.turnEndsAt);
-  const revealFirstLetter =
-    hasTimer && remainingSec <= Math.floor(game.drawDurationSec / 2);
 
   const guessersTotal = players.filter((p) => p.id !== game.drawerId).length;
   const guessedCount = Object.keys(game.guessedPlayerIds).length;
@@ -264,6 +287,7 @@ export function DrawPlayView({
 
   const handleGuessSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    guessInputRef.current?.focus({ preventScroll: true });
     const trimmed = guessInput.trim();
     if (!trimmed || isDrawer) return;
     setGuessInput('');
@@ -282,6 +306,7 @@ export function DrawPlayView({
         },
       ]);
     }
+    guessInputRef.current?.focus({ preventScroll: true });
   };
 
   const sortedPlayers = [...players].sort(
@@ -316,18 +341,21 @@ export function DrawPlayView({
               <span className="font-display font-extrabold text-sm text-amber-300 truncate">
                 {secretWord}
               </span>
-            ) : (
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  dir="rtl"
-                  className="font-display font-extrabold text-sm text-white tracking-[0.16em] truncate select-none"
-                >
-                  {buildMaskedWordHint(secretWord, revealFirstLetter)}
+            ) : wordCountRevealed ? (
+              <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
+                <span className="text-xs font-bold text-slate-200 truncate">
+                  {formatWordCountArabic(wordCount)}
                 </span>
-                <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
-                  ({letterCount})
-                </span>
+                {revealedLetters.length > 0 && (
+                  <span className="text-xs font-extrabold text-amber-300 truncate">
+                    · {revealedLetters.map((item) => `«${item.char}»`).join(' ')}
+                  </span>
+                )}
               </div>
+            ) : (
+              <span className="text-xs font-bold text-slate-300 truncate">
+                خمّن الكلمة من الرسم
+              </span>
             )}
           </div>
 
@@ -409,13 +437,13 @@ export function DrawPlayView({
             </div>
           </div>
 
-          {/* Secret Word (Drawer / Guessed) OR Masked Hint (Guessers) */}
-          <div className="text-center space-y-0.5 sm:space-y-1">
+          {/* Secret Word (Drawer / Guessed) OR Drawer-Controlled Hints (Guessers) */}
+          <div className="text-center space-y-1">
             {isDrawer || hasGuessedCorrectly ? (
               <>
                 <p className="text-[11px] sm:text-xs text-slate-400">
                   {isDrawer ? 'الكلمة السرية المطلوب رسمها' : 'أحسنت! خمّنت الكلمة صح'}
-                  {wordCategory && ` · ${wordCategory}`}
+                  {isDrawer && wordCategory && ` · ${wordCategory}`}
                 </p>
                 <p className="font-display font-extrabold text-xl sm:text-3xl text-amber-300 tracking-wide">
                   {secretWord}
@@ -423,16 +451,35 @@ export function DrawPlayView({
               </>
             ) : (
               <>
-                <p className="text-[11px] sm:text-xs text-slate-400 tabular-nums">
-                  {wordCategory} · {letterCount} حروف
-                  {revealFirstLetter && ' · تلميح الحرف الأول'}
+                <p className="text-[11px] sm:text-xs text-slate-400">
+                  {wordCountRevealed ? 'تلميح من الرسام' : 'خمّن الكلمة من الرسم'}
                 </p>
-                <p
-                  dir="rtl"
-                  className="font-display font-extrabold text-xl sm:text-3xl text-white tracking-[0.22em] select-none"
-                >
-                  {buildMaskedWordHint(secretWord, revealFirstLetter)}
-                </p>
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  {!wordCountRevealed ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] border border-white/10 px-3 py-1 text-xs sm:text-sm font-bold text-slate-200">
+                      <Eye className="w-3.5 h-3.5 text-amber-400" />
+                      <span>بدون تلميحات حتى الآن</span>
+                    </span>
+                  ) : (
+                    <>
+                      <span className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500/12 border border-sky-400/30 px-3 py-1 text-xs sm:text-sm font-extrabold text-sky-200">
+                        <Hash className="w-3.5 h-3.5 text-sky-400" />
+                        <span>{formatWordCountArabic(wordCount)}</span>
+                      </span>
+                      {revealedLetters.map((item) => (
+                        <span
+                          key={item.idx}
+                          className="inline-flex items-center gap-1 rounded-xl bg-amber-400/15 border border-amber-400/40 px-2.5 py-1 text-xs sm:text-sm font-black text-amber-200"
+                        >
+                          <Lightbulb className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                          <span>
+                            {item.isFirst ? `الحرف الأول: «${item.char}»` : `حرف: «${item.char}»`}
+                          </span>
+                        </span>
+                      ))}
+                    </>
+                  )}
+                </div>
               </>
             )}
           </div>
@@ -495,6 +542,33 @@ export function DrawPlayView({
               </span>
 
               <div className="flex items-center gap-2 flex-wrap">
+                {isDrawer && !wordCountRevealed && (
+                  <button
+                    type="button"
+                    onClick={() => void onRevealHint('word-count')}
+                    className="min-h-[42px] px-3.5 rounded-xl bg-sky-500/15 border border-sky-400/40 hover:bg-sky-500/25 text-sky-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Hash className="w-4 h-4 text-sky-300" />
+                    <span>إظهار عدد الكلمات</span>
+                  </button>
+                )}
+
+                {isDrawer && wordCountRevealed && (
+                  <button
+                    type="button"
+                    disabled={!canRevealMoreLetters}
+                    onClick={() => void onRevealHint('letter')}
+                    className="min-h-[42px] px-3.5 rounded-xl bg-amber-400/15 border border-amber-400/45 hover:bg-amber-400/25 disabled:opacity-45 disabled:cursor-not-allowed text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer tabular-nums"
+                  >
+                    <Lightbulb className="w-4 h-4 text-amber-300" />
+                    <span>
+                      {canRevealMoreLetters
+                        ? `إظهار حرف (${revealedLetterIndices.length}/${maxLetterHints})`
+                        : `تم إظهار التلميحات (${revealedLetterIndices.length}/${maxLetterHints})`}
+                    </span>
+                  </button>
+                )}
+
                 {(isDrawer || (isHost && !hasTimer)) && (
                   <button
                     type="button"

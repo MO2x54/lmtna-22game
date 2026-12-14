@@ -19,11 +19,16 @@ import {
   getPlayableDominoTiles,
   getPlayableSidesForTile,
 } from '../../lib/dominoEngine';
+import {
+  computeDominoBoardLayout,
+  DOMINO_TILE_L,
+  DOMINO_UNIT_S,
+  resolveDominoAnchorIndex,
+} from '../../lib/dominoLayout';
 import { sound } from '../../lib/sound';
 import type {
   DominoGameState,
   DominoMoveEvent,
-  DominoPlacedTile,
   DominoSide,
   DominoTile,
   Player,
@@ -45,7 +50,7 @@ interface DominoGameProps {
   onReturnToLobby: () => void;
 }
 
-const PIP_POSITIONS: Record<number, number[]> = {
+const PIP_POSITIONS_VERTICAL: Record<number, number[]> = {
   0: [],
   1: [4],
   2: [2, 6],
@@ -55,34 +60,40 @@ const PIP_POSITIONS: Record<number, number[]> = {
   6: [0, 2, 3, 5, 6, 8],
 };
 
-type DominoTileSize = 'board-compact' | 'board' | 'hand';
+const PIP_POSITIONS_HORIZONTAL: Record<number, number[]> = {
+  ...PIP_POSITIONS_VERTICAL,
+  6: [0, 1, 2, 6, 7, 8],
+};
+
+type DominoTileSize = 'board-unit' | 'board-compact' | 'hand';
 
 function PipFace({
   value,
   size = 'hand',
+  orientation = 'vertical',
 }: {
   value: number;
   size?: DominoTileSize;
+  orientation?: 'horizontal' | 'vertical';
 }) {
-  const active = PIP_POSITIONS[value] ?? [];
+  const active =
+    orientation === 'horizontal'
+      ? (PIP_POSITIONS_HORIZONTAL[value] ?? [])
+      : (PIP_POSITIONS_VERTICAL[value] ?? []);
   const pipSize =
     size === 'board-compact'
       ? 'w-[4.5px] h-[4.5px]'
-      : size === 'board'
-        ? 'w-[6.5px] h-[6.5px]'
-        : 'w-2 h-2';
+      : size === 'board-unit'
+        ? 'w-[5.5px] h-[5.5px]'
+        : 'w-1.5 h-1.5 sm:w-2 sm:h-2';
   const boxClass =
     size === 'board-compact'
       ? 'w-[22px] h-[22px] p-[2px]'
-      : size === 'board'
-        ? 'w-[32px] h-[32px] p-[3px]'
-        : 'w-8 h-8 sm:w-9 sm:h-9 p-1 gap-0.5';
+      : size === 'board-unit'
+        ? 'w-[29px] h-[29px] p-[3px]'
+        : 'w-7 h-7 sm:w-9 sm:h-9 p-1 gap-0.5';
   const pipColor =
-    value === 6
-      ? 'bg-amber-600'
-      : value === 0
-        ? 'bg-transparent'
-        : 'bg-[#0F172A]';
+    value === 0 ? 'bg-transparent' : 'bg-[#111827]';
 
   return (
     <div
@@ -126,409 +137,59 @@ function DominoTileGraphic({
   const isHoriz = orientation === 'horizontal';
 
   const containerDimensions =
-    resolvedSize === 'board-compact'
-      ? isHoriz
-        ? 'w-[54px] h-[30px] rounded-lg'
-        : 'w-[30px] h-[54px] rounded-lg'
-      : resolvedSize === 'board'
+    resolvedSize === 'board-unit'
+      ? 'w-full h-full rounded-[7px]'
+      : resolvedSize === 'board-compact'
         ? isHoriz
-          ? 'w-[76px] h-[40px] rounded-xl'
-          : 'w-[40px] h-[76px] rounded-xl'
+          ? 'w-[52px] h-[28px] rounded-lg'
+          : 'w-[28px] h-[52px] rounded-lg'
         : isHoriz
           ? 'px-1 py-0.5 rounded-xl'
           : 'py-1 px-0.5 rounded-xl';
 
   const dividerClass =
-    resolvedSize === 'board-compact'
+    resolvedSize === 'board-unit'
       ? isHoriz
-        ? 'w-[1.5px] h-[18px] mx-[1.5px]'
-        : 'h-[1.5px] w-[18px] my-[1.5px]'
-      : resolvedSize === 'board'
+        ? 'w-[1.5px] h-[22px] mx-[1px]'
+        : 'h-[1.5px] w-[22px] my-[1px]'
+      : resolvedSize === 'board-compact'
         ? isHoriz
-          ? 'w-[1.5px] h-[24px] mx-[2px]'
-          : 'h-[1.5px] w-[24px] my-[2px]'
+          ? 'w-[1.5px] h-[18px] mx-[1.5px]'
+          : 'h-[1.5px] w-[18px] my-[1.5px]'
         : isHoriz
-          ? 'w-[1.5px] h-6 mx-0.5'
-          : 'h-[1.5px] w-6 my-0.5';
+          ? 'w-[1.5px] h-5 sm:h-6 mx-0.5'
+          : 'h-[1.5px] w-5 sm:w-6 my-0.5';
 
   return (
     <div
       dir="ltr"
-      className={`bg-gradient-to-br from-[#FFFFFF] to-[#E2E8F0] border-2 flex items-center justify-center shrink-0 transition-all shadow-md ${
-        isHoriz ? 'flex-row' : 'flex-col'
-      } ${containerDimensions} ${
+      style={
+        resolvedSize === 'board-unit'
+          ? {
+              width: isHoriz ? DOMINO_TILE_L : DOMINO_UNIT_S,
+              height: isHoriz ? DOMINO_UNIT_S : DOMINO_TILE_L,
+            }
+          : undefined
+      }
+      className={`bg-gradient-to-br from-[#F8FAFC] via-[#F1F5F9] to-[#E2E8F0] flex items-center justify-center shrink-0 transition-all ${
+        resolvedSize === 'board-unit'
+          ? 'border-[1.5px] shadow-[0_3px_8px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.9)]'
+          : 'border-2 shadow-md'
+      } ${isHoriz ? 'flex-row' : 'flex-col'} ${containerDimensions} ${
         selected
           ? 'border-amber-400 ring-4 ring-amber-400/40 -translate-y-1.5 shadow-amber-400/30'
           : highlighted
             ? 'border-amber-300 shadow-amber-400/20'
             : isLatest
-              ? 'border-emerald-400 ring-2 ring-emerald-400/45 shadow-emerald-500/25'
-              : 'border-slate-300/90'
+              ? 'border-emerald-400 ring-2 ring-emerald-400/55 shadow-emerald-500/30'
+              : 'border-slate-300/95'
       } ${dimmed ? 'opacity-45 grayscale-[30%]' : 'opacity-100'}`}
     >
-      <PipFace value={first} size={resolvedSize} />
-      <div className={`bg-slate-400/75 shrink-0 ${dividerClass}`} />
-      <PipFace value={second} size={resolvedSize} />
+      <PipFace value={first} size={resolvedSize} orientation={orientation} />
+      <div className={`bg-slate-400/75 rounded-full shrink-0 ${dividerClass}`} />
+      <PipFace value={second} size={resolvedSize} orientation={orientation} />
     </div>
   );
-}
-
-interface PlacedBoardTileLayout {
-  tile: DominoPlacedTile;
-  chainIdx: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  centerX: number;
-  centerY: number;
-  firstPip: number;
-  secondPip: number;
-  reversed: boolean;
-}
-
-interface BoardRowSpine {
-  rowIndex: number;
-  dir: 1 | -1;
-  y: number;
-  startX: number;
-  endX: number;
-}
-
-interface BoardTurnElbow {
-  key: string;
-  turnSide: 'right' | 'left';
-  pathD: string;
-  midX: number;
-  midY: number;
-  entryTipX: number;
-  entryY: number;
-  nextDir: 1 | -1;
-}
-
-interface BoardEndpointLayout {
-  side: 'left' | 'right';
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  attachSide: 'left' | 'right';
-  stubX1: number;
-  stubX2: number;
-  stubY: number;
-}
-
-interface DominoBoardLayout {
-  totalWidth: number;
-  totalHeight: number;
-  rowCount: number;
-  isCompact: boolean;
-  tiles: PlacedBoardTileLayout[];
-  spines: BoardRowSpine[];
-  elbows: BoardTurnElbow[];
-  leftEndpoint: BoardEndpointLayout | null;
-  rightEndpoint: BoardEndpointLayout | null;
-}
-
-function computeDominoBoardLayout(
-  chain: DominoPlacedTile[],
-  tableWidth: number,
-): DominoBoardLayout {
-  const isCompact = tableWidth < 600;
-  if (chain.length === 0) {
-    return {
-      totalWidth: 0,
-      totalHeight: 0,
-      rowCount: 0,
-      isCompact,
-      tiles: [],
-      spines: [],
-      elbows: [],
-      leftEndpoint: null,
-      rightEndpoint: null,
-    };
-  }
-
-  const horizW = isCompact ? 54 : 76;
-  const horizH = isCompact ? 30 : 40;
-  const vertW = horizH;
-  const vertH = horizW;
-  const tileGap = isCompact ? 5 : 6;
-  const rowPitch = isCompact ? 74 : 96;
-  const elbowOutset = isCompact ? 20 : 28;
-  const endpointW = isCompact ? 50 : 68;
-  const endpointH = isCompact ? 32 : 36;
-  const endpointGap = isCompact ? 7 : 10;
-  const topPad = isCompact ? 10 : 14;
-  const bottomPad = isCompact ? 10 : 14;
-
-  const innerAvailable = Math.max(260, tableWidth - (isCompact ? 24 : 48));
-  const sideReserve = Math.max(endpointW + endpointGap + 4, elbowOutset + 14);
-  const maxTrackWidth = Math.min(
-    860,
-    Math.max(horizW * 2 + tileGap, innerAvailable - sideReserve * 2),
-  );
-
-  interface RawRowItem {
-    tile: DominoPlacedTile;
-    chainIdx: number;
-    x: number;
-    width: number;
-    height: number;
-  }
-
-  interface RawRow {
-    rowIndex: number;
-    dir: 1 | -1;
-    items: RawRowItem[];
-    startEdgeX: number;
-    endEdgeX: number;
-    centerY: number;
-  }
-
-  const rows: RawRow[] = [];
-  let cursor = 0;
-  let rowIndex = 0;
-  let anchorX = 0;
-
-  while (cursor < chain.length) {
-    const dir: 1 | -1 = rowIndex % 2 === 0 ? 1 : -1;
-    const rowItems: RawRowItem[] = [];
-    let xCursor = anchorX;
-
-    while (cursor < chain.length) {
-      const tile = chain[cursor];
-      const w = tile.isDouble ? vertW : horizW;
-      const h = tile.isDouble ? vertH : horizH;
-      const tileX =
-        dir === 1
-          ? rowItems.length === 0
-            ? xCursor
-            : xCursor + tileGap
-          : rowItems.length === 0
-            ? xCursor - w
-            : xCursor - tileGap - w;
-
-      if (rowItems.length > 0) {
-        if (dir === 1 && tileX + w > maxTrackWidth) break;
-        if (dir === -1 && tileX < 0) break;
-      }
-
-      rowItems.push({ tile, chainIdx: cursor, x: tileX, width: w, height: h });
-      xCursor = dir === 1 ? tileX + w : tileX;
-      cursor++;
-    }
-
-    const first = rowItems[0];
-    const last = rowItems[rowItems.length - 1];
-    const startEdgeX = dir === 1 ? first.x : first.x + first.width;
-    const endEdgeX = dir === 1 ? last.x + last.width : last.x;
-    const centerY = topPad + vertH / 2 + rowIndex * rowPitch;
-
-    rows.push({
-      rowIndex,
-      dir,
-      items: rowItems,
-      startEdgeX,
-      endEdgeX,
-      centerY,
-    });
-
-    anchorX = endEdgeX;
-    rowIndex++;
-  }
-
-  // Raw coordinates before horizontal normalization
-  const rawTiles: PlacedBoardTileLayout[] = [];
-  const rawSpines: BoardRowSpine[] = [];
-
-  for (const row of rows) {
-    const reversed = row.dir === -1;
-    for (const item of row.items) {
-      rawTiles.push({
-        tile: item.tile,
-        chainIdx: item.chainIdx,
-        x: item.x,
-        y: row.centerY - item.height / 2,
-        width: item.width,
-        height: item.height,
-        centerX: item.x + item.width / 2,
-        centerY: row.centerY,
-        firstPip: reversed ? item.tile.right : item.tile.left,
-        secondPip: reversed ? item.tile.left : item.tile.right,
-        reversed,
-      });
-    }
-    if (row.items.length > 1) {
-      const first = row.items[0];
-      const last = row.items[row.items.length - 1];
-      rawSpines.push({
-        rowIndex: row.rowIndex,
-        dir: row.dir,
-        y: row.centerY,
-        startX: first.x + first.width / 2,
-        endX: last.x + last.width / 2,
-      });
-    }
-  }
-
-  // Build U-turn elbows between consecutive rows
-  interface RawElbow {
-    key: string;
-    turnSide: 'right' | 'left';
-    edgeX: number;
-    outerX: number;
-    y1: number;
-    y2: number;
-    rCurve: number;
-    nextDir: 1 | -1;
-  }
-
-  const rawElbows: RawElbow[] = [];
-  const neck = isCompact ? 5 : 7;
-  for (let r = 0; r < rows.length - 1; r++) {
-    const curRow = rows[r];
-    const nextRow = rows[r + 1];
-    const turnSide: 'right' | 'left' = curRow.dir === 1 ? 'right' : 'left';
-    const edgeX = curRow.endEdgeX;
-    const outerX = turnSide === 'right' ? edgeX + elbowOutset : edgeX - elbowOutset;
-    const rCurve = Math.min(elbowOutset - neck, (nextRow.centerY - curRow.centerY) / 2 - 4);
-    rawElbows.push({
-      key: `elbow-${r}`,
-      turnSide,
-      edgeX,
-      outerX,
-      y1: curRow.centerY,
-      y2: nextRow.centerY,
-      rCurve: Math.max(8, rCurve),
-      nextDir: nextRow.dir,
-    });
-  }
-
-  // Left & Right endpoint badges attached directly to chain[0] and chain[last]
-  const firstRow = rows[0];
-  const firstTile = firstRow.items[0];
-  const rawLeftEndpoint: BoardEndpointLayout = {
-    side: 'left',
-    x: firstTile.x - endpointGap - endpointW,
-    y: firstRow.centerY - endpointH / 2,
-    width: endpointW,
-    height: endpointH,
-    attachSide: 'left',
-    stubX1: firstTile.x - endpointGap,
-    stubX2: firstTile.x,
-    stubY: firstRow.centerY,
-  };
-
-  const lastRow = rows[rows.length - 1];
-  const lastTile = lastRow.items[lastRow.items.length - 1];
-  const rightAttachSide: 'left' | 'right' = lastRow.dir === 1 ? 'right' : 'left';
-  const rawRightEndpoint: BoardEndpointLayout =
-    rightAttachSide === 'right'
-      ? {
-          side: 'right',
-          x: lastTile.x + lastTile.width + endpointGap,
-          y: lastRow.centerY - endpointH / 2,
-          width: endpointW,
-          height: endpointH,
-          attachSide: 'right',
-          stubX1: lastTile.x + lastTile.width,
-          stubX2: lastTile.x + lastTile.width + endpointGap,
-          stubY: lastRow.centerY,
-        }
-      : {
-          side: 'right',
-          x: lastTile.x - endpointGap - endpointW,
-          y: lastRow.centerY - endpointH / 2,
-          width: endpointW,
-          height: endpointH,
-          attachSide: 'left',
-          stubX1: lastTile.x - endpointGap,
-          stubX2: lastTile.x,
-          stubY: lastRow.centerY,
-        };
-
-  // Compute exact horizontal bounding box to normalize & center cleanly
-  let minX = Math.min(rawLeftEndpoint.x, rawRightEndpoint.x);
-  let maxX = Math.max(
-    rawLeftEndpoint.x + rawLeftEndpoint.width,
-    rawRightEndpoint.x + rawRightEndpoint.width,
-  );
-  for (const t of rawTiles) {
-    minX = Math.min(minX, t.x);
-    maxX = Math.max(maxX, t.x + t.width);
-  }
-  const elbowBadgeRadius = isCompact ? 10 : 12;
-  for (const e of rawElbows) {
-    minX = Math.min(minX, e.outerX - elbowBadgeRadius);
-    maxX = Math.max(maxX, e.outerX + elbowBadgeRadius);
-  }
-
-  const padX = 4;
-  const shiftX = -minX + padX;
-  const totalWidth = Math.ceil(maxX - minX + padX * 2);
-  const totalHeight = Math.ceil(
-    topPad + vertH + (rows.length - 1) * rowPitch + bottomPad,
-  );
-
-  const tiles = rawTiles.map((t) => ({
-    ...t,
-    x: t.x + shiftX,
-    centerX: t.centerX + shiftX,
-  }));
-
-  const spines = rawSpines.map((s) => ({
-    ...s,
-    startX: s.startX + shiftX,
-    endX: s.endX + shiftX,
-  }));
-
-  const elbows: BoardTurnElbow[] = rawElbows.map((e) => {
-    const edgeX = e.edgeX + shiftX;
-    const outerX = e.outerX + shiftX;
-    const r = e.rCurve;
-    const pathD =
-      e.turnSide === 'right'
-        ? `M ${edgeX} ${e.y1} L ${outerX - r} ${e.y1} Q ${outerX} ${e.y1} ${outerX} ${e.y1 + r} L ${outerX} ${e.y2 - r} Q ${outerX} ${e.y2} ${outerX - r} ${e.y2} L ${edgeX} ${e.y2}`
-        : `M ${edgeX} ${e.y1} L ${outerX + r} ${e.y1} Q ${outerX} ${e.y1} ${outerX} ${e.y1 + r} L ${outerX} ${e.y2 - r} Q ${outerX} ${e.y2} ${outerX + r} ${e.y2} L ${edgeX} ${e.y2}`;
-
-    return {
-      key: e.key,
-      turnSide: e.turnSide,
-      pathD,
-      midX: outerX,
-      midY: (e.y1 + e.y2) / 2,
-      entryTipX: e.turnSide === 'right' ? edgeX + 2 : edgeX - 2,
-      entryY: e.y2,
-      nextDir: e.nextDir,
-    };
-  });
-
-  const leftEndpoint: BoardEndpointLayout = {
-    ...rawLeftEndpoint,
-    x: rawLeftEndpoint.x + shiftX,
-    stubX1: rawLeftEndpoint.stubX1 + shiftX,
-    stubX2: rawLeftEndpoint.stubX2 + shiftX,
-  };
-
-  const rightEndpoint: BoardEndpointLayout = {
-    ...rawRightEndpoint,
-    x: rawRightEndpoint.x + shiftX,
-    stubX1: rawRightEndpoint.stubX1 + shiftX,
-    stubX2: rawRightEndpoint.stubX2 + shiftX,
-  };
-
-  return {
-    totalWidth,
-    totalHeight,
-    rowCount: rows.length,
-    isCompact,
-    tiles,
-    spines,
-    elbows,
-    leftEndpoint,
-    rightEndpoint,
-  };
 }
 
 function formatLastMoveLabel(
@@ -601,25 +262,57 @@ export function DominoGame({
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
-  // Measure table container for automatic serpentine row wrapping
+  // Measure table container + viewport height so the domino chain auto-fits smoothly without clipping or scroll
   const tableRef = useRef<HTMLDivElement | null>(null);
   const [tableWidth, setTableWidth] = useState(640);
+  const [viewportHeight, setViewportHeight] = useState(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 800,
+  );
+
+  // Keep the round's opening tile locked as the central anchor so playing on either end never shifts the board
+  const anchorStateRef = useRef<{ roundNumber: number; tileId: string | null }>({
+    roundNumber: game.roundNumber,
+    tileId: null,
+  });
+
+  if (anchorStateRef.current.roundNumber !== game.roundNumber || game.chain.length === 0) {
+    anchorStateRef.current = {
+      roundNumber: game.roundNumber,
+      tileId: game.chain.length > 0 ? game.chain[resolveDominoAnchorIndex(game.chain)].id : null,
+    };
+  } else if (
+    !anchorStateRef.current.tileId ||
+    !game.chain.some((t) => t.id === anchorStateRef.current.tileId)
+  ) {
+    anchorStateRef.current = {
+      roundNumber: game.roundNumber,
+      tileId: game.chain[resolveDominoAnchorIndex(game.chain)].id,
+    };
+  }
+  const stableAnchorTileId = anchorStateRef.current.tileId;
 
   useEffect(() => {
     const el = tableRef.current;
     if (!el) return;
-    const updateWidth = () => {
+    const updateDims = () => {
       const nextW = el.clientWidth;
       if (nextW > 0) setTableWidth(nextW);
+      if (typeof window !== 'undefined') {
+        setViewportHeight(window.innerHeight);
+      }
     };
-    updateWidth();
+    updateDims();
     if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(updateWidth);
+      const ro = new ResizeObserver(updateDims);
       ro.observe(el);
-      return () => ro.disconnect();
+      window.addEventListener('resize', updateDims);
+      return () => {
+        ro.disconnect();
+        window.removeEventListener('resize', updateDims);
+      };
     }
-    window.addEventListener('resize', updateWidth);
-    return () => window.removeEventListener('resize', updateWidth);
+    window.addEventListener('resize', updateDims);
+    return () => window.removeEventListener('resize', updateDims);
   }, []);
 
   // Reset selected tile when turn or chain changes
@@ -704,11 +397,31 @@ export function DominoGame({
     prevPhaseRef.current = game.phase;
   }, [game.phase]);
 
-  // Compute pixel-exact serpentine domino chain layout with aligned U-turn elbows
+  // Compute authentic edge-to-edge 90-degree domino tabletop layout (no arrows or connector lines)
   const boardLayout = useMemo(
-    () => computeDominoBoardLayout(game.chain, tableWidth),
-    [game.chain, tableWidth],
+    () => computeDominoBoardLayout(game.chain, tableWidth, stableAnchorTileId),
+    [game.chain, tableWidth, stableAnchorTileId],
   );
+
+  // Smooth responsive auto-fit scaling so the entire domino layout stays inside tabletop bounds
+  const isCompactViewport = tableWidth < 600;
+  const availableBoardWidth = Math.max(240, tableWidth - (isCompactViewport ? 20 : 40));
+  const maxBoardHeight = isCompactViewport
+    ? Math.max(200, Math.min(340, Math.round(viewportHeight * 0.39)))
+    : Math.max(260, Math.min(460, Math.round(viewportHeight * 0.48)));
+  const boardScale =
+    boardLayout.totalWidth > 0 && boardLayout.totalHeight > 0
+      ? Math.max(
+          0.46,
+          Math.min(
+            isCompactViewport ? 1.0 : 1.12,
+            availableBoardWidth / boardLayout.totalWidth,
+            maxBoardHeight / boardLayout.totalHeight,
+          ),
+        )
+      : 1;
+  const scaledBoardWidth = Math.ceil(boardLayout.totalWidth * boardScale);
+  const scaledBoardHeight = Math.ceil(boardLayout.totalHeight * boardScale);
 
   const openerName = playersMap[game.openingPlayerId]?.name ?? 'اللاعب البادئ';
   const lastMoveMessage = formatLastMoveLabel(
@@ -765,10 +478,10 @@ export function DominoGame({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.2 }}
-      className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4"
+      className="max-w-7xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4"
     >
       {/* Top Bar */}
-      <header className="rounded-3xl bg-[#15171E] border border-white/[0.08] px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <header className="rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/[0.08] px-3.5 sm:px-6 py-2.5 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300">
             <Layers className="w-5 h-5" />
@@ -946,10 +659,10 @@ export function DominoGame({
       {/* Center Dark Domino Tabletop */}
       <section
         ref={tableRef}
-        className="rounded-3xl bg-gradient-to-b from-[#0E1B2A] to-[#09111D] border border-white/[0.09] p-4 sm:p-6 space-y-4 shadow-2xl min-h-[260px] flex flex-col justify-between"
+        className="rounded-2xl sm:rounded-3xl bg-[radial-gradient(ellipse_at_center,_#122638_0%,_#0B1624_68%,_#08101B_100%)] border border-white/[0.09] p-3 sm:p-5 space-y-3 shadow-2xl min-h-[210px] sm:min-h-[260px] flex flex-col justify-between"
       >
         {/* Table Status Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.07]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
           <p className="text-xs sm:text-sm text-slate-200">{lastMoveMessage}</p>
 
           {!isChainEmpty && game.leftEnd !== null && game.rightEnd !== null && (
@@ -1140,122 +853,25 @@ export function DominoGame({
             </p>
           </div>
         ) : (
-          /* Connected Serpentine Domino Chain with Visual Row Turn Elbows & Endpoint Anchors */
-          <div className="w-full py-2 overflow-x-auto">
-            <div className="w-full flex justify-center min-w-fit">
+          /* Direct Edge-to-Edge 90-Degree Domino Tabletop (Zero Arrows / Zero Connector Lines) */
+          <div className="w-full flex-1 flex items-center justify-center py-1 overflow-hidden">
+            <div
+              dir="ltr"
+              className="relative mx-auto select-none shrink-0"
+              style={{
+                width: scaledBoardWidth,
+                height: scaledBoardHeight,
+              }}
+            >
               <div
-                dir="ltr"
-                className="relative select-none"
+                className="relative origin-top-left transition-transform duration-200 ease-out"
                 style={{
                   width: boardLayout.totalWidth,
                   height: boardLayout.totalHeight,
+                  transform: `scale(${boardScale})`,
                 }}
               >
-                {/* Continuous SVG Track Spine + Rounded U-Turn Connectors + Directional Arrows */}
-                <svg
-                  width={boardLayout.totalWidth}
-                  height={boardLayout.totalHeight}
-                  viewBox={`0 0 ${boardLayout.totalWidth} ${boardLayout.totalHeight}`}
-                  className="absolute inset-0 pointer-events-none overflow-visible"
-                  aria-hidden="true"
-                >
-                  {/* Subtle horizontal rails linking tiles inside each row */}
-                  {boardLayout.spines.map((spine) => (
-                    <line
-                      key={`spine-${spine.rowIndex}`}
-                      x1={spine.startX}
-                      y1={spine.y}
-                      x2={spine.endX}
-                      y2={spine.y}
-                      stroke="rgba(148, 163, 184, 0.24)"
-                      strokeWidth={boardLayout.isCompact ? 3 : 4}
-                      strokeLinecap="round"
-                    />
-                  ))}
-
-                  {/* Endpoint anchor connector stubs */}
-                  {boardLayout.leftEndpoint && (
-                    <line
-                      x1={boardLayout.leftEndpoint.stubX1}
-                      y1={boardLayout.leftEndpoint.stubY}
-                      x2={boardLayout.leftEndpoint.stubX2}
-                      y2={boardLayout.leftEndpoint.stubY}
-                      stroke="rgba(56, 189, 248, 0.65)"
-                      strokeWidth={2.5}
-                      strokeDasharray="3 3"
-                      strokeLinecap="round"
-                    />
-                  )}
-                  {boardLayout.rightEndpoint && (
-                    <line
-                      x1={boardLayout.rightEndpoint.stubX1}
-                      y1={boardLayout.rightEndpoint.stubY}
-                      x2={boardLayout.rightEndpoint.stubX2}
-                      y2={boardLayout.rightEndpoint.stubY}
-                      stroke="rgba(251, 191, 36, 0.7)"
-                      strokeWidth={2.5}
-                      strokeDasharray="3 3"
-                      strokeLinecap="round"
-                    />
-                  )}
-
-                  {/* Glowing Rounded U-Turn Elbows connecting end of Row N to start of Row N+1 */}
-                  {boardLayout.elbows.map((elbow) => {
-                    const badgeR = boardLayout.isCompact ? 8.5 : 10.5;
-                    const arrowSpan = boardLayout.isCompact ? 3.2 : 4;
-                    const entryArrowPoints =
-                      elbow.nextDir === -1
-                        ? `${elbow.entryTipX},${elbow.entryY} ${elbow.entryTipX + 6},${elbow.entryY - 4} ${elbow.entryTipX + 6},${elbow.entryY + 4}`
-                        : `${elbow.entryTipX},${elbow.entryY} ${elbow.entryTipX - 6},${elbow.entryY - 4} ${elbow.entryTipX - 6},${elbow.entryY + 4}`;
-
-                    return (
-                      <g key={elbow.key}>
-                        {/* Soft outer amber glow */}
-                        <path
-                          d={elbow.pathD}
-                          fill="none"
-                          stroke="rgba(251, 191, 36, 0.16)"
-                          strokeWidth={boardLayout.isCompact ? 8 : 10}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                        {/* Crisp primary connector rail */}
-                        <path
-                          d={elbow.pathD}
-                          fill="none"
-                          stroke="rgba(251, 191, 36, 0.72)"
-                          strokeWidth={boardLayout.isCompact ? 2.5 : 3}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                        {/* Entry arrowhead pointing into the start of the next row */}
-                        <polygon
-                          points={entryArrowPoints}
-                          fill="rgba(251, 191, 36, 0.92)"
-                        />
-                        {/* Directional downward turn badge at midpoint of elbow */}
-                        <circle
-                          cx={elbow.midX}
-                          cy={elbow.midY}
-                          r={badgeR}
-                          fill="#0E1B2A"
-                          stroke="rgba(251, 191, 36, 0.85)"
-                          strokeWidth={1.75}
-                        />
-                        <path
-                          d={`M ${elbow.midX - arrowSpan} ${elbow.midY - 1.5} L ${elbow.midX} ${elbow.midY + arrowSpan - 0.5} L ${elbow.midX + arrowSpan} ${elbow.midY - 1.5}`}
-                          fill="none"
-                          stroke="#FDE68A"
-                          strokeWidth={2}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </g>
-                    );
-                  })}
-                </svg>
-
-                {/* Domino Tiles positioned accurately along the connected serpentine track */}
+                {/* Domino Tiles touching directly edge-to-edge */}
                 {boardLayout.tiles.map((item) => {
                   const isNewest =
                     isLatestMovePlay &&
@@ -1268,7 +884,7 @@ export function DominoGame({
                       key={`${item.tile.id}-${item.chainIdx}`}
                       initial={{ scale: 0.86, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
-                      transition={{ duration: 0.18 }}
+                      transition={{ duration: 0.16 }}
                       className="absolute z-10"
                       style={{
                         left: item.x,
@@ -1280,15 +896,15 @@ export function DominoGame({
                       <DominoTileGraphic
                         first={item.firstPip}
                         second={item.secondPip}
-                        orientation={item.tile.isDouble ? 'vertical' : 'horizontal'}
-                        size={boardLayout.isCompact ? 'board-compact' : 'board'}
+                        orientation={item.orientation}
+                        size="board-unit"
                         isLatest={isNewest}
                       />
                     </motion.div>
                   );
                 })}
 
-                {/* Left End Anchor ("اليسار") — static indicator or interactive drop button */}
+                {/* Left Open-End Indicator ("اليسار") — compact chip or interactive drop slot */}
                 {boardLayout.leftEndpoint && game.leftEnd !== null && (() => {
                   const ep = boardLayout.leftEndpoint;
                   const canDropLeft =
@@ -1297,11 +913,11 @@ export function DominoGame({
                     <motion.button
                       type="button"
                       dir="rtl"
-                      initial={{ scale: 0.92, opacity: 0 }}
+                      initial={{ scale: 0.9, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
                       onClick={() => handleConfirmSide('left')}
                       aria-label={`وضع القطعة على الطرف الأيسر (${game.leftEnd})`}
-                      className="absolute z-20 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border-2 border-dashed border-sky-300 text-sky-100 font-bold flex flex-col items-center justify-center leading-none shadow-lg shadow-sky-500/20 cursor-pointer transition-colors"
+                      className="absolute z-20 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border-2 border-dashed border-sky-300 text-sky-100 font-bold flex flex-col items-center justify-center leading-none shadow-lg shadow-sky-500/25 cursor-pointer transition-colors"
                       style={{
                         left: ep.x,
                         top: ep.y,
@@ -1309,15 +925,15 @@ export function DominoGame({
                         height: ep.height,
                       }}
                     >
-                      <span className="text-[9px] sm:text-[10px] text-sky-200">اليسار</span>
-                      <span className="font-mono text-xs sm:text-sm font-extrabold tabular-nums">
+                      <span className="text-[9px] text-sky-200">اليسار</span>
+                      <span className="font-mono text-xs font-extrabold tabular-nums">
                         +{game.leftEnd}
                       </span>
                     </motion.button>
                   ) : (
                     <div
                       dir="rtl"
-                      className="absolute z-20 rounded-xl bg-sky-500/12 border border-sky-400/35 text-sky-200 flex flex-col items-center justify-center leading-none"
+                      className="absolute z-20 rounded-xl bg-sky-500/12 border border-sky-400/40 text-sky-200 flex flex-col items-center justify-center leading-none backdrop-blur-[2px]"
                       style={{
                         left: ep.x,
                         top: ep.y,
@@ -1325,17 +941,17 @@ export function DominoGame({
                         height: ep.height,
                       }}
                     >
-                      <span className="text-[9px] sm:text-[10px] text-sky-300/90 font-semibold">
+                      <span className="text-[8.5px] text-sky-300/90 font-semibold">
                         اليسار
                       </span>
-                      <span className="font-mono text-xs sm:text-sm font-extrabold text-sky-100 tabular-nums">
+                      <span className="font-mono text-xs font-extrabold text-sky-100 tabular-nums">
                         {game.leftEnd}
                       </span>
                     </div>
                   );
                 })()}
 
-                {/* Right End Anchor ("اليمين") — follows the actual open end even across rows */}
+                {/* Right Open-End Indicator ("اليمين") — follows actual open end seamlessly */}
                 {boardLayout.rightEndpoint && game.rightEnd !== null && (() => {
                   const ep = boardLayout.rightEndpoint;
                   const canDropRight =
@@ -1344,11 +960,11 @@ export function DominoGame({
                     <motion.button
                       type="button"
                       dir="rtl"
-                      initial={{ scale: 0.92, opacity: 0 }}
+                      initial={{ scale: 0.9, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
                       onClick={() => handleConfirmSide('right')}
                       aria-label={`وضع القطعة على الطرف الأيمن (${game.rightEnd})`}
-                      className="absolute z-20 rounded-xl bg-amber-400/25 hover:bg-amber-400/40 border-2 border-dashed border-amber-300 text-amber-100 font-bold flex flex-col items-center justify-center leading-none shadow-lg shadow-amber-500/20 cursor-pointer transition-colors"
+                      className="absolute z-20 rounded-xl bg-amber-400/25 hover:bg-amber-400/40 border-2 border-dashed border-amber-300 text-amber-100 font-bold flex flex-col items-center justify-center leading-none shadow-lg shadow-amber-500/25 cursor-pointer transition-colors"
                       style={{
                         left: ep.x,
                         top: ep.y,
@@ -1356,15 +972,15 @@ export function DominoGame({
                         height: ep.height,
                       }}
                     >
-                      <span className="text-[9px] sm:text-[10px] text-amber-200">اليمين</span>
-                      <span className="font-mono text-xs sm:text-sm font-extrabold tabular-nums">
+                      <span className="text-[9px] text-amber-200">اليمين</span>
+                      <span className="font-mono text-xs font-extrabold tabular-nums">
                         +{game.rightEnd}
                       </span>
                     </motion.button>
                   ) : (
                     <div
                       dir="rtl"
-                      className="absolute z-20 rounded-xl bg-amber-400/12 border border-amber-400/40 text-amber-200 flex flex-col items-center justify-center leading-none"
+                      className="absolute z-20 rounded-xl bg-amber-400/12 border border-amber-400/40 text-amber-200 flex flex-col items-center justify-center leading-none backdrop-blur-[2px]"
                       style={{
                         left: ep.x,
                         top: ep.y,
@@ -1372,10 +988,10 @@ export function DominoGame({
                         height: ep.height,
                       }}
                     >
-                      <span className="text-[9px] sm:text-[10px] text-amber-300/90 font-semibold">
+                      <span className="text-[8.5px] text-amber-300/90 font-semibold">
                         اليمين
                       </span>
-                      <span className="font-mono text-xs sm:text-sm font-extrabold text-amber-100 tabular-nums">
+                      <span className="font-mono text-xs font-extrabold text-amber-100 tabular-nums">
                         {game.rightEnd}
                       </span>
                     </div>
@@ -1423,7 +1039,7 @@ export function DominoGame({
 
       {/* Player Hand & Action Tray */}
       {game.phase === 'playing' && game.turnOrder.includes(currentPlayerId) && (
-        <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+        <section className="rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/[0.08] p-3 sm:p-5 space-y-3 sm:space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Hand className="w-5 h-5 text-amber-400" />

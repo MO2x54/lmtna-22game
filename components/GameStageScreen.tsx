@@ -112,6 +112,7 @@ interface GameStageScreenProps {
   onSubmitDrawGuess: (
     text: string,
   ) => Promise<'correct' | 'close' | 'guess' | 'ignored'>;
+  onRevealDrawHint: (kind: 'word-count' | 'letter') => Promise<void> | void;
   onEndDrawTurn: () => void;
   onNextDrawTurn: () => void;
   onRestartDrawGame: () => void;
@@ -356,6 +357,7 @@ export function GameStageScreen({
   onChooseDrawWord,
   onSyncDrawStrokes,
   onSubmitDrawGuess,
+  onRevealDrawHint,
   onEndDrawTurn,
   onNextDrawTurn,
   onRestartDrawGame,
@@ -924,6 +926,7 @@ export function GameStageScreen({
         onChooseWord={onChooseDrawWord}
         onSyncStrokes={onSyncDrawStrokes}
         onSubmitGuess={onSubmitDrawGuess}
+        onRevealHint={onRevealDrawHint}
         onEndTurn={onEndDrawTurn}
         onNextTurn={onNextDrawTurn}
         onPlayAgain={onRestartDrawGame}

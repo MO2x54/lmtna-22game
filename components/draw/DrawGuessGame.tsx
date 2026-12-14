@@ -20,6 +20,7 @@ interface DrawGuessGameProps {
   onChooseWord: (word: string) => void;
   onSyncStrokes: (strokes: DrawStroke[]) => void;
   onSubmitGuess: (text: string) => Promise<'correct' | 'close' | 'guess' | 'ignored'>;
+  onRevealHint: (kind: 'word-count' | 'letter') => Promise<void> | void;
   onEndTurn: () => void;
   onNextTurn: () => void;
   onPlayAgain: () => void;
@@ -36,6 +37,7 @@ export function DrawGuessGame({
   onChooseWord,
   onSyncStrokes,
   onSubmitGuess,
+  onRevealHint,
   onEndTurn,
   onNextTurn,
   onPlayAgain,
@@ -108,6 +110,7 @@ export function DrawGuessGame({
             mode={mode}
             onSyncStrokes={onSyncStrokes}
             onSubmitGuess={onSubmitGuess}
+            onRevealHint={onRevealHint}
             onEndTurn={onEndTurn}
             onSimulateDemoAction={onSimulateDemoAction}
           />

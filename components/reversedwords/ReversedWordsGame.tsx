@@ -1107,9 +1107,15 @@ export function ReversedWordsGame({
                   </div>
                 </div>
 
-                {/* Next Round Footer Bar */}
-                <div className="pt-4 border-t border-white/[0.07] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="text-xs sm:text-sm text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-1">
+                {/* Next Round Footer Bar — Sticky mobile dock */}
+                <div
+                  className={
+                    isHost
+                      ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#15171E]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:static sm:mx-0 sm:px-0 sm:py-0 sm:pt-4 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-white/[0.07] sm:shadow-none sm:flex-row sm:items-center justify-between gap-2.5'
+                      : 'pt-4 border-t border-white/[0.07] flex flex-col sm:flex-row sm:items-center justify-between gap-3'
+                  }
+                >
+                  <div className="text-xs sm:text-sm text-slate-400 flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1">
                     {game.roundSummary.winningGuess && (
                       <span>
                         الإجابة المسجّلة:{' '}

@@ -1777,6 +1777,15 @@ export function useRoom() {
     [activeRoomCode, profile.id, service],
   );
 
+  const revealDrawHint = useCallback(
+    async (kind: 'word-count' | 'letter') => {
+      if (!activeRoomCode) return;
+      sound.reveal();
+      await service.revealDrawHint(activeRoomCode, profile.id, kind);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
   const endDrawTurn = useCallback(async () => {
     if (!activeRoomCode) return;
     sound.reveal();
@@ -3904,6 +3913,7 @@ export function useRoom() {
     chooseDrawWord,
     syncDrawStrokes,
     submitDrawGuess,
+    revealDrawHint,
     endDrawTurn,
     nextDrawTurn,
     restartDrawGame,

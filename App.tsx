@@ -90,6 +90,7 @@ export default function App() {
     chooseDrawWord,
     syncDrawStrokes,
     submitDrawGuess,
+    revealDrawHint,
     endDrawTurn,
     nextDrawTurn,
     restartDrawGame,
@@ -586,6 +587,7 @@ export default function App() {
                 onChooseDrawWord={chooseDrawWord}
                 onSyncDrawStrokes={syncDrawStrokes}
                 onSubmitDrawGuess={submitDrawGuess}
+                onRevealDrawHint={revealDrawHint}
                 onEndDrawTurn={endDrawTurn}
                 onNextDrawTurn={nextDrawTurn}
                 onRestartDrawGame={restartDrawGame}

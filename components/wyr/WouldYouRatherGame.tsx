@@ -619,7 +619,14 @@ export function WouldYouRatherGame({
               </div>
 
               {/* Discussion Pause + Next Round CTA */}
-              <div className="pt-2.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5">
+              {/* Host Next Button / Auto-Advance Countdown (sticky on mobile for easy thumb reach) */}
+              <div
+                className={`${
+                  isHost
+                    ? 'sticky bottom-2 z-30 -mx-1 rounded-2xl border border-white/12 bg-[#12151E]/95 p-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md sm:static sm:mx-0 sm:rounded-none sm:border-0 sm:border-t sm:border-white/[0.06] sm:bg-transparent sm:p-0 sm:pt-2.5 sm:shadow-none sm:backdrop-blur-none'
+                    : 'pt-2.5 border-t border-white/[0.06]'
+                } flex flex-wrap items-center justify-between gap-2.5`}
+              >
                 {autoAdvanceSec > 0 ? (
                   <span className="text-xs font-semibold text-amber-300 tabular-nums inline-flex items-center gap-1.5">
                     <Clock className="w-3.5 h-3.5" />
@@ -632,11 +639,11 @@ export function WouldYouRatherGame({
                     </span>
                   </span>
                 ) : (
-                  <span />
+                  <span className="hidden sm:inline" />
                 )}
 
                 {isHost ? (
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex w-full sm:w-auto items-center gap-2 flex-wrap">
                     {autoAdvanceSec > 0 && (
                       <button
                         type="button"
@@ -644,7 +651,7 @@ export function WouldYouRatherGame({
                           sound.click();
                           setIsDiscussionPaused((prev) => !prev);
                         }}
-                        className="min-h-[42px] px-3.5 rounded-xl bg-[#0F1117] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="min-h-[42px] px-3.5 rounded-xl bg-[#0F1117] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
                         {isDiscussionPaused ? (
                           <>
@@ -667,7 +674,7 @@ export function WouldYouRatherGame({
                         cancelAutoAdvance();
                         onNextRound();
                       }}
-                      className="min-h-[46px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="flex-1 sm:flex-none min-h-[46px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-lg shadow-[#C81E2B]/25 cursor-pointer"
                     >
                       <span>
                         {isLastRound

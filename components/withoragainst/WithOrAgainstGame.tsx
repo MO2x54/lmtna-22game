@@ -617,20 +617,22 @@ export const WithOrAgainstGame: React.FC<WithOrAgainstGameProps> = ({
             </div>
           </div>
 
-          {/* Host Next Round Action */}
+          {/* Host Next Round Action (sticky at bottom on mobile) */}
           {isHost ? (
-            <button
-              type="button"
-              onClick={() => void onNextRound()}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 py-3 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-105 active:scale-[0.98] cursor-pointer"
-            >
-              <span>
-                {game.roundNumber >= game.totalRounds
-                  ? 'عرض ملخص الجلسة'
-                  : 'السؤال التالي'}
-              </span>
-              <ChevronLeft className="h-4 w-4" />
-            </button>
+            <div className="sticky bottom-2 z-30 rounded-2xl border border-white/12 bg-[#12151E]/95 p-2 shadow-[0_10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md sm:static sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none">
+              <button
+                type="button"
+                onClick={() => void onNextRound()}
+                className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 py-3 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-105 active:scale-[0.98] cursor-pointer"
+              >
+                <span>
+                  {game.roundNumber >= game.totalRounds
+                    ? 'عرض ملخص الجلسة'
+                    : 'السؤال التالي'}
+                </span>
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            </div>
           ) : (
             <div className="rounded-xl border border-white/10 bg-white/5 py-2 text-center text-xs font-bold text-slate-400">
               بانتظار صاحب الغرفة للانتقال إلى السؤال التالي...

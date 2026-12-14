@@ -132,6 +132,7 @@ import {
   applyDrawGuess,
   applyEndDrawTurn,
   applyNextDrawTurn,
+  applyRevealDrawHint,
   buildDemoSketchStrokes,
   createDrawGamePatch,
 } from '../lib/drawEngine';
@@ -1412,6 +1413,10 @@ function normalizeDrawGame(
     turnPointsAwarded: game.turnPointsAwarded ?? {},
     matchScores: game.matchScores ?? {},
     correctGuessesCount: game.correctGuessesCount ?? {},
+    wordCountRevealed: Boolean(game.wordCountRevealed),
+    revealedLetterIndices: Array.isArray(game.revealedLetterIndices)
+      ? game.revealedLetterIndices.filter((n): n is number => typeof n === 'number')
+      : [],
   };
 }
 
@@ -6660,6 +6665,29 @@ class FirebaseRoomService implements RoomService {
     });
 
     return finalOutcome;
+  }
+
+  async revealDrawHint(
+    code: string,
+    actorId: string,
+    kind: 'word-count' | 'letter',
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.drawGame;
+      if (!game || game.phase !== 'drawing') return;
+      if (actorId !== game.drawerId) return;
+
+      const updated = applyRevealDrawHint(room, game, actorId, kind);
+      if (updated === game) return;
+
+      return stripUndefined({
+        ...room,
+        drawGame: updated,
+        updatedAt: Date.now(),
+      });
+    });
   }
 
   async endDrawTurn(code: string, actorId: string): Promise<void> {
@@ -13093,6 +13121,30 @@ class LocalRoomService implements RoomService {
     };
     this.writeAllRooms(rooms, code);
     return resolved.outcome;
+  }
+
+  async revealDrawHint(
+    code: string,
+    actorId: string,
+    kind: 'word-count' | 'letter',
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.drawGame;
+    if (!game || game.phase !== 'drawing') return;
+    if (actorId !== game.drawerId) return;
+
+    const updated = applyRevealDrawHint(existing, game, actorId, kind);
+    if (updated === game) return;
+
+    rooms[code] = {
+      ...existing,
+      drawGame: updated,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
   }
 
   async endDrawTurn(code: string, actorId: string): Promise<void> {

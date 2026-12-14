@@ -110,6 +110,105 @@ export function countWordLetters(word: string): number {
   return Array.from(word).filter((ch) => ch !== ' ').length;
 }
 
+export function countWordSegments(word: string): number {
+  const parts = word
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  return Math.max(1, parts.length);
+}
+
+export function formatWordCountArabic(count: number): string {
+  if (count <= 1) return 'كلمة واحدة';
+  if (count === 2) return 'كلمتان';
+  return `${count} كلمات`;
+}
+
+export function getMaxDrawLetterHints(word: string): number {
+  const letters = countWordLetters(word);
+  if (letters <= 2) return 1;
+  return Math.min(3, Math.max(1, Math.floor(letters / 2)));
+}
+
+export function applyRevealDrawHint(
+  room: RoomState,
+  game: DrawGameState,
+  actorId: string,
+  kind: 'word-count' | 'letter',
+): DrawGameState {
+  if (game.phase !== 'drawing' || !game.currentWord) return game;
+  if (actorId !== game.drawerId) return game;
+  if (!room.players?.[actorId]) return game;
+
+  const secretWord = game.currentWord.word;
+  const now = Date.now();
+
+  if (kind === 'word-count') {
+    if (game.wordCountRevealed) return game;
+    const wordCount = countWordSegments(secretWord);
+    const sysMsg: DrawChatMessage = {
+      id: `hint_wc_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      playerId: 'system',
+      playerName: 'النظام',
+      text: `كشف الرسام عدد الكلمات: ${formatWordCountArabic(wordCount)}`,
+      kind: 'system',
+      createdAt: now,
+    };
+    return {
+      ...game,
+      wordCountRevealed: true,
+      messages: [...game.messages.slice(-49), sysMsg],
+    };
+  }
+
+  // Letter hint is only unlocked after drawer reveals word count
+  if (!game.wordCountRevealed) return game;
+
+  const chars = Array.from(secretWord);
+  const nonSpaceIndices: number[] = [];
+  chars.forEach((ch, idx) => {
+    if (ch.trim().length > 0) nonSpaceIndices.push(idx);
+  });
+  if (nonSpaceIndices.length === 0) return game;
+
+  const existing = Array.isArray(game.revealedLetterIndices)
+    ? [...game.revealedLetterIndices]
+    : [];
+  const maxHints = getMaxDrawLetterHints(secretWord);
+  if (existing.length >= maxHints) return game;
+
+  const revealedSet = new Set(existing);
+  const remaining = nonSpaceIndices.filter((idx) => !revealedSet.has(idx));
+  if (remaining.length === 0) return game;
+
+  // Reveal the first letter first, then pick a balanced middle/later letter
+  let nextIdx = remaining[0];
+  if (existing.length > 0 && remaining.length > 1) {
+    nextIdx = remaining[Math.floor(remaining.length / 2)];
+  }
+
+  const nextRevealed = [...existing, nextIdx];
+  const revealedChar = chars[nextIdx];
+  const isFirstLetter = nextIdx === nonSpaceIndices[0];
+
+  const sysMsg: DrawChatMessage = {
+    id: `hint_lt_${now}_${Math.random().toString(36).slice(2, 6)}`,
+    playerId: 'system',
+    playerName: 'النظام',
+    text: isFirstLetter
+      ? `تلميح من الرسام: الكلمة تبدأ بحرف «${revealedChar}»`
+      : `تلميح من الرسام: الكلمة تحتوي على حرف «${revealedChar}»`,
+    kind: 'system',
+    createdAt: now,
+  };
+
+  return {
+    ...game,
+    revealedLetterIndices: nextRevealed,
+    messages: [...game.messages.slice(-49), sysMsg],
+  };
+}
+
 export function createDrawGamePatch(room: RoomState): {
   drawGame: DrawGameState;
   scores: Record<string, number>;
@@ -163,6 +262,8 @@ export function createDrawGamePatch(room: RoomState): {
     turnPointsAwarded: {},
     matchScores,
     correctGuessesCount,
+    wordCountRevealed: false,
+    revealedLetterIndices: [],
   };
 
   return {
@@ -205,6 +306,8 @@ export function applyChooseDrawWord(
       messages: [startMessage],
       guessedPlayerIds: {},
       turnPointsAwarded: {},
+      wordCountRevealed: false,
+      revealedLetterIndices: [],
     },
     usedDrawWords: used,
   };
@@ -411,6 +514,8 @@ export function applyNextDrawTurn(
     messages: [],
     guessedPlayerIds: {},
     turnPointsAwarded: {},
+    wordCountRevealed: false,
+    revealedLetterIndices: [],
   };
 }
 

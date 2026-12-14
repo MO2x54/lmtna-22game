@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   ArrowLeft,
   Bot,
@@ -84,9 +91,13 @@ export function Connect4Game({
   onReturnToLobby,
 }: Connect4GameProps) {
   const [hoveredCol, setHoveredCol] = useState<number | null>(null);
+  const [touchCol, setTouchCol] = useState<number | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [remainingMs, setRemainingMs] = useState<number | null>(null);
   const [showBoardOnFinish, setShowBoardOnFinish] = useState(true);
+  const boardGridRef = useRef<HTMLDivElement | null>(null);
+  const touchPointerIdRef = useRef<number | null>(null);
+  const lastTouchDropAtRef = useRef<number>(0);
   const lastMoveIdRef = useRef<string | null>(null);
   const lastPhaseRef = useRef<string>(game.phase);
   const timeoutFiredKeyRef = useRef<string | null>(null);
@@ -181,12 +192,22 @@ export function Connect4Game({
     onTimeoutTurn,
   ]);
 
+  // Always clear column highlights when turn changes, move lands, or phase leaves playing
+  useEffect(() => {
+    setTouchCol(null);
+    touchPointerIdRef.current = null;
+    if (!isMyTurn || game.phase !== 'playing') {
+      setHoveredCol(null);
+    }
+  }, [isMyTurn, game.phase, game.lastMove?.id]);
+
   const handleColumnSelect = useCallback(
     async (col: number) => {
       if (!isMyTurn || isBusy) return;
       const targetRow = getLowestEmptyRow(board, col);
       if (targetRow < 0) return;
 
+      setTouchCol(null);
       setIsBusy(true);
       try {
         await onDropDisc(col);
@@ -195,6 +216,103 @@ export function Connect4Game({
       }
     },
     [board, isBusy, isMyTurn, onDropDisc],
+  );
+
+  const getBoardColFromPoint = useCallback(
+    (clientX: number, clientY: number, allowVerticalSlack = true): number | null => {
+      const grid = boardGridRef.current;
+      if (!grid) return null;
+      const rect = grid.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+
+      const verticalSlack = allowVerticalSlack ? 72 : 12;
+      if (
+        clientY < rect.top - verticalSlack ||
+        clientY > rect.bottom + verticalSlack
+      ) {
+        return null;
+      }
+
+      const horizontalSlack = 20;
+      if (
+        clientX < rect.left - horizontalSlack ||
+        clientX > rect.right + horizontalSlack
+      ) {
+        return null;
+      }
+
+      const clampedX = Math.max(rect.left, Math.min(rect.right - 0.01, clientX));
+      const col = Math.floor(((clampedX - rect.left) / rect.width) * CONNECT4_COLS);
+      return Math.max(0, Math.min(CONNECT4_COLS - 1, col));
+    },
+    [],
+  );
+
+  const handleBoardPointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'mouse' || !isMyTurn || isBusy) return;
+      const col = getBoardColFromPoint(e.clientX, e.clientY, true);
+      if (col === null) return;
+      touchPointerIdRef.current = e.pointerId;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors on synthetic events
+      }
+      setHoveredCol(null);
+      setTouchCol(getLowestEmptyRow(board, col) >= 0 ? col : null);
+    },
+    [board, getBoardColFromPoint, isBusy, isMyTurn],
+  );
+
+  const handleBoardPointerMove = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'mouse' || touchPointerIdRef.current !== e.pointerId) {
+        return;
+      }
+      const col = getBoardColFromPoint(e.clientX, e.clientY, true);
+      if (col === null || getLowestEmptyRow(board, col) < 0) {
+        setTouchCol(null);
+        return;
+      }
+      setTouchCol(col);
+    },
+    [board, getBoardColFromPoint],
+  );
+
+  const handleBoardPointerUp = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'mouse' || touchPointerIdRef.current !== e.pointerId) {
+        return;
+      }
+      touchPointerIdRef.current = null;
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore capture release errors
+      }
+      const col = getBoardColFromPoint(e.clientX, e.clientY, true);
+      setTouchCol(null);
+      setHoveredCol(null);
+      if (col !== null && getLowestEmptyRow(board, col) >= 0) {
+        lastTouchDropAtRef.current = Date.now();
+        void handleColumnSelect(col);
+      }
+    },
+    [board, getBoardColFromPoint, handleColumnSelect],
+  );
+
+  const handleBoardPointerCancel = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (touchPointerIdRef.current === e.pointerId) {
+        touchPointerIdRef.current = null;
+      }
+      setTouchCol(null);
+      setHoveredCol(null);
+    },
+    [],
   );
 
   // Keyboard support (1-7 or ArrowLeft/ArrowRight + Enter/Space)
@@ -228,9 +346,10 @@ export function Connect4Game({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleColumnSelect, hoveredCol, isMyTurn]);
 
+  const activeCol = touchCol !== null ? touchCol : hoveredCol;
   const previewCol =
-    isMyTurn && hoveredCol !== null && getLowestEmptyRow(board, hoveredCol) >= 0
-      ? hoveredCol
+    isMyTurn && activeCol !== null && getLowestEmptyRow(board, activeCol) >= 0
+      ? activeCol
       : null;
   const previewRow =
     previewCol !== null ? getLowestEmptyRow(board, previewCol) : -1;
@@ -495,12 +614,25 @@ export function Connect4Game({
                 key={col}
                 type="button"
                 disabled={!canDropHere || isBusy}
-                onMouseEnter={() => canDropHere && setHoveredCol(col)}
-                onMouseLeave={() => setHoveredCol((prev) => (prev === col ? null : prev))}
-                onClick={() => void handleColumnSelect(col)}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse' && canDropHere) {
+                    setHoveredCol(col);
+                  }
+                }}
+                onPointerLeave={(e) => {
+                  if (e.pointerType === 'mouse') {
+                    setHoveredCol((prev) => (prev === col ? null : prev));
+                  }
+                }}
+                onClick={() => {
+                  if (Date.now() - lastTouchDropAtRef.current < 350) return;
+                  setHoveredCol(null);
+                  setTouchCol(null);
+                  void handleColumnSelect(col);
+                }}
                 aria-label={`إسقاط القرص في العمود ${col + 1}`}
                 className={`relative flex h-7 items-center justify-center rounded-lg transition sm:h-9 ${
-                  canDropHere ? 'cursor-pointer' : 'cursor-default opacity-35'
+                  canDropHere ? 'cursor-pointer active:scale-95' : 'cursor-default opacity-35'
                 }`}
               >
                 <AnimatePresence>
@@ -519,7 +651,7 @@ export function Connect4Game({
                   )}
                 </AnimatePresence>
                 {!isHighlighted && canDropHere && (
-                  <ChevronDown className="h-4 w-4 text-zinc-500/70 transition group-hover:text-zinc-300" />
+                  <ChevronDown className="h-4 w-4 text-zinc-500/70 transition [@media(hover:hover)]:hover:text-zinc-300" />
                 )}
               </button>
             );
@@ -527,25 +659,44 @@ export function Connect4Game({
         </div>
 
         {/* Sculpted Deep Navy Board Chassis — Inner aspect-[7/6] + absolute grid prevents iOS Safari stretch */}
-        <div className="relative mx-auto w-full rounded-[22px] border border-blue-400/25 bg-gradient-to-b from-[#1A2C5E] via-[#13224B] to-[#0D1838] p-2 shadow-[0_20px_50px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.2)] sm:rounded-[26px] sm:p-3">
+        <div
+          onPointerDown={handleBoardPointerDown}
+          onPointerMove={handleBoardPointerMove}
+          onPointerUp={handleBoardPointerUp}
+          onPointerCancel={handleBoardPointerCancel}
+          className={`relative mx-auto w-full rounded-[22px] border border-blue-400/25 bg-gradient-to-b from-[#1A2C5E] via-[#13224B] to-[#0D1838] p-2 shadow-[0_20px_50px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.2)] sm:rounded-[26px] sm:p-3 ${
+            isMyTurn ? 'touch-none' : ''
+          }`}
+        >
           <div dir="ltr" className="relative aspect-[7/6] w-full">
-            <div className="absolute inset-0 grid grid-cols-7 grid-rows-6 gap-1.5 sm:gap-2">
-            {/* Full-height column hit areas & hover column wash */}
+            <div
+              ref={boardGridRef}
+              className="absolute inset-0 grid grid-cols-7 grid-rows-6 gap-1.5 sm:gap-2"
+            >
+            {/* Full-height column hit areas — mouse-only hover on desktop; live touch aim on mobile */}
             {Array.from({ length: CONNECT4_COLS }).map((_, col) => {
               const colPlayable = isMyTurn && getLowestEmptyRow(board, col) >= 0;
-              const isColHovered = previewCol === col;
+              const isColActive = previewCol === col;
 
               return (
                 <button
                   key={`col-hit-${col}`}
                   type="button"
                   disabled={!colPlayable || isBusy}
-                  onMouseEnter={() => colPlayable && setHoveredCol(col)}
-                  onMouseLeave={() =>
-                    setHoveredCol((prev) => (prev === col ? null : prev))
-                  }
-                  onFocus={() => colPlayable && setHoveredCol(col)}
-                  onClick={() => void handleColumnSelect(col)}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === 'mouse' && colPlayable) {
+                      setHoveredCol(col);
+                    }
+                  }}
+                  onPointerLeave={(e) => {
+                    if (e.pointerType === 'mouse') {
+                      setHoveredCol((prev) => (prev === col ? null : prev));
+                    }
+                  }}
+                  onClick={() => {
+                    if (Date.now() - lastTouchDropAtRef.current < 350) return;
+                    void handleColumnSelect(col);
+                  }}
                   aria-label={`العمود ${col + 1}`}
                   style={{
                     gridColumn: col + 1,
@@ -554,11 +705,9 @@ export function Connect4Game({
                   className={`z-20 h-full w-full rounded-xl transition-colors focus:outline-none ${
                     colPlayable ? 'cursor-pointer' : 'cursor-default'
                   } ${
-                    isColHovered
-                      ? mySlot === 1
-                        ? 'bg-rose-400/12 ring-1 ring-inset ring-rose-400/35'
-                        : 'bg-amber-300/12 ring-1 ring-inset ring-amber-300/35'
-                      : 'bg-transparent hover:bg-white/[0.03]'
+                    isColActive
+                      ? 'bg-white/[0.06] ring-1 ring-inset ring-white/15'
+                      : 'bg-transparent [@media(hover:hover)]:hover:bg-white/[0.03]'
                   }`}
                 />
               );

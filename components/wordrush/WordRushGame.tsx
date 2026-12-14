@@ -95,51 +95,57 @@ const WordRushTopBar = memo(function WordRushTopBar({
   topStandings,
 }: WordRushTopBarProps) {
   return (
-    <div className="rounded-2xl bg-[#131B2E] border border-white/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex items-center gap-2.5">
-        <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
-          <Type className="w-5 h-5" />
-        </div>
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-sm sm:text-base font-black text-white">
-              لعبة الكلمات
-            </span>
-            <span className="text-xs font-bold text-amber-300 bg-amber-400/10 border border-amber-400/25 px-2 py-0.5 rounded-lg tabular-nums">
-              الجولة {roundNumber} / {totalRounds}
-            </span>
+    <div className="rounded-2xl bg-[#131B2E] border border-white/10 px-3 py-2.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+      <div className="flex items-center justify-between sm:justify-start gap-2.5 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
+            <Type className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
-          <p className="text-[11px] text-slate-400">
-            {getWordRushTieRuleLabel(tieRule)}
-          </p>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+              <span className="text-sm sm:text-base font-black text-white leading-tight">
+                لعبة الكلمات
+              </span>
+              <span className="text-[11px] sm:text-xs font-bold text-amber-300 bg-amber-400/10 border border-amber-400/25 px-2 py-0.5 rounded-lg tabular-nums shrink-0">
+                الجولة {roundNumber} / {totalRounds}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 truncate">
+              {getWordRushTieRuleLabel(tieRule)}
+            </p>
+          </div>
         </div>
       </div>
 
-      {/* Mini live standings top 4 */}
-      <div className="flex items-center gap-2 overflow-x-auto max-w-full">
-        {topStandings.map((p, idx) => {
-          const avatar = getAvatarById(p.avatarId);
-          return (
-            <div
-              key={p.id}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs shrink-0 ${
-                p.isMe
-                  ? 'bg-amber-400/12 border-amber-400/35 text-amber-100'
-                  : 'bg-[#0F1117] border-white/10 text-slate-200'
-              }`}
-            >
-              {idx === 0 && p.points > 0 && (
-                <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              )}
-              <span className="text-sm leading-none">{avatar.emoji}</span>
-              <span className="font-bold max-w-[70px] truncate">{p.name}</span>
-              <span className="font-black text-amber-300 tabular-nums">
-                {p.points}
-              </span>
-            </div>
-          );
-        })}
-      </div>
+      {/* Responsive live standings top 4 — clean 2-col grid on mobile, zero horizontal scroll */}
+      {topStandings.length > 0 && (
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
+          {topStandings.map((p, idx) => {
+            const avatar = getAvatarById(p.avatarId);
+            return (
+              <div
+                key={p.id}
+                className={`flex items-center justify-between sm:justify-start gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-xl border text-xs min-w-0 ${
+                  p.isMe
+                    ? 'bg-amber-400/12 border-amber-400/35 text-amber-100'
+                    : 'bg-[#0F1117] border-white/10 text-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {idx === 0 && p.points > 0 && (
+                    <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  )}
+                  <span className="text-sm leading-none shrink-0">{avatar.emoji}</span>
+                  <span className="font-bold truncate sm:max-w-[78px]">{p.name}</span>
+                </div>
+                <span className="font-black text-amber-300 tabular-nums px-1.5 py-0.5 rounded-md bg-white/[0.05] text-[11px] shrink-0">
+                  {p.points}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 });
@@ -224,21 +230,21 @@ const WordRushWritingHeroHeader = memo(function WordRushWritingHeroHeader({
 
   return (
     <>
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-3.5">
-          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-[#0B0C10] flex items-center justify-center shadow-[0_0_28px_rgba(251,191,36,0.35)] shrink-0">
-            <span className="text-4xl sm:text-5xl font-black leading-none">
+      <div className="flex items-center justify-between gap-2.5 sm:gap-3 flex-wrap">
+        <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
+          <div className="w-14 h-14 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-[#0B0C10] flex items-center justify-center shadow-[0_0_28px_rgba(251,191,36,0.35)] shrink-0">
+            <span className="text-3xl sm:text-5xl font-black leading-none">
               {currentLetter}
             </span>
           </div>
-          <div>
-            <p className="text-xs font-bold text-amber-300/90">
+          <div className="min-w-0">
+            <p className="text-[11px] sm:text-xs font-bold text-amber-300/90">
               الحرف المطلوب لهذه الجولة
             </p>
-            <h2 className="text-lg sm:text-2xl font-black text-white leading-tight">
+            <h2 className="text-base sm:text-2xl font-black text-white leading-tight">
               اكتب كلمات تبدأ بحرف «{currentLetter}»
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5">
               أكبر عدد كلمات صحيحة يفوز بنقطة الجولة (+1)
             </p>
           </div>
@@ -348,7 +354,7 @@ const WordRushWordInputForm = memo(function WordRushWordInputForm({
     };
   }, []);
 
-  // Reset input & auto-focus only when entering a new writing round
+  // Reset input on new round; only auto-focus on desktop with preventScroll so mobile never jumps downward
   useEffect(() => {
     setWordInput('');
     setInputFeedback(null);
@@ -356,10 +362,13 @@ const WordRushWordInputForm = memo(function WordRushWordInputForm({
     setIsSubmittingWord(false);
     autoSubmittedRoundRef.current = null;
 
-    const focusTimer = window.setTimeout(() => {
-      inputRef.current?.focus();
-    }, 100);
-    return () => window.clearTimeout(focusTimer);
+    if (typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches) {
+      const focusTimer = window.setTimeout(() => {
+        inputRef.current?.focus({ preventScroll: true });
+      }, 100);
+      return () => window.clearTimeout(focusTimer);
+    }
+    return undefined;
   }, [roundKey]);
 
   // Auto-submit valid typed word draft right before timer expires so nothing typed is lost
@@ -670,7 +679,7 @@ export function WordRushGame({
     setDurationDraft(game.roundDurationSec);
   }, [game.roundDurationSec, game.roundNumber, game.startedAt]);
 
-  // Reset host setup / next-letter controls ONLY on explicit round/phase transitions
+  // Reset host setup / next-letter controls & scroll to top cleanly on round/phase transitions
   useEffect(() => {
     setShowNextLetterPicker(false);
     setOverrideNextLetter('');
@@ -681,7 +690,16 @@ export function WordRushGame({
       const pool = fresh.length > 0 ? fresh : ARABIC_LETTERS_ALL;
       setSelectedSetupLetter(pool[Math.floor(Math.random() * pool.length)] ?? 'م');
     }
-  }, [game.phase, game.roundNumber, game.startedAt]);
+
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      const rafId = window.requestAnimationFrame(() => {
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+    return undefined;
+  }, [game.phase, game.roundNumber, game.currentLetter, game.startedAt]);
 
   // Sound cues on major phase changes
   useEffect(() => {
@@ -1515,25 +1533,27 @@ export function WordRushGame({
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={() =>
-                  void onNextRound({
-                    nextDurationSec: durationDraft,
-                    nextLetter: overrideNextLetter || undefined,
-                  })
-                }
-                className="w-full min-h-[52px] rounded-2xl bg-gradient-to-l from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-[#0B0C10] font-black text-base inline-flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(251,191,36,0.25)] cursor-pointer transition-all"
-              >
-                <span>
-                  {game.roundNumber >= game.totalRounds
-                    ? 'عرض النتائج النهائية ومنصة التتويج'
-                    : overrideNextLetter
-                      ? `بدء الجولة ${game.roundNumber + 1} بحرف «${overrideNextLetter}»`
-                      : `الانتقال للجولة ${game.roundNumber + 1}`}
-                </span>
-                <ArrowLeft className="w-5 h-5" />
-              </button>
+              <div className="sticky bottom-2 z-30 -mx-1 px-2 py-2 rounded-2xl bg-[#131B2E]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] sm:static sm:mx-0 sm:px-0 sm:py-0 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:shadow-none">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void onNextRound({
+                      nextDurationSec: durationDraft,
+                      nextLetter: overrideNextLetter || undefined,
+                    })
+                  }
+                  className="w-full min-h-[50px] sm:min-h-[52px] rounded-2xl bg-gradient-to-l from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-[#0B0C10] font-black text-base inline-flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(251,191,36,0.25)] cursor-pointer transition-all"
+                >
+                  <span>
+                    {game.roundNumber >= game.totalRounds
+                      ? 'عرض النتائج النهائية ومنصة التتويج'
+                      : overrideNextLetter
+                        ? `بدء الجولة ${game.roundNumber + 1} بحرف «${overrideNextLetter}»`
+                        : `الانتقال للجولة ${game.roundNumber + 1}`}
+                  </span>
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+              </div>
             </div>
           ) : (
             <div className="rounded-2xl bg-[#131B2E] border border-white/10 px-4 py-3.5 text-center text-sm font-bold text-slate-300">
