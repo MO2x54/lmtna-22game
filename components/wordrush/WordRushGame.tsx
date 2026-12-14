@@ -184,6 +184,7 @@ const WordRushWritingHeroHeader = memo(function WordRushWritingHeroHeader({
     }
 
     const totalMs = Math.max(1000, roundDurationSec * 1000);
+    let endGraceTimer: number | null = null;
     const updateTick = () => {
       const remMs = Math.max(0, writingEndsAt - Date.now());
       const nextSec = Math.ceil(remMs / 1000);
@@ -194,15 +195,29 @@ const WordRushWritingHeroHeader = memo(function WordRushWritingHeroHeader({
         progressBarRef.current.style.width = `${pct}%`;
       }
 
-      if (remMs <= 0 && isHost && autoEndRoundKeyRef.current !== roundKey) {
-        autoEndRoundKeyRef.current = roundKey;
-        void onEndWritingRef.current();
+      if (
+        remMs <= 0 &&
+        isHost &&
+        autoEndRoundKeyRef.current !== roundKey &&
+        endGraceTimer === null
+      ) {
+        endGraceTimer = window.setTimeout(() => {
+          endGraceTimer = null;
+          if (autoEndRoundKeyRef.current === roundKey) return;
+          autoEndRoundKeyRef.current = roundKey;
+          void onEndWritingRef.current();
+        }, 550);
       }
     };
 
     updateTick();
     const intervalId = window.setInterval(updateTick, 250);
-    return () => window.clearInterval(intervalId);
+    return () => {
+      window.clearInterval(intervalId);
+      if (endGraceTimer !== null) {
+        window.clearTimeout(endGraceTimer);
+      }
+    };
   }, [hasCountdown, writingEndsAt, roundDurationSec, isHost, roundKey]);
 
   useCountdownSound(remainingSec, hasCountdown && remainingSec !== null);
@@ -287,6 +302,7 @@ const WordRushWritingHeroHeader = memo(function WordRushWritingHeroHeader({
 interface WordRushWordInputFormProps {
   currentLetter: string;
   roundKey: string;
+  writingEndsAt: number | null;
   myWords: WordRushWordItem[];
   onAddWord: (text: string) => Promise<void> | void;
 }
@@ -294,6 +310,7 @@ interface WordRushWordInputFormProps {
 const WordRushWordInputForm = memo(function WordRushWordInputForm({
   currentLetter,
   roundKey,
+  writingEndsAt,
   myWords,
   onAddWord,
 }: WordRushWordInputFormProps) {
@@ -303,8 +320,13 @@ const WordRushWordInputForm = memo(function WordRushWordInputForm({
   const [isSubmittingWord, setIsSubmittingWord] = useState(false);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const wordInputRef = useRef(wordInput);
+  wordInputRef.current = wordInput;
   const myWordsRef = useRef<WordRushWordItem[]>(myWords);
   myWordsRef.current = myWords;
+  const onAddWordRef = useRef(onAddWord);
+  onAddWordRef.current = onAddWord;
+  const autoSubmittedRoundRef = useRef<string | null>(null);
   const isMountedRef = useRef(true);
   const shakeRafRef = useRef<number | null>(null);
   const shakeTimerRef = useRef<number | null>(null);
@@ -332,12 +354,33 @@ const WordRushWordInputForm = memo(function WordRushWordInputForm({
     setInputFeedback(null);
     setIsShaking(false);
     setIsSubmittingWord(false);
+    autoSubmittedRoundRef.current = null;
 
     const focusTimer = window.setTimeout(() => {
       inputRef.current?.focus();
     }, 100);
     return () => window.clearTimeout(focusTimer);
   }, [roundKey]);
+
+  // Auto-submit valid typed word draft right before timer expires so nothing typed is lost
+  useEffect(() => {
+    if (!writingEndsAt) return;
+    const submitDraft = () => {
+      const key = `${roundKey}:${writingEndsAt}`;
+      if (autoSubmittedRoundRef.current === key) return;
+      autoSubmittedRoundRef.current = key;
+      const raw = wordInputRef.current.trim();
+      if (!raw) return;
+      const check = validateWordRushSubmission(raw, currentLetter, myWordsRef.current);
+      if (!check.ok) return;
+      setWordInput('');
+      void onAddWordRef.current(raw);
+    };
+
+    const delayMs = Math.max(0, writingEndsAt - Date.now() - 250);
+    const timer = window.setTimeout(submitDraft, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [currentLetter, roundKey, writingEndsAt]);
 
   const triggerFeedback = useCallback((message: string) => {
     setInputFeedback(message);
@@ -970,6 +1013,7 @@ export function WordRushGame({
             <WordRushWordInputForm
               currentLetter={game.currentLetter}
               roundKey={writingRoundKey}
+              writingEndsAt={room.timerEnabled !== false ? game.writingEndsAt : null}
               myWords={myWords}
               onAddWord={onAddWord}
             />

@@ -69,8 +69,9 @@ export const GAMES: GameDefinition[] = [
     tagline: 'فريقان، كلمات متشابكة، وتلميح واحد يربط بينها',
     description:
       'يقود كل فريق "قائد الشفرات" ويعطي كلمة واحدة ورقماً لتوجيه فريقه نحو بطاقاتهم وتجنّب البطاقة السوداء.',
-    minPlayers: 4,
-    maxPlayers: 10,
+    minPlayers: 2,
+    maxPlayers: 99,
+    unlimitedMaxPlayers: true,
     durationLabel: '١٥ دقيقة',
     categoryLabel: 'فرق واستراتيجية',
     imageUrl: gameCodenamesImg,

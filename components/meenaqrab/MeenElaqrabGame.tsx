@@ -141,24 +141,48 @@ export function MeenElaqrabGame({
     }
   }, [game.guesses, game.phase, game.phaseEndsAt, game.roundNumber, isHost, onRevealRound, room.players]);
 
+  const rawInputRef = useRef(rawInput);
+  rawInputRef.current = rawInput;
+  const autoSubmittedRoundRef = useRef<string | null>(null);
+
+  // Auto-submit valid typed number right before timer hits zero
+  useEffect(() => {
+    if (game.phase !== 'guessing' || !game.phaseEndsAt) return;
+    if (remainingMs > 350) return;
+    const key = `${game.roundNumber}:${game.phaseEndsAt}`;
+    if (autoSubmittedRoundRef.current === key) return;
+    autoSubmittedRoundRef.current = key;
+
+    const parsed = parseMeenElaqrabInput(rawInputRef.current);
+    if (parsed === null) return;
+    if (typeof myGuess === 'number' && myGuess === parsed) return;
+
+    void Promise.resolve(onSubmitGuess(parsed)).catch(() => {
+      // Ignore errors on auto-submit
+    });
+  }, [
+    game.phase,
+    game.phaseEndsAt,
+    game.roundNumber,
+    myGuess,
+    onSubmitGuess,
+    remainingMs,
+  ]);
+
   useEffect(() => {
     if (!isHost || game.phase !== 'guessing' || !game.phaseEndsAt) return;
     const key = `${game.roundNumber}:${game.phaseEndsAt}`;
     if (autoRevealRoundRef.current === key) return;
 
     const msLeft = game.phaseEndsAt - Date.now();
-    if (msLeft <= 0) {
-      autoRevealRoundRef.current = key;
-      void onRevealRound();
-      return;
-    }
+    const waitMs = Math.max(550, msLeft + 550);
 
     const timer = window.setTimeout(() => {
       if (autoRevealRoundRef.current !== key) {
         autoRevealRoundRef.current = key;
         void onRevealRound();
       }
-    }, msLeft + 250);
+    }, waitMs);
 
     return () => window.clearTimeout(timer);
   }, [game.phase, game.phaseEndsAt, game.roundNumber, isHost, onRevealRound]);

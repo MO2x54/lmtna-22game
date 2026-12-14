@@ -259,89 +259,24 @@ export function createShayebGamePatch(room: RoomState): {
   const activePlayers = selectSeatedShayebPlayers(room);
   const turnOrder = activePlayers.map((p) => p.id);
 
-  let hands: Record<string, ShayebCard[]> = {};
-  let discardedCount = 0;
-  let lastDiscardedPair: [ShayebCard, ShayebCard] | null = null;
-  let removedPairsPool: [ShayebCard, ShayebCard][] = [];
+  const deck = createShuffledShayebDeck();
+  const hands: Record<string, ShayebCard[]> = {};
+  for (const pid of turnOrder) {
+    hands[pid] = [];
+  }
 
-  // Retry shuffled deals until EVERY single player starts with >= 1 card after stripping initial pairs
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const deck = createShuffledShayebDeck();
-    const rawHands: Record<string, ShayebCard[]> = {};
-    for (const pid of turnOrder) {
-      rawHands[pid] = [];
-    }
+  // Fair round-robin deal of all 49 cards (48 paired + 1 unique Shayeb K♠):
+  // Guarantees every player receives floor(49/N) or ceil(49/N) cards (max difference = 1 card).
+  if (turnOrder.length > 0) {
     deck.forEach((card, idx) => {
       const targetPid = turnOrder[idx % turnOrder.length];
       if (targetPid) {
-        rawHands[targetPid].push(card);
+        hands[targetPid].push(card);
       }
     });
-
-    hands = {};
-    discardedCount = 0;
-    lastDiscardedPair = null;
-    removedPairsPool = [];
-
     for (const pid of turnOrder) {
-      const stripped = stripMatchingPairsFromHand(rawHands[pid]);
-      hands[pid] = stripped.remaining;
-      discardedCount += stripped.removedPairs.length * 2;
-      if (stripped.removedPairs.length > 0) {
-        removedPairsPool.push(...stripped.removedPairs);
-        lastDiscardedPair =
-          stripped.removedPairs[stripped.removedPairs.length - 1];
-      }
+      hands[pid] = shuffleArray(hands[pid]);
     }
-
-    const everyPlayerHasCards =
-      turnOrder.length > 0 && turnOrder.every((id) => (hands[id]?.length ?? 0) >= 1);
-    if (everyPlayerHasCards) {
-      break;
-    }
-  }
-
-  // Deterministic safety net: guarantee 100% that NO player starts with 0 cards
-  const emptyPlayers = turnOrder.filter((id) => (hands[id]?.length ?? 0) === 0);
-  if (emptyPlayers.length > 0 && turnOrder.length >= 2) {
-    for (const emptyPid of emptyPlayers) {
-      // Split one removed pair across this empty player and another player who doesn't hold that rank
-      const pairIdx = removedPairsPool.findIndex(([c1]) =>
-        turnOrder.some(
-          (otherId) =>
-            otherId !== emptyPid &&
-            !(hands[otherId] ?? []).some((c) => c.rank === c1.rank),
-        ),
-      );
-      if (pairIdx >= 0) {
-        const [pair] = removedPairsPool.splice(pairIdx, 1);
-        const partnerId = turnOrder.find(
-          (otherId) =>
-            otherId !== emptyPid &&
-            !(hands[otherId] ?? []).some((c) => c.rank === pair[0].rank),
-        );
-        if (partnerId) {
-          hands[emptyPid] = [pair[0]];
-          hands[partnerId] = shuffleArray([...(hands[partnerId] ?? []), pair[1]]);
-          discardedCount = Math.max(0, discardedCount - 2);
-          continue;
-        }
-      }
-      // Fallback: transfer 1 unpaired card from the largest hand
-      const richest = [...turnOrder].sort(
-        (a, b) => (hands[b]?.length ?? 0) - (hands[a]?.length ?? 0),
-      )[0];
-      if (richest && (hands[richest]?.length ?? 0) >= 2) {
-        const moved = hands[richest].pop();
-        if (moved) {
-          hands[emptyPid] = [moved];
-        }
-      }
-    }
-    lastDiscardedPair =
-      removedPairsPool.length > 0
-        ? removedPairsPool[removedPairsPool.length - 1]
-        : null;
   }
 
   const remainingHolders = turnOrder.filter((id) => (hands[id]?.length ?? 0) > 0);
@@ -357,8 +292,8 @@ export function createShayebGamePatch(room: RoomState): {
       turnStage: 'draw',
       lastDrawnCardId: null,
       hands,
-      discardedCount,
-      lastDiscardedPair,
+      discardedCount: 0,
+      lastDiscardedPair: null,
       winnersOrder: [],
       loserId,
       lastMove: null,
@@ -507,7 +442,7 @@ export function applyShayebDropPair(
   scores: Record<string, number>;
 } {
   const baseScores = { ...(room.scores ?? {}) };
-  if (game.phase !== 'playing') {
+  if (game.phase !== 'playing' || !game.turnOrder.includes(actorId)) {
     return { shayebGame: game, scores: baseScores };
   }
 
@@ -613,6 +548,7 @@ export function applyShayebDropPair(
   } else if (!remainingHolders.includes(nextTurnId)) {
     nextTurnId = findNextTurnId(players, game.turnOrder, nextHands, nextTurnId);
     nextTurnStage = 'draw';
+    nextTurnCount = game.turnCount + 1;
   }
 
   return {

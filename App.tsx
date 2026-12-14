@@ -343,7 +343,10 @@ export default function App() {
       (room?.selectedGameId === 'chess' && room?.chessGame?.phase === 'playing') ||
       (room?.selectedGameId === 'with-or-against' &&
         (room?.withOrAgainstGame?.phase === 'voting' ||
-          room?.withOrAgainstGame?.phase === 'reveal')));
+          room?.withOrAgainstGame?.phase === 'reveal')) ||
+      (room?.selectedGameId === 'royal-rumble' &&
+        (room?.royalRumbleGame?.phase === 'writing' ||
+          room?.royalRumbleGame?.phase === 'review')));
 
   return (
     <div
@@ -467,11 +470,11 @@ export default function App() {
               <div className="inline-flex items-center gap-2 text-red-300">
                 <Loader2 className="w-5 h-5 animate-spin" />
                 <p className="font-display font-bold text-base text-white">
-                  جاري استعادة جلستك في الغرفة...
+                  جاري الدخول إلى الغرفة...
                 </p>
               </div>
               <p className="text-xs text-zinc-400">
-                يتم إرجاع مكانك وحالتك تلقائياً دون فقدان أي تقدم
+                يتم تجهيز مكانك وربطك بالغرفة تلقائياً دون الحاجة لإدخال الكود
               </p>
             </div>
           )}

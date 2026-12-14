@@ -19,10 +19,30 @@ export function getMaxPlayersForGame(
       normalizeBilliardsSettings(billiardsSettings ?? DEFAULT_BILLIARDS_SETTINGS),
     );
   }
-  return getGameById(gameId).maxPlayers;
+  const game = getGameById(gameId);
+  if (gameId === 'codenames' || game.unlimitedMaxPlayers) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return game.maxPlayers;
+}
+
+export function isUnlimitedMaxPlayers(maxPlayers: number): boolean {
+  return !Number.isFinite(maxPlayers);
+}
+
+export function formatGamePlayersRange(game: {
+  minPlayers: number;
+  maxPlayers: number;
+  unlimitedMaxPlayers?: boolean;
+}): string {
+  if (game.unlimitedMaxPlayers || !Number.isFinite(game.maxPlayers)) {
+    return `${game.minPlayers}+`;
+  }
+  return `${game.minPlayers}–${game.maxPlayers}`;
 }
 
 export function formatMaxPlayersArabic(count: number): string {
+  if (!Number.isFinite(count)) return 'مفتوح بدون حد أقصى';
   if (count <= 1) return 'لاعب واحد';
   if (count === 2) return 'لاعبين';
   if (count <= 10) return `${count} لاعبين`;
@@ -68,6 +88,9 @@ export function assertWithinMaxPlayers(room: RoomState): void {
     room.selectedGameId,
     room.billiardsSettings,
   );
+  if (!Number.isFinite(maxPlayers)) {
+    return;
+  }
   if (activeCount > maxPlayers) {
     throw new Error(
       buildExceedsMaxPlayersMessage({

@@ -797,6 +797,7 @@ export function UnoGame({
   onReturnToLobby,
 }: UnoGameProps) {
   const [pendingWildCard, setPendingWildCard] = useState<UnoCard | null>(null);
+  const [pendingPlayedCardId, setPendingPlayedCardId] = useState<string | null>(null);
   const [isActionBusy, setIsActionBusy] = useState(false);
   const [localArmedUno, setLocalArmedUno] = useState(false);
   const [activeOverlayAction, setActiveOverlayAction] = useState<
@@ -809,8 +810,9 @@ export function UnoGame({
   const [inFlightDrawnCardIds, setInFlightDrawnCardIds] = useState<Set<string>>(() => new Set());
   const [arrivingCardIds, setArrivingCardIds] = useState<Set<string>>(() => new Set());
 
-  const lastActionIdRef = useRef<string | null>(null);
-  const initializedActionRef = useRef(false);
+  const seenActionIdsRef = useRef<Set<string>>(new Set());
+  const seenPlayKeysRef = useRef<Set<string>>(new Set());
+  const seenRoundSessionKeyRef = useRef<string | null>(null);
   const timeoutFiredKeyRef = useRef<string | null>(null);
   const autoForcedDrawKeyRef = useRef<string | null>(null);
   const flightTimersRef = useRef<number[]>([]);
@@ -1218,21 +1220,64 @@ export function UnoGame({
   const latestSideMapRef = useRef<Record<string, SeatSide>>(compassSeats.sideByPlayerId);
   latestSideMapRef.current = compassSeats.sideByPlayerId;
 
+  const latestDiscardCountRef = useRef<number>(game.discardCount);
+  latestDiscardCountRef.current = game.discardCount;
+  const latestTurnCountRef = useRef<number>(game.turnCount);
+  latestTurnCountRef.current = game.turnCount;
+  const latestRecentActionsRef = useRef<UnoLastAction[] | undefined>(game.recentActions);
+  latestRecentActionsRef.current = game.recentActions;
+
+  const roundSessionKey = `${game.startedAt ?? 0}:${game.roundNumber}`;
   const lastActionId = game.lastAction?.id ?? null;
 
-  // Synchronized Action-Card Overlays + Solid Spatial Card Flights + Sound (strictly once per unique action.id)
+  // Clear pending played card lock as soon as the card leaves the player's hand or a new round starts
   useEffect(() => {
-    const action = latestLastActionRef.current;
-    if (!action || !lastActionId) return;
+    if (pendingPlayedCardId && !myHand.some((c) => c.id === pendingPlayedCardId)) {
+      setPendingPlayedCardId(null);
+    }
+  }, [myHand, pendingPlayedCardId]);
 
-    if (!initializedActionRef.current) {
-      initializedActionRef.current = true;
-      lastActionIdRef.current = action.id;
+  useEffect(() => {
+    setPendingPlayedCardId(null);
+  }, [roundSessionKey]);
+
+  // Synchronized Action-Card Overlays + Solid Spatial Card Flights + Sound (strictly once per unique action)
+  useEffect(() => {
+    // Seed existing actions on initial mount or round reset so stale flights never replay
+    if (seenRoundSessionKeyRef.current !== roundSessionKey) {
+      seenRoundSessionKeyRef.current = roundSessionKey;
+      seenActionIdsRef.current = new Set();
+      seenPlayKeysRef.current = new Set();
+      if (latestLastActionRef.current?.id) {
+        seenActionIdsRef.current.add(latestLastActionRef.current.id);
+      }
+      for (const entry of latestRecentActionsRef.current ?? []) {
+        if (entry?.id) seenActionIdsRef.current.add(entry.id);
+      }
       return;
     }
 
-    if (action.id === lastActionIdRef.current) return;
-    lastActionIdRef.current = action.id;
+    const action = latestLastActionRef.current;
+    if (!action || !lastActionId) return;
+
+    if (seenActionIdsRef.current.has(action.id)) return;
+    seenActionIdsRef.current.add(action.id);
+
+    const isCardPlayAction =
+      Boolean(action.card) &&
+      (action.type === 'play' ||
+        action.type === 'skip' ||
+        action.type === 'reverse' ||
+        action.type === 'draw2' ||
+        action.type === 'wild' ||
+        action.type === 'wild4' ||
+        action.type === 'win');
+
+    if (isCardPlayAction && action.card) {
+      const playDedupKey = `${roundSessionKey}:${action.actorId}:${action.card.id}:${latestDiscardCountRef.current}:${latestTurnCountRef.current}`;
+      if (seenPlayKeysRef.current.has(playDedupKey)) return;
+      seenPlayKeysRef.current.add(playDedupKey);
+    }
 
     if (action.type === 'uno') {
       sound.buzz();
@@ -1261,16 +1306,6 @@ export function UnoGame({
     const actorSide: SeatSide =
       sideByPlayerId[action.actorId] ??
       (action.actorId === currentPlayerId ? 'bottom' : 'top');
-
-    const isCardPlayAction =
-      Boolean(action.card) &&
-      (action.type === 'play' ||
-        action.type === 'skip' ||
-        action.type === 'reverse' ||
-        action.type === 'draw2' ||
-        action.type === 'wild' ||
-        action.type === 'wild4' ||
-        action.type === 'win');
 
     const playFlightDurationMs = 380;
     let playFlightId: string | null = null;
@@ -1491,7 +1526,13 @@ export function UnoGame({
         triggerOverlay();
       }
     }
-  }, [lastActionId, currentPlayerId, measurePointInArena, commitPlayFlightLanding]);
+  }, [
+    roundSessionKey,
+    lastActionId,
+    currentPlayerId,
+    measurePointInArena,
+    commitPlayFlightLanding,
+  ]);
 
   // Runs AFTER the action flight effect: syncs discard pile immediately on non-play transitions (e.g. new round/reset)
   useEffect(() => {
@@ -1508,15 +1549,22 @@ export function UnoGame({
 
   const activeTurnPlayer = playerMap[activeTurnPlayerId];
 
-  // Compact 3-line fading action log synced via Firebase
+  // Compact 3-line fading action log synced via Firebase (deduplicated by ID)
   const recentLog = useMemo(() => {
-    const list =
+    const rawList =
       game.recentActions && game.recentActions.length > 0
         ? game.recentActions
         : game.lastAction
           ? [game.lastAction]
           : [];
-    return list.slice(-3);
+    const seen = new Set<string>();
+    const unique: UnoLastAction[] = [];
+    for (const item of rawList) {
+      if (!item?.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      unique.push(item);
+    }
+    return unique.slice(-3);
   }, [game.recentActions, game.lastAction]);
 
   const busyRef = useRef(isActionBusy);
@@ -1536,8 +1584,14 @@ export function UnoGame({
 
   const handleCardClick = useCallback(
     (card: UnoCard, origin?: UnoCardOriginInfo) => {
-      if (!isMyTurn || busyRef.current || !playableIds.has(card.id)) return;
-      sound.click();
+      if (
+        !isMyTurn ||
+        busyRef.current ||
+        pendingPlayedCardId !== null ||
+        !playableIds.has(card.id)
+      ) {
+        return;
+      }
 
       // Record exact card slot coordinates inside the tabletop arena so the played card launches directly from hand
       if (origin?.element) {
@@ -1552,14 +1606,23 @@ export function UnoGame({
       }
 
       if (card.color === 'wild') {
+        sound.click();
         setPendingWildCard(card);
         return;
       }
       const declareUnoNow = myHand.length === 2 && isUnoArmed;
-      void runAction(() => onPlayCard(card.id, undefined, declareUnoNow));
+      setPendingPlayedCardId(card.id);
+      void runAction(async () => {
+        try {
+          await onPlayCard(card.id, undefined, declareUnoNow);
+        } finally {
+          setPendingPlayedCardId((cur) => (cur === card.id ? null : cur));
+        }
+      });
     },
     [
       isMyTurn,
+      pendingPlayedCardId,
       playableIds,
       myHand.length,
       isUnoArmed,
@@ -1571,14 +1634,27 @@ export function UnoGame({
 
   const handleChooseWildColor = useCallback(
     (color: UnoColor) => {
-      if (!pendingWildCard || busyRef.current) return;
+      if (!pendingWildCard || busyRef.current || pendingPlayedCardId !== null) return;
       const cardToPlay = pendingWildCard;
       setPendingWildCard(null);
-      sound.click();
       const declareUnoNow = myHand.length === 2 && isUnoArmed;
-      void runAction(() => onPlayCard(cardToPlay.id, color, declareUnoNow));
+      setPendingPlayedCardId(cardToPlay.id);
+      void runAction(async () => {
+        try {
+          await onPlayCard(cardToPlay.id, color, declareUnoNow);
+        } finally {
+          setPendingPlayedCardId((cur) => (cur === cardToPlay.id ? null : cur));
+        }
+      });
     },
-    [pendingWildCard, myHand.length, isUnoArmed, onPlayCard, runAction],
+    [
+      pendingWildCard,
+      pendingPlayedCardId,
+      myHand.length,
+      isUnoArmed,
+      onPlayCard,
+      runAction,
+    ],
   );
 
   const handleDrawFromPile = useCallback(() => {
@@ -2182,7 +2258,7 @@ export function UnoGame({
                   hiddenCardIds={inFlightDrawnCardIds}
                   arrivingCardIds={arrivingCardIds}
                   isMyTurn={isMyTurn}
-                  disabled={isActionBusy}
+                  disabled={isActionBusy || pendingPlayedCardId !== null}
                   onCardClick={handleCardClick}
                 />
               ) : (

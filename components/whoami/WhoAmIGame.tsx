@@ -155,15 +155,61 @@ export function WhoAmIGame({
     onRevealHint,
   ]);
 
-  // Auto-finalize round on timeout (Host triggers)
+  const guessInputRef = useRef(guessInput);
+  guessInputRef.current = guessInput;
+  const autoSubmittedTurnRef = useRef<string | null>(null);
+
+  const myGuessesCount = useMemo(
+    () => game.guesses.filter((g) => g.playerId === currentPlayerId).length,
+    [game.guesses, currentPlayerId],
+  );
+
+  // Auto-submit non-empty typed guess right before timer hits zero
+  useEffect(() => {
+    if (
+      game.phase !== 'playing-turn' ||
+      isUntimed ||
+      !game.turnEndsAt ||
+      myGuessesCount >= WHO_AM_I_MAX_GUESSES
+    ) {
+      return;
+    }
+    if (remainingRoundMs > 350) return;
+    const key = `${game.turnIndex}:${game.turnEndsAt}`;
+    if (autoSubmittedTurnRef.current === key) return;
+    autoSubmittedTurnRef.current = key;
+
+    const trimmed = guessInputRef.current.trim();
+    if (!trimmed) return;
+    setGuessInput('');
+    void Promise.resolve(onSubmitGuess(trimmed)).catch(() => {
+      // Ignore errors on auto-submit
+    });
+  }, [
+    game.phase,
+    game.turnEndsAt,
+    game.turnIndex,
+    isUntimed,
+    myGuessesCount,
+    onSubmitGuess,
+    remainingRoundMs,
+  ]);
+
+  // Auto-finalize round on timeout (Host triggers after brief grace window for auto-submits)
   useEffect(() => {
     if (!isHost || game.phase !== 'playing-turn' || isUntimed || !game.turnEndsAt) {
       return;
     }
     if (remainingRoundSec > 0) return;
     if (autoEndedRoundRef.current === game.turnIndex) return;
-    autoEndedRoundRef.current = game.turnIndex;
-    void onEndTurn();
+
+    const timer = window.setTimeout(() => {
+      if (autoEndedRoundRef.current === game.turnIndex) return;
+      autoEndedRoundRef.current = game.turnIndex;
+      void onEndTurn();
+    }, 550);
+
+    return () => window.clearTimeout(timer);
   }, [
     isHost,
     game.phase,

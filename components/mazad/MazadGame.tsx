@@ -192,6 +192,30 @@ export function MazadGame({
     return () => window.clearInterval(id);
   }, [activeEndsAt]);
 
+  const answerInputRefValue = useRef(answerInput);
+  answerInputRefValue.current = answerInput;
+  const autoSubmittedProofKeyRef = useRef<string | null>(null);
+
+  // Auto-submit bidder's typed answer right before proving timer expires
+  useEffect(() => {
+    if (game.phase !== 'proving' || !isHighestBidder || !activeEndsAt) return;
+    const key = `${game.roundNumber}:${activeEndsAt}`;
+    const submitDraft = () => {
+      if (autoSubmittedProofKeyRef.current === key) return;
+      autoSubmittedProofKeyRef.current = key;
+      const trimmed = answerInputRefValue.current.trim();
+      if (!trimmed) return;
+      setAnswerInput('');
+      void Promise.resolve(onSubmitAnswer(trimmed)).catch(() => {
+        // Ignore duplicate/invalid draft on auto-submit
+      });
+    };
+
+    const delayMs = Math.max(0, activeEndsAt - Date.now() - 250);
+    const timer = window.setTimeout(submitDraft, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [activeEndsAt, game.phase, game.roundNumber, isHighestBidder, onSubmitAnswer]);
+
   // Auto-advance timers driven by Host (with bidder backup on proving timeout)
   useEffect(() => {
     if (!activeEndsAt) return;
@@ -214,13 +238,15 @@ export function MazadGame({
       }
     };
 
+    const bufferMs = game.phase === 'proving' ? 600 : 250;
     const msLeft = activeEndsAt - Date.now();
-    if (msLeft <= 0) {
+    const waitMs = Math.max(game.phase === 'proving' ? 600 : 0, msLeft + bufferMs);
+    if (waitMs <= 0) {
       trigger();
       return;
     }
 
-    const timer = window.setTimeout(trigger, msLeft + 250);
+    const timer = window.setTimeout(trigger, waitMs);
     return () => window.clearTimeout(timer);
   }, [
     activeEndsAt,

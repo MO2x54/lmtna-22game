@@ -466,7 +466,10 @@ export function HomeScreen({
                     {/* Clean zero-pill metadata */}
                     <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-zinc-400 pt-2 border-t border-white/[0.06] tabular-nums">
                       <span className="whitespace-nowrap">
-                        {game.minPlayers}–{game.maxPlayers} لاعبين
+                        {game.unlimitedMaxPlayers
+                          ? `${game.minPlayers}+`
+                          : `${game.minPlayers}–${game.maxPlayers}`}{' '}
+                        لاعبين
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="whitespace-nowrap">{game.durationLabel}</span>

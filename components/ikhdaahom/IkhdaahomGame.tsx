@@ -192,7 +192,37 @@ export function IkhdaahomGame({
     room.players,
   ]);
 
-  // Timer expiry auto-transition: Writing Bluff -> Voting
+  const bluffInputRef = useRef(bluffInput);
+  bluffInputRef.current = bluffInput;
+  const autoSubmittedBluffRef = useRef<string | null>(null);
+
+  // Auto-submit non-empty typed bluff right before timer hits zero
+  useEffect(() => {
+    if (game.phase !== 'writing-bluff' || !game.phaseEndsAt) return;
+    if (remainingMs > 350) return;
+    const key = `${game.roundNumber}:${game.phaseEndsAt}`;
+    if (autoSubmittedBluffRef.current === key) return;
+    autoSubmittedBluffRef.current = key;
+
+    const trimmed = bluffInputRef.current.trim();
+    if (!trimmed) return;
+    if (mySubmittedBluff && !isEditingBluff) return;
+    if (mySubmittedBluff && mySubmittedBluff.trim() === trimmed) return;
+
+    void Promise.resolve(onSubmitBluff(trimmed)).catch(() => {
+      // Ignore validation error on auto-submit (e.g. matches true answer)
+    });
+  }, [
+    game.phase,
+    game.phaseEndsAt,
+    game.roundNumber,
+    isEditingBluff,
+    mySubmittedBluff,
+    onSubmitBluff,
+    remainingMs,
+  ]);
+
+  // Timer expiry auto-transition: Writing Bluff -> Voting (with grace window for client auto-submits)
   useEffect(() => {
     if (!isHost || game.phase !== 'writing-bluff' || !game.phaseEndsAt) return;
     if (remainingMs > 0) return;
@@ -203,7 +233,7 @@ export function IkhdaahomGame({
       if (autoAdvancedVotingRoundRef.current === key) return;
       autoAdvancedVotingRoundRef.current = key;
       void onAdvanceToVoting();
-    }, 300);
+    }, 550);
     return () => window.clearTimeout(timer);
   }, [game.phase, game.phaseEndsAt, game.roundNumber, isHost, onAdvanceToVoting, remainingMs]);
 

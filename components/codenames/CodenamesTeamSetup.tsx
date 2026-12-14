@@ -386,7 +386,7 @@ export function CodenamesTeamSetup({
                   )}
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  اللعب الأصلي بهدوء وتركيز (٤+ لاعبين)
+                  اللعب الأصلي بهدوء وتركيز (عدد مفتوح وفرق مرنة)
                 </p>
               </button>
 
@@ -637,9 +637,9 @@ export function CodenamesTeamSetup({
               </div>
               <p className="text-xs text-slate-200 leading-relaxed">
                 ينضم كل لاعب إلى <strong className="text-white">العملاء</strong> أو{' '}
-                <strong className="text-white">قادة التجسس</strong> في أحد الفريقين، أو يبقى
-                كمشاهد. إذا لم يختر أحد فريقه، سيتم توزيع اللاعبين تلقائياً عند الضغط على «ابدأ
-                اللعبة».
+                <strong className="text-white">قادة التجسس</strong> في أحد الفريقين بأي عدد (لا
+                يُشترط تساوي الفريقين)، أو يبقى كمشاهد. إذا لم يختر أحد فريقه، سيتم توزيع اللاعبين
+                تلقائياً عند الضغط على «ابدأ اللعبة».
               </p>
               <div className="flex items-center gap-2 pt-0.5">
                 <button

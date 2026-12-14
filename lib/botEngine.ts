@@ -1985,11 +1985,12 @@ export function applySingleBotTick(room: RoomState): {
       return { changed: false, nextRoom: room };
     }
 
-    if ((game.turnStage ?? 'draw') === 'discard-pair') {
-      const pairs = findShayebPairsInHand(game.hands[activeId] ?? []);
-      if (pairs.length > 0) {
-        const [c1, c2] = pairs[0];
-        const resolved = applyShayebDropPair(room, game, activeId, [c1.id, c2.id]);
+    // Always drop any matching pair held by the active bot first (both initial pairs and newly drawn pairs)
+    const pairs = findShayebPairsInHand(game.hands[activeId] ?? []);
+    if (pairs.length > 0) {
+      const [c1, c2] = pairs[0];
+      const resolved = applyShayebDropPair(room, game, activeId, [c1.id, c2.id]);
+      if (resolved.shayebGame !== game) {
         return {
           changed: true,
           nextRoom: {
@@ -2000,6 +2001,9 @@ export function applySingleBotTick(room: RoomState): {
           },
         };
       }
+    }
+
+    if ((game.turnStage ?? 'draw') === 'discard-pair') {
       return {
         changed: true,
         nextRoom: {

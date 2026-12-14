@@ -199,7 +199,10 @@ export function QuickGameSearchModal({
                           </div>
                           <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 tabular-nums truncate">
                             <span className="whitespace-nowrap">
-                              {game.minPlayers}–{game.maxPlayers} لاعبين
+                              {game.unlimitedMaxPlayers
+                                ? `${game.minPlayers}+`
+                                : `${game.minPlayers}–${game.maxPlayers}`}{' '}
+                              لاعبين
                             </span>
                             <span aria-hidden="true">·</span>
                             <span className="whitespace-nowrap">{game.durationLabel}</span>

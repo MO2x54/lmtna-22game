@@ -6,7 +6,12 @@ import {
   subscribeToFirebaseConnection,
   type RealtimeConnectionStatus,
 } from '../lib/firebaseConfig';
-import { normalizePlayerName, stripTempBotSuffix } from '../lib/playerName';
+import {
+  RANDOM_PLAYER_NAMES,
+  normalizePlayerName,
+  pickRandomArabicPlayerName,
+  stripTempBotSuffix,
+} from '../lib/playerName';
 import { sound } from '../lib/sound';
 import {
   PRESENCE_HEARTBEAT_INTERVAL_MS,
@@ -236,6 +241,61 @@ function pickRandomAvatarId(): string {
   return AVATARS[Math.floor(Math.random() * AVATARS.length)].id;
 }
 
+function pickUnusedAvatarIdForRoom(
+  players: Record<string, Player> | undefined,
+  preferredAvatarId?: string,
+): string {
+  const used = new Set(
+    Object.values(players ?? {})
+      .map((p) => p.avatarId)
+      .filter(Boolean),
+  );
+  if (
+    preferredAvatarId &&
+    AVATARS.some((a) => a.id === preferredAvatarId) &&
+    !used.has(preferredAvatarId)
+  ) {
+    return preferredAvatarId;
+  }
+  const available = AVATARS.filter((a) => !used.has(a.id));
+  if (available.length > 0) {
+    return available[Math.floor(Math.random() * available.length)].id;
+  }
+  if (preferredAvatarId && AVATARS.some((a) => a.id === preferredAvatarId)) {
+    return preferredAvatarId;
+  }
+  return pickRandomAvatarId();
+}
+
+function resolveAutoJoinPlayerName(
+  players: Record<string, Player> | undefined,
+  preferredName?: string,
+): string {
+  const taken = new Set(
+    Object.values(players ?? {}).map((p) =>
+      normalizePlayerName(p.originalName ?? p.name ?? ''),
+    ),
+  );
+  const trimmed = (preferredName ?? '').trim().slice(0, 18);
+  if (trimmed.length >= 2 && !taken.has(normalizePlayerName(trimmed))) {
+    return trimmed;
+  }
+  const unusedArabic = RANDOM_PLAYER_NAMES.filter(
+    (name) => !taken.has(normalizePlayerName(name)),
+  );
+  if (unusedArabic.length > 0) {
+    return unusedArabic[Math.floor(Math.random() * unusedArabic.length)];
+  }
+  const base = pickRandomArabicPlayerName(trimmed || undefined);
+  for (let suffix = 2; suffix <= 99; suffix++) {
+    const candidate = `${base} ${suffix}`;
+    if (!taken.has(normalizePlayerName(candidate))) {
+      return candidate;
+    }
+  }
+  return base;
+}
+
 function getInviteCodeFromUrl(): string {
   if (typeof window === 'undefined') return '';
   const hashMatch = window.location.hash.match(/(?:^#|&)room=([A-Za-z0-9]+)/i);
@@ -243,7 +303,15 @@ function getInviteCodeFromUrl(): string {
     return normalizeRoomCode(hashMatch[1]);
   }
   const params = new URLSearchParams(window.location.search);
-  return normalizeRoomCode(params.get('room') || '');
+  const queryCode = normalizeRoomCode(params.get('room') || '');
+  if (queryCode.length === 4) {
+    return queryCode;
+  }
+  const pathMatch = window.location.pathname.match(/\/room\/([A-Za-z0-9]{4})(?:\/|$)/i);
+  if (pathMatch?.[1]) {
+    return normalizeRoomCode(pathMatch[1]);
+  }
+  return '';
 }
 
 function getTabActiveRoomCode(profileName: string): string | null {
@@ -419,21 +487,8 @@ export function useRoom() {
     const onHashChange = () => {
       const code = getInviteCodeFromUrl();
       if (code.length === 4 && !activeRoomCode) {
-        if (getSavedRoomSession(code)) {
-          setIsRestoringSession(true);
-        }
+        setIsRestoringSession(true);
         setInviteCode(code);
-        try {
-          if (!sessionStorage.getItem(TAB_PLAYER_NAME_KEY)) {
-            setProfile((prev) => ({
-              ...prev,
-              name: '',
-              avatarId: pickRandomAvatarId(),
-            }));
-          }
-        } catch {
-          // Ignore storage restrictions
-        }
       }
     };
     window.addEventListener('hashchange', onHashChange);
@@ -476,6 +531,9 @@ export function useRoom() {
 
         if (!fetchedRoom) {
           clearSavedRoomSession(code);
+          syncRoomParamInUrl(null);
+          setInviteCode('');
+          setError('الغرفة غير موجودة أو انتهت، تأكد من الرابط أو الكود.');
           setIsRestoringSession(false);
           return;
         }
@@ -550,6 +608,78 @@ export function useRoom() {
           if (saved && !seatBySavedId) {
             clearSavedRoomSession(code, saved.playerId);
           }
+
+          // Direct room join via URL: automatically provision player identity & join immediately without forcing code re-entry
+          let savedLocalName = '';
+          let savedLocalAvatar = '';
+          try {
+            const rawLocal = localStorage.getItem(PROFILE_STORAGE_KEY);
+            if (rawLocal) {
+              const parsed = JSON.parse(rawLocal) as { name?: string; avatarId?: string };
+              if (typeof parsed.name === 'string') savedLocalName = parsed.name.trim();
+              if (typeof parsed.avatarId === 'string') savedLocalAvatar = parsed.avatarId;
+            }
+          } catch {
+            // Ignore storage failures
+          }
+
+          const preferredName =
+            profileRef.current.name.trim().length >= 2
+              ? profileRef.current.name.trim()
+              : savedLocalName;
+          const autoName = resolveAutoJoinPlayerName(fetchedRoom.players, preferredName);
+          const autoAvatarId = pickUnusedAvatarIdForRoom(
+            fetchedRoom.players,
+            profileRef.current.avatarId || savedLocalAvatar,
+          );
+          const autoPlayerId = profileRef.current.id || generatePlayerId();
+          const newPlayer: Player = {
+            id: autoPlayerId,
+            name: autoName,
+            avatarId: autoAvatarId,
+            joinedAt: Date.now(),
+            deviceId,
+            sessionId: tabSessionId,
+            deviceType: detectClientDeviceType(),
+          };
+
+          const joined = await service.joinRoom(code, newPlayer);
+          if (cancelled) return;
+
+          const joinedPlayer = joined.players?.[autoPlayerId];
+          const resolvedId = joinedPlayer ? autoPlayerId : newPlayer.id;
+          const resolvedName = joinedPlayer?.name ?? autoName;
+          const resolvedAvatarId = joinedPlayer?.avatarId ?? autoAvatarId;
+
+          try {
+            sessionStorage.setItem(TAB_PLAYER_ID_KEY, resolvedId);
+            sessionStorage.setItem(TAB_PLAYER_NAME_KEY, resolvedName);
+            sessionStorage.setItem(TAB_PLAYER_AVATAR_KEY, resolvedAvatarId);
+          } catch {
+            // Ignore storage failures
+          }
+          persistTabActiveRoomCode(joined.code);
+          syncRoomParamInUrl(joined.code);
+          saveRoomSession(joined.code, {
+            playerId: resolvedId,
+            playerName: resolvedName,
+            avatarId: resolvedAvatarId,
+          });
+
+          intentionallyLeavingRef.current = false;
+          seenOwnSessionRef.current = true;
+          claimedRoomSessionRef.current = joined.code;
+          setError(null);
+          setRoomNotice(null);
+          setProfile({
+            id: resolvedId,
+            name: resolvedName,
+            avatarId: resolvedAvatarId,
+          });
+          sound.join();
+          setRoom(joined);
+          setInviteCode('');
+          setActiveRoomCode(joined.code);
           setIsRestoringSession(false);
           return;
         }
@@ -602,8 +732,13 @@ export function useRoom() {
         });
         setInviteCode('');
         setActiveRoomCode(code);
-      } catch {
+      } catch (err) {
         if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'تعذر الدخول إلى الغرفة، تأكد من الرابط أو الكود.',
+          );
           setIsRestoringSession(false);
         }
       }

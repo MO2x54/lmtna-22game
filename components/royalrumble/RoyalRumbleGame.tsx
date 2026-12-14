@@ -1,29 +1,44 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
+  BookOpenCheck,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Crown,
   Edit3,
   Eye,
   Flame,
   Gavel,
+  Hand,
   Infinity as InfinityIcon,
   Link2,
   Lock,
   RotateCcw,
+  SearchCheck,
   Send,
   Swords,
+  ThumbsDown,
+  ThumbsUp,
   Trophy,
   Unlink2,
   Users,
+  Vote,
   X,
   XCircle,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
+import {
+  checkRoyalRumbleAnswerReference,
+  getRoyalRumbleEligibleVoterIds,
+  ROYAL_RUMBLE_MAX_OBJECTIONS_PER_MATCH,
+  ROYAL_RUMBLE_VOTE_DURATION_SEC,
+} from '../../lib/royalRumbleEngine';
 import { sound } from '../../lib/sound';
 import type {
   Player,
@@ -56,6 +71,7 @@ const CATEGORY_ACCENT: Record<string, string> = {
 };
 
 export function RoyalRumbleGame({
+  room,
   game,
   players,
   currentPlayerId,
@@ -72,10 +88,14 @@ export function RoyalRumbleGame({
   const [isEditingAnswer, setIsEditingAnswer] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [mergeSourcePlayerId, setMergeSourcePlayerId] = useState<string | null>(null);
+  const [showReferencePanel, setShowReferencePanel] = useState(false);
+  const [inspectedEntryPlayerId, setInspectedEntryPlayerId] = useState<string | null>(null);
+  const [showAllStandings, setShowAllStandings] = useState(false);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const autoRevealRoundRef = useRef<number | null>(null);
   const revealSoundRoundRef = useRef<number | null>(null);
+  const autoResolvedVoteIdRef = useRef<string | null>(null);
 
   const playerMap = useMemo(() => {
     const map: Record<string, Player> = {};
@@ -91,11 +111,16 @@ export function RoyalRumbleGame({
     [players, game.answers],
   );
 
-  // Reset local input & merge state on new round or phase change
+  const activeVote = game.phase === 'review' ? game.roundSummary?.activeVote ?? null : null;
+
+  // Reset local UI state on new round or phase change
   useEffect(() => {
     setAnswerInput('');
     setIsEditingAnswer(false);
     setMergeSourcePlayerId(null);
+    setShowReferencePanel(false);
+    setInspectedEntryPlayerId(null);
+    setShowAllStandings(false);
     if (
       game.phase === 'writing' &&
       typeof window !== 'undefined' &&
@@ -122,13 +147,16 @@ export function RoyalRumbleGame({
     }
   }, [game.phase, game.roundNumber, game.roundSummary, currentPlayerId]);
 
-  // Live countdown ticker
+  // Live countdown ticker for writing timer OR active dispute vote timer
+  const needsTicker =
+    (game.phase === 'writing' && Boolean(game.writingEndsAt)) || Boolean(activeVote);
+
   useEffect(() => {
-    if (game.phase !== 'writing' || !game.writingEndsAt) return;
+    if (!needsTicker) return;
     setNow(Date.now());
     const id = window.setInterval(() => setNow(Date.now()), 200);
     return () => window.clearInterval(id);
-  }, [game.phase, game.writingEndsAt]);
+  }, [needsTicker]);
 
   const hasTimer = Boolean(game.writingEndsAt);
   const remainingMs =
@@ -145,13 +173,69 @@ export function RoyalRumbleGame({
 
   useCountdownSound(remainingSec, game.phase === 'writing' && hasTimer);
 
-  // Auto-reveal when countdown hits zero (host driven)
+  // Active dispute vote countdown & auto-resolve on timeout
+  const voteRemainingMs = activeVote ? Math.max(0, activeVote.endsAt - now) : 0;
+  const voteRemainingSec = Math.ceil(voteRemainingMs / 1000);
+  const voteDurationMs = Math.max(
+    1000,
+    activeVote
+      ? Math.max(1000, activeVote.endsAt - activeVote.startedAt)
+      : ROYAL_RUMBLE_VOTE_DURATION_SEC * 1000,
+  );
+  const voteProgressRatio = activeVote
+    ? Math.max(0, Math.min(1, voteRemainingMs / voteDurationMs))
+    : 0;
+
+  useEffect(() => {
+    if (!activeVote) return;
+    if (voteRemainingMs > 0) return;
+    if (autoResolvedVoteIdRef.current === activeVote.id) return;
+    autoResolvedVoteIdRef.current = activeVote.id;
+    void onJudgeRound({ type: 'resolve-vote' });
+  }, [activeVote, voteRemainingMs, onJudgeRound]);
+
+  const answerInputRef = useRef(answerInput);
+  answerInputRef.current = answerInput;
+  const autoSubmittedRoundRef = useRef<string | null>(null);
+
+  // Auto-submit non-empty typed answer right before timer hits zero
+  useEffect(() => {
+    if (game.phase !== 'writing' || !game.writingEndsAt) return;
+    if (remainingMs > 350) return;
+    const key = `${game.roundNumber}:${game.writingEndsAt}`;
+    if (autoSubmittedRoundRef.current === key) return;
+    autoSubmittedRoundRef.current = key;
+
+    const trimmed = answerInputRef.current.trim();
+    if (!trimmed) return;
+    if (hasSubmitted && !isEditingAnswer) return;
+    if (myAnswer?.text.trim() === trimmed) return;
+
+    void onSubmitAnswer(trimmed);
+  }, [
+    game.phase,
+    game.roundNumber,
+    game.writingEndsAt,
+    hasSubmitted,
+    isEditingAnswer,
+    myAnswer?.text,
+    onSubmitAnswer,
+    remainingMs,
+  ]);
+
+  // Auto-reveal when countdown hits zero (host driven with grace window for auto-submits)
   useEffect(() => {
     if (!isHost || game.phase !== 'writing' || !game.writingEndsAt) return;
     if (remainingMs > 0) return;
     if (autoRevealRoundRef.current === game.roundNumber) return;
-    autoRevealRoundRef.current = game.roundNumber;
-    void onRevealRound();
+
+    const timer = window.setTimeout(() => {
+      if (autoRevealRoundRef.current === game.roundNumber) return;
+      autoRevealRoundRef.current = game.roundNumber;
+      void onRevealRound();
+    }, 550);
+
+    return () => window.clearTimeout(timer);
   }, [isHost, game.phase, game.writingEndsAt, game.roundNumber, remainingMs, onRevealRound]);
 
   const leaderboard = useMemo(() => {
@@ -197,6 +281,16 @@ export function RoyalRumbleGame({
     }
     return map;
   }, [game.roundSummary]);
+
+  // Quick reference checks per entry (for Host verification on informational prompts)
+  const referenceChecksByPlayer = useMemo(() => {
+    const map: Record<string, ReturnType<typeof checkRoyalRumbleAnswerReference>> = {};
+    const promptObj = game.roundSummary?.prompt ?? game.currentPrompt;
+    for (const entry of game.roundSummary?.entries ?? []) {
+      map[entry.playerId] = checkRoyalRumbleAnswerReference(entry.rawText, promptObj);
+    }
+    return map;
+  }, [game.roundSummary, game.currentPrompt]);
 
   const handleMergeClick = async (playerId: string) => {
     if (!isHost) return;
@@ -249,10 +343,12 @@ export function RoyalRumbleGame({
     );
   }
 
-  const prompt = game.currentPrompt;
+  const prompt = game.roundSummary?.prompt ?? game.currentPrompt;
   const categoryAccent = CATEGORY_ACCENT[prompt.category] ?? 'text-amber-300';
   const myScore = game.matchScores?.[currentPlayerId] ?? 0;
   const summary = game.roundSummary;
+  const referenceExamples = Array.isArray(prompt.examples) ? prompt.examples : [];
+  const hasReferenceExamples = referenceExamples.length > 0;
   const mergeSourceName = mergeSourcePlayerId
     ? playerMap[mergeSourcePlayerId]?.name ?? 'اللاعب'
     : null;
@@ -262,14 +358,63 @@ export function RoyalRumbleGame({
     ),
   );
 
+  const myUsedObjections = game.objectionsUsedByPlayer?.[currentPlayerId] ?? 0;
+  const myRemainingObjections = Math.max(
+    0,
+    ROYAL_RUMBLE_MAX_OBJECTIONS_PER_MATCH - myUsedObjections,
+  );
+
+  const inspectedEntry = inspectedEntryPlayerId
+    ? summary?.entries.find((e) => e.playerId === inspectedEntryPlayerId) ?? null
+    : null;
+  const inspectedRefCheck = inspectedEntryPlayerId
+    ? referenceChecksByPlayer[inspectedEntryPlayerId] ?? null
+    : null;
+
+  // Vote tallies if a dispute vote is currently open
+  const voteStats = useMemo(() => {
+    if (!activeVote) return null;
+    let acceptCount = 0;
+    let rejectCount = 0;
+    for (const vid of activeVote.eligibleVoterIds) {
+      const c = activeVote.votes?.[vid];
+      if (c === 'accept') acceptCount += 1;
+      else if (c === 'reject') rejectCount += 1;
+    }
+    const myVote = activeVote.votes?.[currentPlayerId] ?? null;
+    const isTarget = activeVote.targetPlayerId === currentPlayerId;
+    const canVote =
+      !isTarget && activeVote.eligibleVoterIds.includes(currentPlayerId);
+    return {
+      acceptCount,
+      rejectCount,
+      votedCount: acceptCount + rejectCount,
+      totalEligible: activeVote.eligibleVoterIds.length,
+      myVote,
+      isTarget,
+      canVote,
+    };
+  }, [activeVote, currentPlayerId]);
+
+  const matchedExamplesSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const check of Object.values(referenceChecksByPlayer)) {
+      if (check.matchedExample) set.add(check.matchedExample);
+    }
+    return set;
+  }, [referenceChecksByPlayer]);
+
   return (
-    <div className="w-full max-w-4xl mx-auto space-y-5" dir="rtl">
-      {/* Top Arena HUD Strip */}
-      <div className="rounded-2xl bg-[#131B2E] border border-white/[0.08] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 text-sm font-bold text-white min-w-0">
-          <Swords className="w-4 h-4 text-amber-400 shrink-0" />
+    <div
+      className="w-full max-w-4xl mx-auto flex-1 min-h-0 flex flex-col px-2.5 sm:px-4 py-1.5 sm:py-3 gap-2 sm:gap-2.5"
+      dir="rtl"
+    >
+      {/* Compact Top HUD Strip */}
+      <div className="shrink-0 rounded-2xl bg-[#131B2E] border border-white/[0.08] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-white min-w-0">
+          <Swords className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
           <span className="tabular-nums whitespace-nowrap">
-            جولة {game.roundNumber} / {game.totalRounds}
+            جولة {game.roundNumber}/{game.totalRounds}
           </span>
           <span className="text-slate-600" aria-hidden="true">·</span>
           <span className={`truncate font-semibold ${categoryAccent}`}>
@@ -277,45 +422,50 @@ export function RoyalRumbleGame({
           </span>
         </div>
 
-        <div className="flex items-center gap-4 text-xs sm:text-sm font-semibold text-slate-300">
+        <div className="flex items-center gap-2.5 sm:gap-3 text-[11px] sm:text-xs font-bold text-slate-300">
           {game.phase === 'writing' && (
-            <span className="inline-flex items-center gap-1.5 tabular-nums whitespace-nowrap">
+            <span className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap">
               <Users className="w-3.5 h-3.5 text-sky-400" />
               <span>
-                سَلّم {submittedCount} من {players.length}
+                {submittedCount}/{players.length}
               </span>
             </span>
           )}
-          <span className="inline-flex items-center gap-1.5 tabular-nums text-amber-300 whitespace-nowrap">
+          {game.phase === 'review' && summary && (
+            <span className="inline-flex items-center gap-1.5 tabular-nums whitespace-nowrap">
+              <span className="text-emerald-300">{summary.uniqueCount} فريدة</span>
+              <span className="text-slate-600" aria-hidden="true">·</span>
+              <span className="text-rose-300">{summary.duplicateCount} مكررة</span>
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1 tabular-nums text-amber-300 whitespace-nowrap">
             <Trophy className="w-3.5 h-3.5 text-amber-400" />
-            <span>نقاطك: {myScore}</span>
+            <span>{myScore}</span>
           </span>
         </div>
       </div>
 
-      {/* Main Prompt Card */}
+      {/* Compact Main Prompt Card + Host Reference Drawer */}
       <motion.section
         key={`rr-prompt-${game.roundNumber}`}
-        initial={{ opacity: 0, y: 10 }}
+        initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2 }}
-        className="rounded-3xl bg-[#131B2E] border border-white/[0.09] p-5 sm:p-7 space-y-4 relative overflow-hidden"
+        transition={{ duration: 0.18 }}
+        className="shrink-0 rounded-2xl sm:rounded-3xl bg-[#131B2E] border border-white/[0.09] px-3.5 py-2.5 sm:px-5 sm:py-3.5 space-y-2 relative overflow-hidden"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
-            <Flame className="w-4 h-4 text-amber-400 shrink-0" />
-            <span className={categoryAccent}>{prompt.categoryLabel}</span>
-            <span className="text-slate-600" aria-hidden="true">·</span>
-            <span className="text-slate-400 font-medium">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold min-w-0">
+            <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="text-slate-400 font-medium truncate">
               {game.phase === 'writing'
-                ? 'إجابة مختلفة = +1 نقطة · المتشابهة = 0'
-                : 'كشف ومقارنة الإجابات'}
+                ? 'إجابة مختلفة = +1 · المتشابهة = 0'
+                : 'مراجعة وتحكيم الإجابات'}
             </span>
           </div>
 
-          {game.phase === 'writing' && (
+          {game.phase === 'writing' ? (
             <div
-              className={`inline-flex items-center gap-1.5 text-sm font-extrabold tabular-nums whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 text-xs sm:text-sm font-extrabold tabular-nums whitespace-nowrap shrink-0 ${
                 hasTimer
                   ? isUrgent
                     ? 'text-rose-400'
@@ -325,26 +475,60 @@ export function RoyalRumbleGame({
             >
               {hasTimer ? (
                 <>
-                  <Clock className="w-4 h-4 shrink-0" />
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
                   <span>{remainingSec} ث</span>
                 </>
               ) : (
                 <>
-                  <InfinityIcon className="w-4 h-4 shrink-0" />
+                  <InfinityIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>وقت مفتوح</span>
                 </>
               )}
             </div>
+          ) : (
+            isHost && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {hasReferenceExamples && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.click();
+                      setShowReferencePanel((prev) => !prev);
+                      if (showReferencePanel) setInspectedEntryPlayerId(null);
+                    }}
+                    className={`min-h-[30px] px-2.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                      showReferencePanel
+                        ? 'bg-sky-500/20 border-sky-400/55 text-sky-100'
+                        : 'bg-[#0F1117] border-white/12 hover:border-sky-400/50 text-sky-200'
+                    }`}
+                  >
+                    <BookOpenCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>{showReferencePanel ? 'إخفاء المرجع' : 'مرجع / تحقق'}</span>
+                  </button>
+                )}
+                {hasAnyHostOverride && (
+                  <button
+                    type="button"
+                    onClick={() => void onJudgeRound({ type: 'reset-auto' })}
+                    className="min-h-[30px] px-2.5 rounded-xl bg-[#0F1117] border border-white/10 hover:border-amber-400/40 text-slate-300 hover:text-amber-200 text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                    title="إعادة التقييم التلقائي"
+                  >
+                    <RotateCcw className="w-3 h-3 shrink-0" />
+                    <span className="hidden sm:inline">إعادة تلقائي</span>
+                  </button>
+                )}
+              </div>
+            )
           )}
         </div>
 
-        <h2 className="text-2xl sm:text-3xl font-black text-white leading-snug text-balance">
+        <h2 className="text-lg sm:text-2xl font-black text-white leading-snug text-balance">
           {prompt.prompt}
         </h2>
 
-        {/* Countdown Progress Bar */}
+        {/* Writing Countdown Progress Bar */}
         {game.phase === 'writing' && hasTimer && (
-          <div className="h-2 w-full rounded-full bg-white/[0.07] overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-white/[0.07] overflow-hidden">
             <motion.div
               className={`h-full rounded-full transition-colors ${
                 isUrgent
@@ -359,28 +543,84 @@ export function RoyalRumbleGame({
             />
           </div>
         )}
+
+        {/* Host Quick Reference & Verification Drawer */}
+        <AnimatePresence initial={false}>
+          {game.phase === 'review' && isHost && showReferencePanel && hasReferenceExamples && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.16 }}
+              className="overflow-hidden"
+            >
+              <div className="pt-2 mt-1 border-t border-white/[0.08] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 font-extrabold text-sky-200">
+                    <SearchCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <span>مرجع التحقق السريع للهوست (تُقبل الصياغات الصحيحة الأخرى أيضاً)</span>
+                  </span>
+                  {inspectedEntry && (
+                    <span className="inline-flex items-center gap-1.5 text-amber-200 font-bold">
+                      <span>
+                        فحص إجابة {playerMap[inspectedEntry.playerId]?.name ?? 'اللاعب'}: «{inspectedEntry.rawText}»
+                      </span>
+                      {inspectedRefCheck?.matchedExample && (
+                        <span className="text-emerald-300">
+                          ({inspectedRefCheck.matchType === 'exact' ? 'مطابقة' : `قريبة من: ${inspectedRefCheck.matchedExample}`})
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                  {referenceExamples.map((example) => {
+                    const isMatchedByAny = matchedExamplesSet.has(example);
+                    const isMatchedByInspected =
+                      inspectedRefCheck?.matchedExample === example;
+                    return (
+                      <span
+                        key={example}
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
+                          isMatchedByInspected
+                            ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100'
+                            : isMatchedByAny
+                              ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+                              : 'bg-[#0B0C10]/80 border-white/[0.08] text-slate-300'
+                        }`}
+                      >
+                        {example}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </motion.section>
 
       {/* ================= PHASE 1: SECRET WRITING ================= */}
       {game.phase === 'writing' && (
-        <div className="space-y-4">
+        <div className="flex-1 min-h-0 flex flex-col gap-2 sm:gap-3 overflow-y-auto overscroll-contain">
           {!hasSubmitted || isEditingAnswer ? (
             <form
               onSubmit={handleSubmit}
               autoComplete="off"
-              className="rounded-3xl bg-[#131B2E] border border-white/[0.08] p-4 sm:p-5 space-y-3"
+              className="shrink-0 rounded-2xl sm:rounded-3xl bg-[#131B2E] border border-white/[0.08] p-3 sm:p-4 space-y-2.5"
             >
-              <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+              <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-400">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-300">
-                  <Lock className="w-3.5 h-3.5 text-amber-400" />
-                  <span>اكتب إجابتك بسرية — لن يراها أحد قبل كشف الجولة</span>
+                  <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>اكتب إجابتك بسرية — لن يراها أحد قبل الكشف</span>
                 </span>
                 <span className="tabular-nums text-[11px] text-slate-500">
                   {answerInput.length}/60
                 </span>
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   ref={inputRef}
                   name={`royal_rumble_${game.roundNumber}_${game.startedAt ?? 0}`}
@@ -396,13 +636,13 @@ export function RoyalRumbleGame({
                   data-form-type="other"
                   data-lpignore="true"
                   data-1p-ignore="true"
-                  className="flex-1 min-w-0 h-12 px-4 rounded-2xl bg-[#0B0C10] border border-white/15 text-white placeholder:text-slate-500 text-base font-semibold focus:outline-none focus:border-red-500 focus:ring-2 focus:ring-red-500/20 transition-all"
+                  className="flex-1 min-w-0 h-11 sm:h-12 px-3.5 rounded-xl sm:rounded-2xl bg-[#0B0C10] border border-white/15 text-white placeholder:text-slate-500 text-sm sm:text-base font-semibold focus:outline-none focus:border-red-500 focus:ring-2 focus:ring-red-500/20 transition-all"
                 />
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="submit"
                     disabled={!answerInput.trim() || isSubmitting}
-                    className="flex-1 sm:flex-initial h-12 px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                    className="flex-1 sm:flex-initial h-11 sm:h-12 px-5 rounded-xl sm:rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Send className="w-4 h-4 shrink-0" />
                     <span>{isEditingAnswer ? 'حفظ التعديل' : 'تسليم سراً'}</span>
@@ -411,7 +651,7 @@ export function RoyalRumbleGame({
                     <button
                       type="button"
                       onClick={() => setIsEditingAnswer(false)}
-                      className="h-12 px-4 rounded-2xl bg-[#0B0C10] border border-white/10 hover:border-white/25 text-slate-300 text-sm font-bold cursor-pointer whitespace-nowrap"
+                      className="h-11 sm:h-12 px-3.5 rounded-xl sm:rounded-2xl bg-[#0B0C10] border border-white/10 hover:border-white/25 text-slate-300 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
                     >
                       إلغاء
                     </button>
@@ -423,25 +663,25 @@ export function RoyalRumbleGame({
             <motion.div
               initial={{ opacity: 0, scale: 0.98 }}
               animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.18 }}
-              className="rounded-3xl bg-emerald-500/10 border border-emerald-400/30 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              transition={{ duration: 0.16 }}
+              className="shrink-0 rounded-2xl sm:rounded-3xl bg-emerald-500/10 border border-emerald-400/30 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2 text-emerald-300 text-sm font-extrabold">
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex items-center gap-1.5 text-emerald-300 text-xs sm:text-sm font-extrabold">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>تم حفظ إجابتك بسرية!</span>
                 </div>
-                <p className="text-base font-bold text-white truncate">
+                <p className="text-sm sm:text-base font-bold text-white truncate">
                   إجابتك: <span className="text-amber-300">{myAnswer?.text}</span>
                 </p>
-                <p className="text-xs text-slate-400">
-                  في انتظار بقية اللاعبين... ستُكشف جميع الإجابات معاً عند الانتهاء.
+                <p className="text-[11px] text-slate-400">
+                  في انتظار بقية اللاعبين... ستُكشف الإجابات معاً عند الانتهاء.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleStartEdit}
-                className="min-h-[40px] px-4 rounded-xl bg-[#0B0C10]/80 border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                className="min-h-[38px] px-3.5 rounded-xl bg-[#0B0C10]/80 border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 <span>تعديل إجابتي</span>
@@ -450,8 +690,8 @@ export function RoyalRumbleGame({
           )}
 
           {/* Live Submission Readiness Grid */}
-          <div className="rounded-2xl bg-[#131B2E] border border-white/[0.07] p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex-1 min-h-0 rounded-2xl bg-[#131B2E] border border-white/[0.07] p-3 sm:p-4 flex flex-col gap-2.5 overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-300">
                 حالة اللاعبين في الجولة
               </span>
@@ -460,14 +700,14 @@ export function RoyalRumbleGame({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+            <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 content-start">
               {players.map((p) => {
                 const avatar = getAvatarById(p.avatarId);
                 const done = Boolean(game.answers?.[p.id]);
                 return (
                   <div
                     key={p.id}
-                    className={`rounded-xl px-3 py-2 border flex items-center justify-between gap-2 transition-colors ${
+                    className={`rounded-xl px-2.5 py-2 border flex items-center justify-between gap-2 transition-colors ${
                       done
                         ? 'bg-emerald-500/10 border-emerald-400/30'
                         : 'bg-[#0F1117] border-white/[0.06]'
@@ -475,7 +715,7 @@ export function RoyalRumbleGame({
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <span
-                        className={`w-7 h-7 rounded-lg ${avatar.bgClass} flex items-center justify-center text-sm shrink-0`}
+                        className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg ${avatar.bgClass} flex items-center justify-center text-xs sm:text-sm shrink-0`}
                         aria-hidden="true"
                       >
                         {avatar.emoji}
@@ -485,7 +725,7 @@ export function RoyalRumbleGame({
                       </span>
                     </div>
                     <span
-                      className={`text-[11px] font-bold shrink-0 ${
+                      className={`text-[10px] sm:text-[11px] font-bold shrink-0 ${
                         done ? 'text-emerald-300' : 'text-slate-500'
                       }`}
                     >
@@ -497,17 +737,17 @@ export function RoyalRumbleGame({
             </div>
 
             {isHost && !hasTimer && (
-              <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-slate-400">
-                  الوقت مفتوح — يمكنك كشف الإجابات في أي لحظة عندما يجهز اللاعبون.
+              <div className="shrink-0 pt-2 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-slate-400">
+                  الوقت مفتوح — اكشف الإجابات فور جاهزية اللاعبين.
                 </p>
                 <button
                   type="button"
                   onClick={() => void onRevealRound()}
-                  className="min-h-[42px] px-5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/50 text-amber-200 text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                  className="min-h-[38px] px-4 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/50 text-amber-200 text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <Eye className="w-4 h-4 shrink-0" />
-                  <span>إنهاء الكتابة وكشف الإجابات</span>
+                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                  <span>كشف الإجابات الآن</span>
                 </button>
               </div>
             )}
@@ -515,85 +755,189 @@ export function RoyalRumbleGame({
         </div>
       )}
 
-      {/* ================= PHASE 2: REVEAL & HOST JUDGING ================= */}
+      {/* ================= PHASE 2: REVEAL, VERIFY & FAST DISPUTE VOTE ================= */}
       {game.phase === 'review' && summary && (
-        <div className="space-y-4">
-          {/* Clash Summary & Host Reset Bar */}
-          <div className="rounded-2xl bg-[#131B2E] border border-white/[0.08] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm font-bold">
-              <span className="text-emerald-300 tabular-nums">
-                {summary.uniqueCount} إجابة فريدة (+1 نقطة)
-              </span>
-              <span className="text-slate-600" aria-hidden="true">·</span>
-              <span className="text-rose-300 tabular-nums">
-                {summary.duplicateCount} إجابة مكررة (0 نقطة)
-              </span>
-            </div>
-
-            {isHost && (
-              <div className="flex items-center gap-2">
-                {hasAnyHostOverride && (
-                  <button
-                    type="button"
-                    onClick={() => void onJudgeRound({ type: 'reset-auto' })}
-                    className="min-h-[36px] px-3 rounded-xl bg-[#0F1117] border border-white/10 hover:border-amber-400/40 text-slate-300 hover:text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>إعادة التقييم التلقائي</span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Live Transparent Host Action Notice */}
-          <AnimatePresence mode="wait">
-            {summary.lastHostAction && (
+        <div className="flex-1 min-h-0 flex flex-col gap-2">
+          {/* Active Fast Dispute Vote Banner (Pinned Above Cards) */}
+          <AnimatePresence>
+            {activeVote && voteStats && (
               <motion.div
-                key={summary.lastHostAction.id}
-                initial={{ opacity: 0, y: -6 }}
+                key={activeVote.id}
+                initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.18 }}
-                className="rounded-2xl bg-amber-400/10 border border-amber-400/35 px-4 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm text-amber-100"
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.16 }}
+                className="shrink-0 rounded-2xl bg-[#161F36] border-2 border-amber-400/60 p-3 space-y-2 shadow-lg shadow-amber-500/10"
               >
-                <Gavel className="w-4 h-4 text-amber-400 shrink-0" />
-                <span className="font-semibold">
-                  تحكيم فوري: {summary.lastHostAction.summary}
-                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black shrink-0 ${
+                        activeVote.reason === 'objection'
+                          ? 'bg-amber-400/20 text-amber-200 border border-amber-400/40'
+                          : 'bg-sky-400/20 text-sky-200 border border-sky-400/40'
+                      }`}
+                    >
+                      {activeVote.reason === 'objection' ? (
+                        <>
+                          <Hand className="w-3 h-3" />
+                          <span>اعتراض سريع</span>
+                        </>
+                      ) : (
+                        <>
+                          <Vote className="w-3 h-3" />
+                          <span>تصويت سريع</span>
+                        </>
+                      )}
+                    </span>
+                    <p className="text-xs sm:text-sm font-extrabold text-white truncate">
+                      إجابة {activeVote.targetPlayerName}:{' '}
+                      <span className="text-amber-300">«{activeVote.answerText}»</span>
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="inline-flex items-center gap-1 text-xs font-black text-amber-300 tabular-nums">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>{voteRemainingSec} ث</span>
+                    </span>
+                    {isHost && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void onJudgeRound({ type: 'resolve-vote' })}
+                          className="min-h-[26px] px-2 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-100 text-[10px] font-extrabold cursor-pointer whitespace-nowrap"
+                        >
+                          حسم الآن
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onJudgeRound({ type: 'cancel-vote' })}
+                          aria-label="إلغاء التصويت"
+                          className="min-h-[26px] px-1.5 rounded-lg bg-[#0B0C10] border border-white/15 text-slate-300 hover:text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Short Vote Timer Bar */}
+                <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                  <motion.div
+                    className="h-full rounded-full bg-amber-400"
+                    initial={false}
+                    animate={{ width: `${Math.round(voteProgressRatio * 100)}%` }}
+                    transition={{ duration: 0.2, ease: 'linear' }}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 text-[11px] font-bold tabular-nums">
+                    <span className="text-emerald-300">
+                      صحيحة: {voteStats.acceptCount}
+                    </span>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span className="text-rose-300">
+                      غير صحيحة: {voteStats.rejectCount}
+                    </span>
+                    <span className="text-slate-500">
+                      ({voteStats.votedCount}/{voteStats.totalEligible})
+                    </span>
+                  </div>
+
+                  {voteStats.canVote ? (
+                    <div className="flex items-center gap-2 w-full sm:w-auto">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sound.vote();
+                          void onJudgeRound({ type: 'cast-vote', vote: 'accept' });
+                        }}
+                        className={`flex-1 sm:flex-initial min-h-[36px] px-3.5 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                          voteStats.myVote === 'accept'
+                            ? 'bg-emerald-500 text-[#071510] border border-emerald-300'
+                            : 'bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200'
+                        }`}
+                      >
+                        <ThumbsUp className="w-3.5 h-3.5 shrink-0" />
+                        <span>صحيحة (+1)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sound.vote();
+                          void onJudgeRound({ type: 'cast-vote', vote: 'reject' });
+                        }}
+                        className={`flex-1 sm:flex-initial min-h-[36px] px-3.5 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                          voteStats.myVote === 'reject'
+                            ? 'bg-rose-500 text-white border border-rose-300'
+                            : 'bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/45 text-rose-200'
+                        }`}
+                      >
+                        <ThumbsDown className="w-3.5 h-3.5 shrink-0" />
+                        <span>غير صحيحة (0)</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] font-bold text-amber-200/90">
+                      {voteStats.isTarget
+                        ? 'بانتظار تصويت بقية اللاعبين على إجابتك...'
+                        : 'جارٍ جمع أصوات اللاعبين...'}
+                    </span>
+                  )}
+                </div>
               </motion.div>
             )}
           </AnimatePresence>
 
-          {/* Interactive Merge Mode Instruction Banner for Host */}
-          <AnimatePresence>
-            {isHost && mergeSourcePlayerId && (
+          {/* Compact Action Log / Merge Mode Notice */}
+          <AnimatePresence mode="wait">
+            {isHost && mergeSourcePlayerId ? (
               <motion.div
-                initial={{ opacity: 0, y: -6 }}
+                key="merge-banner"
+                initial={{ opacity: 0, y: -4 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                className="rounded-2xl bg-indigo-500/15 border border-indigo-400/50 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                exit={{ opacity: 0, y: -4 }}
+                className="shrink-0 rounded-xl bg-indigo-500/15 border border-indigo-400/50 px-3 py-2 flex items-center justify-between gap-2"
               >
-                <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-indigo-100">
-                  <Link2 className="w-4 h-4 text-indigo-300 shrink-0" />
-                  <span>
-                    اختر إجابة لاعب آخر لدمجها مع إجابة «{mergeSourceName}» كإجابة مكررة (0 نقطة للطرفين)
+                <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-100 min-w-0">
+                  <Link2 className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+                  <span className="truncate">
+                    اختر إجابة أخرى لدمجها مع «{mergeSourceName}» كمكررة (0 نقطة)
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setMergeSourcePlayerId(null)}
-                  className="min-h-[34px] px-3 rounded-xl bg-[#0B0C10] border border-white/15 text-slate-200 hover:text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  className="min-h-[28px] px-2.5 rounded-lg bg-[#0B0C10] border border-white/15 text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
                 >
-                  <X className="w-3.5 h-3.5" />
-                  <span>إلغاء الدمج</span>
+                  <X className="w-3 h-3" />
+                  <span>إلغاء</span>
                 </button>
               </motion.div>
+            ) : (
+              summary.lastHostAction && !activeVote && (
+                <motion.div
+                  key={summary.lastHostAction.id}
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16 }}
+                  className="shrink-0 rounded-xl bg-amber-400/10 border border-amber-400/30 px-3 py-1.5 flex items-center gap-2 text-[11px] sm:text-xs text-amber-100"
+                >
+                  <Gavel className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span className="font-semibold truncate">
+                    {summary.lastHostAction.summary}
+                  </span>
+                </motion.div>
+              )
             )}
           </AnimatePresence>
 
-          {/* Revealed Player Answer Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Scrollable Player Answer Cards Area (No Outer Page Scroll) */}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5 content-start pb-1">
             {summary.entries.map((entry, idx) => {
               const p = playerMap[entry.playerId];
               if (!p) return null;
@@ -604,10 +948,25 @@ export function RoyalRumbleGame({
               const isInvalid = entry.status === 'invalid';
               const isEmpty = entry.status === 'empty';
               const isMergeSource = mergeSourcePlayerId === p.id;
+              const isVoteTarget = activeVote?.targetPlayerId === p.id;
               const isEligibleMergeTarget =
                 Boolean(mergeSourcePlayerId) &&
                 mergeSourcePlayerId !== p.id &&
                 !isEmpty;
+
+              const refCheck = referenceChecksByPlayer[p.id];
+              const eligibleVotersForEntry = getRoyalRumbleEligibleVoterIds(room, p.id);
+              const canHostStartVote =
+                isHost &&
+                !isEmpty &&
+                !activeVote &&
+                eligibleVotersForEntry.length > 0;
+
+              const canPlayerObject =
+                isMe &&
+                !isEmpty &&
+                (isInvalid || isDuplicate) &&
+                eligibleVotersForEntry.length > 0;
 
               const collidingPeers = isDuplicate
                 ? (groupMembersMap[entry.groupKey] ?? [])
@@ -616,127 +975,178 @@ export function RoyalRumbleGame({
                     .filter(Boolean)
                 : [];
 
-              const cardStyle = isMergeSource
-                ? 'bg-indigo-500/15 border-indigo-400 ring-2 ring-indigo-400/40'
-                : isEligibleMergeTarget
-                  ? 'bg-[#131B2E] border-amber-400/60 hover:bg-amber-400/10 cursor-pointer'
-                  : isUnique
-                    ? 'bg-emerald-500/[0.08] border-emerald-400/35'
-                    : isDuplicate
-                      ? 'bg-rose-500/[0.08] border-rose-400/35'
-                      : 'bg-[#131B2E] border-white/[0.08] opacity-85';
+              const cardStyle = isVoteTarget
+                ? 'bg-amber-500/12 border-amber-400/70 ring-1 ring-amber-400/40'
+                : isMergeSource
+                  ? 'bg-indigo-500/15 border-indigo-400 ring-2 ring-indigo-400/40'
+                  : isEligibleMergeTarget
+                    ? 'bg-[#131B2E] border-amber-400/60 hover:bg-amber-400/10 cursor-pointer'
+                    : isUnique
+                      ? 'bg-emerald-500/[0.08] border-emerald-400/35'
+                      : isDuplicate
+                        ? 'bg-rose-500/[0.08] border-rose-400/35'
+                        : 'bg-[#131B2E] border-white/[0.08] opacity-90';
 
               return (
                 <motion.div
                   key={entry.playerId}
                   layout
-                  initial={{ opacity: 0, y: 10 }}
+                  initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.18, delay: Math.min(idx * 0.03, 0.2) }}
+                  transition={{ duration: 0.16, delay: Math.min(idx * 0.025, 0.15) }}
                   onClick={() => {
                     if (isEligibleMergeTarget) {
                       void handleMergeClick(p.id);
                     }
                   }}
-                  className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-colors ${cardStyle}`}
+                  className={`rounded-2xl border p-2.5 sm:p-3 flex flex-col justify-between gap-2 transition-colors ${cardStyle}`}
                 >
                   {/* Top Row: Player Identity & Status/Points */}
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <div
-                        className={`w-9 h-9 rounded-xl ${avatar.bgClass} border border-white/10 flex items-center justify-center text-lg shrink-0 select-none`}
+                        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg ${avatar.bgClass} border border-white/10 flex items-center justify-center text-sm sm:text-base shrink-0 select-none`}
                         aria-hidden="true"
                       >
                         {avatar.emoji}
                       </div>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-sm font-extrabold text-white truncate">
+                        <div className="flex items-center gap-1">
+                          <span className="text-xs sm:text-sm font-extrabold text-white truncate">
                             {p.name}
                           </span>
                           {isMe && (
-                            <span className="text-[11px] font-bold text-amber-300">
+                            <span className="text-[10px] font-bold text-amber-300 shrink-0">
                               (أنت)
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-slate-400 tabular-nums">
-                          الإجمالي: {game.matchScores?.[p.id] ?? 0} نقطة
+                        <p className="text-[10px] text-slate-400 tabular-nums leading-tight">
+                          المجموع: {game.matchScores?.[p.id] ?? 0}
                         </p>
                       </div>
                     </div>
 
                     <div className="text-left shrink-0">
                       {isUnique && (
-                        <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-300 tabular-nums">
-                          <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>+1 نقطة</span>
+                        <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-black text-emerald-300 tabular-nums">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>+1</span>
                         </span>
                       )}
                       {isDuplicate && (
-                        <span className="inline-flex items-center gap-1 text-xs font-black text-rose-300 tabular-nums">
-                          <Swords className="w-4 h-4 shrink-0" />
+                        <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-black text-rose-300 tabular-nums">
+                          <Swords className="w-3.5 h-3.5 shrink-0" />
                           <span>اصطدام · 0</span>
                         </span>
                       )}
                       {isInvalid && (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-400 tabular-nums">
-                          <XCircle className="w-4 h-4 shrink-0" />
+                        <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-slate-400 tabular-nums">
+                          <XCircle className="w-3.5 h-3.5 shrink-0" />
                           <span>ملغاة · 0</span>
                         </span>
                       )}
                       {isEmpty && (
-                        <span className="text-xs font-bold text-slate-500 tabular-nums">
+                        <span className="text-[11px] font-bold text-slate-500 tabular-nums">
                           لم يُجب · 0
                         </span>
                       )}
                     </div>
                   </div>
 
-                  {/* Revealed Answer Text */}
-                  <div className="rounded-xl bg-[#0B0C10]/80 border border-white/[0.06] px-3.5 py-2.5 space-y-1">
-                    <p
-                      className={`text-base sm:text-lg font-extrabold leading-snug break-words ${
-                        isEmpty
-                          ? 'text-slate-500 italic text-sm font-medium'
-                          : isInvalid
-                            ? 'text-slate-400 line-through'
-                            : 'text-white'
-                      }`}
-                    >
-                      {entry.rawText || 'لم يكتب إجابة قبل انتهاء الوقت'}
-                    </p>
+                  {/* Revealed Answer Text + Verification/Status Meta */}
+                  <div className="rounded-xl bg-[#0B0C10]/80 border border-white/[0.06] px-3 py-2 space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <p
+                        className={`text-sm sm:text-base font-extrabold leading-snug break-words ${
+                          isEmpty
+                            ? 'text-slate-500 italic text-xs font-medium'
+                            : isInvalid
+                              ? 'text-slate-400 line-through'
+                              : 'text-white'
+                        }`}
+                      >
+                        {entry.rawText || 'لم يكتب إجابة قبل انتهاء الوقت'}
+                      </p>
+
+                      {/* Host Quick Reference Match Indicator */}
+                      {isHost && !isEmpty && refCheck?.isInformational && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            sound.click();
+                            setInspectedEntryPlayerId(p.id);
+                            setShowReferencePanel(true);
+                          }}
+                          className={`shrink-0 px-1.5 py-0.5 rounded-md border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                            refCheck.matchType === 'exact'
+                              ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                              : refCheck.matchType === 'close'
+                                ? 'bg-sky-500/15 border-sky-400/35 text-sky-200'
+                                : 'bg-amber-500/10 border-amber-400/35 text-amber-200 hover:bg-amber-500/20'
+                          }`}
+                          title={
+                            refCheck.matchedExample
+                              ? `مرجع مطابق: ${refCheck.matchedExample}`
+                              : 'اضغط لمراجعة الأمثلة المرجعية — يمكنك قبولها إذا كانت صحيحة بصياغة مختلفة'
+                          }
+                        >
+                          <SearchCheck className="w-3 h-3 shrink-0" />
+                          <span>
+                            {refCheck.matchType === 'exact'
+                              ? 'مرجعية'
+                              : refCheck.matchType === 'close'
+                                ? 'قريبة'
+                                : 'تحقق'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
                     {collidingPeers.length > 0 && (
-                      <p className="text-[11px] font-semibold text-rose-300/90">
+                      <p className="text-[10px] font-semibold text-rose-300/90">
                         مكررة مع: {collidingPeers.join('، ')}
                       </p>
                     )}
-                    {entry.hostOverride === 'accept' && (
-                      <p className="text-[11px] font-semibold text-amber-300/90">
-                        تم اعتمادها بقرار الهوست
+
+                    {entry.resolvedByVote === 'accept' ? (
+                      <p className="text-[10px] font-semibold text-emerald-300/90">
+                        اعتمدت بأغلبية التصويت السريع
                       </p>
-                    )}
-                    {entry.hostOverride === 'reject' && (
-                      <p className="text-[11px] font-semibold text-slate-400">
-                        تم استبعادها بقرار الهوست
+                    ) : entry.resolvedByVote === 'reject' ? (
+                      <p className="text-[10px] font-semibold text-rose-300/90">
+                        استُبعدت بأغلبية التصويت السريع
                       </p>
-                    )}
+                    ) : entry.resolvedByVote === 'tie' ? (
+                      <p className="text-[10px] font-semibold text-amber-300/90">
+                        تعادل التصويت — بقي التقييم السابق
+                      </p>
+                    ) : entry.hostOverride === 'accept' ? (
+                      <p className="text-[10px] font-semibold text-amber-300/90">
+                        معتمدة بقرار الهوست
+                      </p>
+                    ) : entry.hostOverride === 'reject' ? (
+                      <p className="text-[10px] font-semibold text-slate-400">
+                        مستبعدة بقرار الهوست
+                      </p>
+                    ) : null}
                   </div>
 
                   {/* Quick Host Judging Controls */}
                   {isHost && (
                     <div
-                      className="flex flex-wrap items-center gap-1.5 pt-1"
+                      className="flex flex-wrap items-center gap-1"
                       onClick={(e) => e.stopPropagation()}
                     >
                       {isEligibleMergeTarget ? (
                         <button
                           type="button"
                           onClick={() => void handleMergeClick(p.id)}
-                          className="w-full min-h-[36px] px-3 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          className="w-full min-h-[32px] px-2.5 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <Link2 className="w-3.5 h-3.5" />
-                          <span>دمج مع «{mergeSourceName}» كمكررة (0 نقطة)</span>
+                          <span>دمج مع «{mergeSourceName}» (0 نقطة)</span>
                         </button>
                       ) : (
                         <>
@@ -749,14 +1159,14 @@ export function RoyalRumbleGame({
                                 targetPlayerId: p.id,
                               })
                             }
-                            className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
+                            className={`flex-1 min-h-[32px] px-2 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
                               isUnique
                                 ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 cursor-default'
                                 : 'bg-[#0F1117] border border-white/10 hover:border-emerald-400/50 text-slate-200 hover:text-emerald-200 cursor-pointer'
                             }`}
                           >
-                            <Check className="w-3.5 h-3.5 shrink-0" />
-                            <span>احتساب +1</span>
+                            <Check className="w-3 h-3 shrink-0" />
+                            <span>+1</span>
                           </button>
 
                           <button
@@ -768,14 +1178,14 @@ export function RoyalRumbleGame({
                                 targetPlayerId: p.id,
                               })
                             }
-                            className={`flex-1 min-h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
+                            className={`flex-1 min-h-[32px] px-2 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
                               isInvalid
                                 ? 'bg-rose-500/20 border border-rose-400/40 text-rose-200 cursor-default'
                                 : 'bg-[#0F1117] border border-white/10 hover:border-rose-400/50 text-slate-200 hover:text-rose-200 cursor-pointer'
                             }`}
                           >
-                            <XCircle className="w-3.5 h-3.5 shrink-0" />
-                            <span>إلغاء (0)</span>
+                            <XCircle className="w-3 h-3 shrink-0" />
+                            <span>إلغاء</span>
                           </button>
 
                           {!isEmpty &&
@@ -788,26 +1198,77 @@ export function RoyalRumbleGame({
                                     targetPlayerId: p.id,
                                   })
                                 }
-                                className="min-h-[36px] px-2.5 rounded-xl bg-indigo-500/20 border border-indigo-400/45 hover:bg-indigo-500/30 text-indigo-200 text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                                className="min-h-[32px] px-2 rounded-xl bg-indigo-500/20 border border-indigo-400/45 hover:bg-indigo-500/30 text-indigo-200 text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                               >
-                                <Unlink2 className="w-3.5 h-3.5 shrink-0" />
+                                <Unlink2 className="w-3 h-3 shrink-0" />
                                 <span>فصل</span>
                               </button>
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => void handleMergeClick(p.id)}
-                                className={`min-h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                                className={`min-h-[32px] px-2 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                                   isMergeSource
                                     ? 'bg-indigo-500 text-white border border-indigo-300'
                                     : 'bg-[#0F1117] border border-white/10 hover:border-indigo-400/50 text-slate-200 hover:text-indigo-200'
                                 }`}
                               >
-                                <Link2 className="w-3.5 h-3.5 shrink-0" />
-                                <span>{isMergeSource ? 'اختر شريك الدمج' : 'دمج كمكررة'}</span>
+                                <Link2 className="w-3 h-3 shrink-0" />
+                                <span>{isMergeSource ? 'اختر شريكاً' : 'دمج'}</span>
                               </button>
                             ))}
+
+                          {canHostStartVote && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                sound.vote();
+                                void onJudgeRound({
+                                  type: 'start-vote',
+                                  targetPlayerId: p.id,
+                                });
+                              }}
+                              className="min-h-[32px] px-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                              title="فتح تصويت سريع (12 ث) لبقية اللاعبين"
+                            >
+                              <Vote className="w-3 h-3 shrink-0" />
+                              <span>تصويت</span>
+                            </button>
+                          )}
                         </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Limited Match Objection Button for Player's Own Rejected/Duplicate Entry */}
+                  {canPlayerObject && !isHost && (
+                    <div
+                      className="flex items-center justify-between gap-2 pt-0.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {myRemainingObjections > 0 ? (
+                        <button
+                          type="button"
+                          disabled={Boolean(activeVote)}
+                          onClick={() => {
+                            sound.vote();
+                            void onJudgeRound({
+                              type: 'object',
+                              targetPlayerId: currentPlayerId,
+                            });
+                          }}
+                          className="w-full min-h-[32px] px-3 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 disabled:opacity-45 disabled:cursor-not-allowed border border-amber-400/45 text-amber-200 text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <Hand className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            اعتراض وفتح تصويت سريع ({myRemainingObjections} متبقية بالمباراة)
+                          </span>
+                        </button>
+                      ) : (
+                        <span className="w-full text-center text-[10px] font-semibold text-slate-500 inline-flex items-center justify-center gap-1 py-0.5">
+                          <AlertCircle className="w-3 h-3 shrink-0" />
+                          <span>استخدمت اعتراضك المحدود في هذه المباراة (0/{ROYAL_RUMBLE_MAX_OBJECTIONS_PER_MATCH})</span>
+                        </span>
                       )}
                     </div>
                   )}
@@ -816,89 +1277,115 @@ export function RoyalRumbleGame({
             })}
           </div>
 
-          {/* Live Standings Leaderboard */}
-          <div className="rounded-2xl bg-[#131B2E] border border-white/[0.07] p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-extrabold text-white">
-                <Trophy className="w-4 h-4 text-amber-400" />
-                <span>جدول الترتيب الحالي</span>
-              </div>
-              <span className="text-xs text-slate-400 tabular-nums">
-                جولة {game.roundNumber} من {game.totalRounds}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-              {leaderboard.map((p, index) => {
-                const avatar = getAvatarById(p.avatarId);
-                const score = game.matchScores?.[p.id] ?? 0;
-                const uniques = game.uniqueCounts?.[p.id] ?? 0;
-                const isFirst = index === 0 && score > 0;
-                return (
-                  <div
-                    key={p.id}
-                    className={`rounded-xl px-3 py-2 border flex items-center justify-between gap-2 ${
-                      isFirst
-                        ? 'bg-amber-400/10 border-amber-400/40'
-                        : 'bg-[#0F1117] border-white/[0.06]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-5 text-center text-xs font-black text-slate-400 tabular-nums shrink-0">
-                        {isFirst ? (
-                          <Crown className="w-4 h-4 text-amber-400 inline" />
-                        ) : (
-                          `#${index + 1}`
-                        )}
-                      </span>
-                      <span
-                        className={`w-7 h-7 rounded-lg ${avatar.bgClass} flex items-center justify-center text-sm shrink-0`}
-                        aria-hidden="true"
+          {/* Compact Expandable Standings Drawer (when toggled) */}
+          <AnimatePresence>
+            {showAllStandings && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.16 }}
+                className="shrink-0 overflow-hidden"
+              >
+                <div className="rounded-2xl bg-[#131B2E] border border-white/[0.08] p-2.5 max-h-32 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {leaderboard.map((p, index) => {
+                    const avatar = getAvatarById(p.avatarId);
+                    const score = game.matchScores?.[p.id] ?? 0;
+                    const isFirst = index === 0 && score > 0;
+                    return (
+                      <div
+                        key={p.id}
+                        className={`rounded-xl px-2.5 py-1.5 border flex items-center justify-between gap-1.5 ${
+                          isFirst
+                            ? 'bg-amber-400/10 border-amber-400/35'
+                            : 'bg-[#0F1117] border-white/[0.06]'
+                        }`}
                       >
-                        {avatar.emoji}
-                      </span>
-                      <div className="min-w-0">
-                        <span className="text-xs font-bold text-white truncate block">
-                          {p.name}
-                        </span>
-                        <span className="text-[10px] text-slate-400 tabular-nums">
-                          {uniques} فريدة
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-[10px] font-black text-slate-400 tabular-nums shrink-0">
+                            {isFirst ? (
+                              <Crown className="w-3.5 h-3.5 text-amber-400 inline" />
+                            ) : (
+                              `#${index + 1}`
+                            )}
+                          </span>
+                          <span className="text-xs shrink-0" aria-hidden="true">
+                            {avatar.emoji}
+                          </span>
+                          <span className="text-[11px] font-bold text-white truncate">
+                            {p.name}
+                          </span>
+                        </div>
+                        <span className="text-xs font-black text-amber-300 tabular-nums shrink-0">
+                          {score}
                         </span>
                       </div>
-                    </div>
-                    <span className="text-sm font-black text-amber-300 tabular-nums shrink-0">
-                      {score}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {/* Next Round / Finish Action Footer */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
-            {isHost ? (
-              <>
-                <p className="text-xs text-slate-400">
-                  يمكنك تعديل أي قرار تحكيمي أعلاه قبل الانتقال، وتُحدّث النقاط لجميع اللاعبين فوراً.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => void onNextRound()}
-                  className="w-full sm:w-auto min-h-[48px] px-7 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-black text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shadow-lg shadow-[#C81E2B]/25"
-                >
-                  <span>
-                    {game.roundNumber >= game.totalRounds
-                      ? 'عرض النتائج النهائية وتتويج الفائز'
-                      : 'الجولة التالية'}
-                  </span>
-                  <ArrowLeft className="w-4 h-4 shrink-0" />
-                </button>
-              </>
-            ) : (
-              <div className="w-full text-center text-xs sm:text-sm font-semibold text-slate-400 py-2">
-                في انتظار الهوست لإنهاء التحكيم والانتقال للجولة التالية...
+          {/* Compact Pinned Footer: Top Standings Strip + Next Round CTA */}
+          <div className="shrink-0 rounded-2xl bg-[#131B2E] border border-white/[0.08] px-3 py-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+            {/* Compact Top-3 Standings Toggle */}
+            <button
+              type="button"
+              onClick={() => setShowAllStandings((prev) => !prev)}
+              className="flex items-center justify-between sm:justify-start gap-2 min-w-0 text-right cursor-pointer group"
+            >
+              <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
+                <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <div className="flex items-center gap-2 min-w-0 overflow-hidden text-[11px] font-bold">
+                  {leaderboard.slice(0, 3).map((p, idx) => (
+                    <span
+                      key={p.id}
+                      className="inline-flex items-center gap-1 text-slate-200 truncate"
+                    >
+                      <span className={idx === 0 ? 'text-amber-300' : 'text-slate-400'}>
+                        {idx + 1}.
+                      </span>
+                      <span className="truncate max-w-[68px]">{p.name}</span>
+                      <span className="text-amber-300 tabular-nums">
+                        ({game.matchScores?.[p.id] ?? 0})
+                      </span>
+                    </span>
+                  ))}
+                </div>
               </div>
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-slate-400 group-hover:text-white shrink-0">
+                <span>الترتيب</span>
+                {showAllStandings ? (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                )}
+              </span>
+            </button>
+
+            {isHost ? (
+              <button
+                type="button"
+                disabled={Boolean(activeVote)}
+                onClick={() => void onNextRound()}
+                className="w-full sm:w-auto min-h-[40px] sm:min-h-[42px] px-5 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-45 disabled:cursor-not-allowed text-white font-black text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shadow-md shadow-[#C81E2B]/25 shrink-0"
+              >
+                <span>
+                  {activeVote
+                    ? 'بانتظار حسم التصويت...'
+                    : game.roundNumber >= game.totalRounds
+                      ? 'عرض النتائج النهائية'
+                      : 'الجولة التالية'}
+                </span>
+                {!activeVote && <ArrowLeft className="w-4 h-4 shrink-0" />}
+              </button>
+            ) : (
+              <span className="text-center sm:text-left text-[11px] font-semibold text-slate-400 shrink-0">
+                {activeVote
+                  ? 'التصويت السريع جارٍ الآن...'
+                  : 'بانتظار الهوست للانتقال للجولة التالية...'}
+              </span>
             )}
           </div>
         </div>

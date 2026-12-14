@@ -2136,6 +2136,22 @@ export interface RoyalRumbleAnswer {
 
 export type RoyalRumbleEntryStatus = 'unique' | 'duplicate' | 'invalid' | 'empty';
 
+export type RoyalRumbleVoteChoice = 'accept' | 'reject';
+
+export interface RoyalRumbleDisputeVote {
+  id: string;
+  targetPlayerId: string;
+  targetPlayerName: string;
+  answerText: string;
+  initiatorId: string;
+  initiatorName: string;
+  reason: 'host-vote' | 'objection';
+  eligibleVoterIds: string[];
+  votes: Record<string, RoyalRumbleVoteChoice>;
+  startedAt: number;
+  endsAt: number;
+}
+
 export interface RoyalRumbleRoundEntry {
   playerId: string;
   rawText: string;
@@ -2145,6 +2161,8 @@ export interface RoyalRumbleRoundEntry {
   pointsEarned: number;
   hostOverride?: 'accept' | 'reject' | null;
   mergedWithGroupKey?: string | null;
+  resolvedByVote?: 'accept' | 'reject' | 'tie' | null;
+  wasObjected?: boolean;
 }
 
 export interface RoyalRumbleHostAction {
@@ -2161,6 +2179,7 @@ export interface RoyalRumbleRoundSummary {
   uniqueCount: number;
   duplicateCount: number;
   lastHostAction?: RoyalRumbleHostAction | null;
+  activeVote?: RoyalRumbleDisputeVote | null;
 }
 
 export type RoyalRumbleJudgeAction =
@@ -2168,7 +2187,12 @@ export type RoyalRumbleJudgeAction =
   | { type: 'reject'; targetPlayerId: string }
   | { type: 'merge'; sourcePlayerId: string; targetPlayerId: string }
   | { type: 'unmerge'; targetPlayerId: string }
-  | { type: 'reset-auto' };
+  | { type: 'reset-auto' }
+  | { type: 'start-vote'; targetPlayerId: string }
+  | { type: 'object'; targetPlayerId: string }
+  | { type: 'cast-vote'; vote: RoyalRumbleVoteChoice }
+  | { type: 'resolve-vote' }
+  | { type: 'cancel-vote' };
 
 export type RoyalRumblePhase = 'writing' | 'review' | 'finished';
 
@@ -2188,6 +2212,7 @@ export interface RoyalRumbleGameState {
   matchScores: Record<string, number>;
   uniqueCounts: Record<string, number>;
   duplicateCounts: Record<string, number>;
+  objectionsUsedByPlayer?: Record<string, number>;
   startedAt: number;
 }
 
@@ -2628,6 +2653,7 @@ export interface GameDefinition {
   description: string;
   minPlayers: number;
   maxPlayers: number;
+  unlimitedMaxPlayers?: boolean;
   durationLabel: string;
   categoryLabel: string;
   imageUrl: string;

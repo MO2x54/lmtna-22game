@@ -7,6 +7,7 @@ import type {
   BotDifficulty,
   RoomState,
   RoyalRumbleAnswer,
+  RoyalRumbleDisputeVote,
   RoyalRumbleEntryStatus,
   RoyalRumbleGameState,
   RoyalRumbleHostAction,
@@ -15,12 +16,132 @@ import type {
   RoyalRumbleRoundEntry,
   RoyalRumbleRoundSummary,
   RoyalRumbleSettings,
+  RoyalRumbleVoteChoice,
 } from '../types/game';
 import { normalizeAutoAdvanceSec } from './autoAdvance';
 import {
   mergeUsedQuizPromptsMap,
   normalizeQuizPromptText,
 } from './quizDedupe';
+
+export const ROYAL_RUMBLE_MAX_OBJECTIONS_PER_MATCH = 1;
+export const ROYAL_RUMBLE_VOTE_DURATION_SEC = 12;
+
+export function isRoyalRumblePlayerJudgeAction(
+  action: RoyalRumbleJudgeAction,
+): boolean {
+  return (
+    action.type === 'object' ||
+    action.type === 'cast-vote' ||
+    action.type === 'resolve-vote'
+  );
+}
+
+export interface RoyalRumbleReferenceCheck {
+  matched: boolean;
+  matchType: 'exact' | 'close' | 'unlisted';
+  matchedExample: string | null;
+  isInformational: boolean;
+  referenceExamples: string[];
+}
+
+function boundedEditDistance(a: string, b: string, maxDist = 1): number {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > maxDist) return maxDist + 1;
+  const rows = a.length + 1;
+  const cols = b.length + 1;
+  let prev = new Array<number>(cols);
+  let curr = new Array<number>(cols);
+  for (let j = 0; j < cols; j += 1) prev[j] = j;
+  for (let i = 1; i < rows; i += 1) {
+    curr[0] = i;
+    let rowMin = curr[0];
+    for (let j = 1; j < cols; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+      if (curr[j] < rowMin) rowMin = curr[j];
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+    [prev, curr] = [curr, prev];
+  }
+  return prev[cols - 1];
+}
+
+export function checkRoyalRumbleAnswerReference(
+  rawText: string,
+  prompt: RoyalRumblePrompt,
+): RoyalRumbleReferenceCheck {
+  const referenceExamples = Array.isArray(prompt.examples) ? prompt.examples : [];
+  const isInformational = referenceExamples.length > 0;
+  const normalized = normalizeRoyalRumbleAnswer(rawText);
+
+  if (!normalized || referenceExamples.length === 0) {
+    return {
+      matched: false,
+      matchType: 'unlisted',
+      matchedExample: null,
+      isInformational,
+      referenceExamples,
+    };
+  }
+
+  let closeMatch: string | null = null;
+  for (const example of referenceExamples) {
+    const normEx = normalizeRoyalRumbleAnswer(example);
+    if (!normEx) continue;
+    if (normalized === normEx) {
+      return {
+        matched: true,
+        matchType: 'exact',
+        matchedExample: example,
+        isInformational,
+        referenceExamples,
+      };
+    }
+    if (!closeMatch) {
+      if (
+        normalized.length >= 3 &&
+        normEx.length >= 3 &&
+        (normEx.includes(normalized) || normalized.includes(normEx))
+      ) {
+        closeMatch = example;
+      } else if (
+        normalized.length >= 4 &&
+        normEx.length >= 4 &&
+        boundedEditDistance(normalized, normEx, 1) <= 1
+      ) {
+        closeMatch = example;
+      }
+    }
+  }
+
+  if (closeMatch) {
+    return {
+      matched: true,
+      matchType: 'close',
+      matchedExample: closeMatch,
+      isInformational,
+      referenceExamples,
+    };
+  }
+
+  return {
+    matched: false,
+    matchType: 'unlisted',
+    matchedExample: null,
+    isInformational,
+    referenceExamples,
+  };
+}
+
+export function getRoyalRumbleEligibleVoterIds(
+  room: RoomState,
+  targetPlayerId: string,
+): string[] {
+  return Object.values(room.players ?? {})
+    .filter((p) => !p.isBot && p.id !== targetPlayerId)
+    .map((p) => p.id);
+}
 
 function shuffleArray<T>(items: T[]): T[] {
   const copy = [...items];
@@ -195,10 +316,12 @@ export function createRoyalRumbleGamePatch(
   const matchScores: Record<string, number> = {};
   const uniqueCounts: Record<string, number> = {};
   const duplicateCounts: Record<string, number> = {};
+  const objectionsUsedByPlayer: Record<string, number> = {};
   for (const p of players) {
     matchScores[p.id] = 0;
     uniqueCounts[p.id] = 0;
     duplicateCounts[p.id] = 0;
+    objectionsUsedByPlayer[p.id] = 0;
   }
 
   const writingEndsAt =
@@ -232,6 +355,7 @@ export function createRoyalRumbleGamePatch(
       matchScores,
       uniqueCounts,
       duplicateCounts,
+      objectionsUsedByPlayer,
       startedAt: now,
     },
   };
@@ -248,6 +372,8 @@ export function evaluateRoyalRumbleEntries(
     normalizedText: string;
     hostOverride?: 'accept' | 'reject' | null;
     mergedWithGroupKey?: string | null;
+    resolvedByVote?: 'accept' | 'reject' | 'tie' | null;
+    wasObjected?: boolean;
   }>,
 ): {
   entries: RoyalRumbleRoundEntry[];
@@ -307,6 +433,8 @@ export function evaluateRoyalRumbleEntries(
       pointsEarned,
       hostOverride: item.hostOverride ?? null,
       mergedWithGroupKey: item.mergedWithGroupKey ?? null,
+      resolvedByVote: item.resolvedByVote ?? null,
+      wasObjected: Boolean(item.wasObjected),
     };
   });
 
@@ -353,6 +481,8 @@ export function resolveRoyalRumbleRound(
       normalizedText,
       hostOverride: null as 'accept' | 'reject' | null,
       mergedWithGroupKey: null as string | null,
+      resolvedByVote: null as 'accept' | 'reject' | 'tie' | null,
+      wasObjected: false,
     };
   });
 
@@ -385,6 +515,7 @@ export function resolveRoyalRumbleRound(
     uniqueCount,
     duplicateCount,
     lastHostAction: null,
+    activeVote: null,
   };
 
   return {
@@ -446,105 +577,79 @@ export function applyRoyalRumbleAnswer(
   return { royalRumbleGame: updatedGame };
 }
 
-export function applyRoyalRumbleHostJudge(
+function finalizeDisputeVoteOnMutable(
+  mutable: Array<{
+    playerId: string;
+    rawText: string;
+    normalizedText: string;
+    hostOverride: 'accept' | 'reject' | null;
+    mergedWithGroupKey: string | null;
+    resolvedByVote: 'accept' | 'reject' | 'tie' | null;
+    wasObjected: boolean;
+  }>,
+  activeVote: RoyalRumbleDisputeVote,
+): string {
+  const votes = activeVote.votes ?? {};
+  let acceptCount = 0;
+  let rejectCount = 0;
+  for (const voterId of activeVote.eligibleVoterIds) {
+    const choice = votes[voterId];
+    if (choice === 'accept') acceptCount += 1;
+    else if (choice === 'reject') rejectCount += 1;
+  }
+
+  const target = mutable.find((e) => e.playerId === activeVote.targetPlayerId);
+  const targetName = activeVote.targetPlayerName;
+
+  if (!target) {
+    return `انتهى التصويت حول إجابة ${targetName}`;
+  }
+
+  if (acceptCount > rejectCount) {
+    target.hostOverride = 'accept';
+    target.mergedWithGroupKey = null;
+    target.resolvedByVote = 'accept';
+    return `حسم التصويت (${acceptCount} صحيحة مقابل ${rejectCount}): اعتماد إجابة ${targetName} (+1 نقطة)`;
+  }
+
+  if (rejectCount > acceptCount) {
+    target.hostOverride = 'reject';
+    target.mergedWithGroupKey = null;
+    target.resolvedByVote = 'reject';
+    return `حسم التصويت (${rejectCount} مرفوضة مقابل ${acceptCount}): استبعاد إجابة ${targetName} (0 نقطة)`;
+  }
+
+  target.resolvedByVote = 'tie';
+  return `تعادل التصويت (${acceptCount} - ${rejectCount}) حول إجابة ${targetName} — بقي التقييم السابق كما هو`;
+}
+
+function applyEvaluatedReviewEntries(
   room: RoomState,
   game: RoyalRumbleGameState,
-  hostId: string,
-  action: RoyalRumbleJudgeAction,
-  now = Date.now(),
+  prevEntries: RoyalRumbleRoundEntry[],
+  mutable: Array<{
+    playerId: string;
+    rawText: string;
+    normalizedText: string;
+    hostOverride: 'accept' | 'reject' | null;
+    mergedWithGroupKey: string | null;
+    resolvedByVote: 'accept' | 'reject' | 'tie' | null;
+    wasObjected: boolean;
+  }>,
+  options: {
+    actorName: string;
+    summaryText: string;
+    nextActiveVote: RoyalRumbleDisputeVote | null;
+    nextObjectionsUsed?: Record<string, number>;
+    now: number;
+  },
 ): {
   royalRumbleGame: RoyalRumbleGameState;
   scores: Record<string, number>;
 } {
-  if (game.phase !== 'review' || !game.roundSummary) {
-    return { royalRumbleGame: game, scores: room.scores ?? {} };
-  }
-
-  const prevEntries = game.roundSummary.entries ?? [];
-  const players = room.players ?? {};
-  const hostName = players[hostId]?.name ?? 'الهوست';
-
-  // Keep previous points/statuses per player so we apply exact deltas!
   const prevByPlayer: Record<string, RoyalRumbleRoundEntry> = {};
   for (const e of prevEntries) {
     prevByPlayer[e.playerId] = e;
-  }
-
-  let summaryText = '';
-  const mutable = prevEntries.map((e) => ({
-    playerId: e.playerId,
-    rawText: e.rawText,
-    normalizedText: e.normalizedText,
-    hostOverride: e.hostOverride ?? null,
-    mergedWithGroupKey: e.mergedWithGroupKey ?? null,
-  }));
-
-  if (action.type === 'award') {
-    const target = mutable.find((e) => e.playerId === action.targetPlayerId);
-    if (!target) return { royalRumbleGame: game, scores: room.scores ?? {} };
-    target.hostOverride = 'accept';
-    target.mergedWithGroupKey = null;
-    const pName = players[action.targetPlayerId]?.name ?? 'اللاعب';
-    summaryText = `احتسب ${hostName} نقطة (+1) لإجابة ${pName}`;
-  } else if (action.type === 'reject') {
-    const target = mutable.find((e) => e.playerId === action.targetPlayerId);
-    if (!target) return { royalRumbleGame: game, scores: room.scores ?? {} };
-    target.hostOverride = 'reject';
-    target.mergedWithGroupKey = null;
-    const pName = players[action.targetPlayerId]?.name ?? 'اللاعب';
-    summaryText = `ألغى ${hostName} نقطة إجابة ${pName} (0 نقطة)`;
-  } else if (action.type === 'merge') {
-    if (action.sourcePlayerId === action.targetPlayerId) {
-      return { royalRumbleGame: game, scores: room.scores ?? {} };
-    }
-    const source = mutable.find((e) => e.playerId === action.sourcePlayerId);
-    const target = mutable.find((e) => e.playerId === action.targetPlayerId);
-    if (!source || !target || !source.normalizedText || !target.normalizedText) {
-      return { royalRumbleGame: game, scores: room.scores ?? {} };
-    }
-    const sharedKey =
-      target.mergedWithGroupKey ||
-      target.normalizedText ||
-      source.mergedWithGroupKey ||
-      source.normalizedText;
-    // Merge source & target (plus anyone previously in source's custom group) into sharedKey
-    const oldSourceGroup = source.mergedWithGroupKey;
-    for (const item of mutable) {
-      if (
-        item.playerId === source.playerId ||
-        item.playerId === target.playerId ||
-        (oldSourceGroup && item.mergedWithGroupKey === oldSourceGroup)
-      ) {
-        item.mergedWithGroupKey = sharedKey;
-        item.hostOverride = null; // let duplicate collision evaluate to 0 points
-      }
-    }
-    const sName = players[action.sourcePlayerId]?.name ?? 'لاعب';
-    const tName = players[action.targetPlayerId]?.name ?? 'لاعب';
-    summaryText = `دمج ${hostName} إجابة ${sName} مع ${tName} كإجابة مكررة (0 نقطة)`;
-  } else if (action.type === 'unmerge') {
-    const target = mutable.find((e) => e.playerId === action.targetPlayerId);
-    if (!target) return { royalRumbleGame: game, scores: room.scores ?? {} };
-    const oldGroup = target.mergedWithGroupKey;
-    target.mergedWithGroupKey = null;
-    target.hostOverride = null;
-    // If only 1 item remains with that custom mergedWithGroupKey, clear it too
-    if (oldGroup) {
-      const remaining = mutable.filter((m) => m.mergedWithGroupKey === oldGroup);
-      if (remaining.length <= 1) {
-        for (const r of remaining) {
-          r.mergedWithGroupKey = null;
-        }
-      }
-    }
-    const pName = players[action.targetPlayerId]?.name ?? 'اللاعب';
-    summaryText = `فصل ${hostName} إجابة ${pName} وأعاد تقييمها`;
-  } else if (action.type === 'reset-auto') {
-    for (const item of mutable) {
-      item.hostOverride = null;
-      item.mergedWithGroupKey = null;
-    }
-    summaryText = `أعاد ${hostName} التحكيم التلقائي لإجابات الجولة`;
   }
 
   const { entries, uniqueCount, duplicateCount } =
@@ -589,29 +694,341 @@ export function applyRoyalRumbleHostJudge(
     }
   }
 
-  const lastHostAction: RoyalRumbleHostAction = {
-    id: `rr-judge-${now}-${Math.random().toString(36).slice(2, 6)}`,
-    actorName: hostName,
-    summary: summaryText,
-    at: now,
-  };
+  const lastHostAction: RoyalRumbleHostAction | null = options.summaryText
+    ? {
+        id: `rr-judge-${options.now}-${Math.random().toString(36).slice(2, 6)}`,
+        actorName: options.actorName,
+        summary: options.summaryText,
+        at: options.now,
+      }
+    : game.roundSummary?.lastHostAction ?? null;
 
   return {
     royalRumbleGame: {
       ...game,
       roundSummary: {
-        ...game.roundSummary,
+        ...game.roundSummary!,
         entries,
         uniqueCount,
         duplicateCount,
         lastHostAction,
+        activeVote: options.nextActiveVote,
       },
       matchScores: nextMatchScores,
       uniqueCounts: nextUniqueCounts,
       duplicateCounts: nextDuplicateCounts,
+      objectionsUsedByPlayer:
+        options.nextObjectionsUsed ?? game.objectionsUsedByPlayer ?? {},
     },
     scores: nextRoomScores,
   };
+}
+
+export function applyRoyalRumbleHostJudge(
+  room: RoomState,
+  game: RoyalRumbleGameState,
+  actorId: string,
+  action: RoyalRumbleJudgeAction,
+  now = Date.now(),
+): {
+  royalRumbleGame: RoyalRumbleGameState;
+  scores: Record<string, number>;
+} {
+  if (game.phase !== 'review' || !game.roundSummary) {
+    return { royalRumbleGame: game, scores: room.scores ?? {} };
+  }
+
+  const players = room.players ?? {};
+  const isHost = room.hostId === actorId;
+  const actorName = players[actorId]?.name ?? (isHost ? 'الهوست' : 'لاعب');
+  const prevEntries = game.roundSummary.entries ?? [];
+  const existingVote = game.roundSummary.activeVote ?? null;
+
+  const mutable = prevEntries.map((e) => ({
+    playerId: e.playerId,
+    rawText: e.rawText,
+    normalizedText: e.normalizedText,
+    hostOverride: e.hostOverride ?? null,
+    mergedWithGroupKey: e.mergedWithGroupKey ?? null,
+    resolvedByVote: e.resolvedByVote ?? null,
+    wasObjected: Boolean(e.wasObjected),
+  }));
+
+  // --- Player & Host Dispute Voting / Limited Objection Actions ---
+  if (action.type === 'start-vote') {
+    if (!isHost || existingVote) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    const target = mutable.find((e) => e.playerId === action.targetPlayerId);
+    if (!target || !target.rawText.trim()) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    const eligibleVoterIds = getRoyalRumbleEligibleVoterIds(
+      room,
+      action.targetPlayerId,
+    );
+    if (eligibleVoterIds.length === 0) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    const targetName = players[action.targetPlayerId]?.name ?? 'اللاعب';
+    const nextVote: RoyalRumbleDisputeVote = {
+      id: `rr-vote-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      targetPlayerId: action.targetPlayerId,
+      targetPlayerName: targetName,
+      answerText: target.rawText,
+      initiatorId: actorId,
+      initiatorName: actorName,
+      reason: 'host-vote',
+      eligibleVoterIds,
+      votes: {},
+      startedAt: now,
+      endsAt: now + ROYAL_RUMBLE_VOTE_DURATION_SEC * 1000,
+    };
+    return applyEvaluatedReviewEntries(room, game, prevEntries, mutable, {
+      actorName,
+      summaryText: `فتح ${actorName} تصويتاً سريعاً (${ROYAL_RUMBLE_VOTE_DURATION_SEC} ث) حول إجابة ${targetName}`,
+      nextActiveVote: nextVote,
+      now,
+    });
+  }
+
+  if (action.type === 'object') {
+    if (
+      existingVote ||
+      actorId !== action.targetPlayerId ||
+      !players[actorId]
+    ) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    const usedCount = game.objectionsUsedByPlayer?.[actorId] ?? 0;
+    if (usedCount >= ROYAL_RUMBLE_MAX_OBJECTIONS_PER_MATCH) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    const prevEntry = prevEntries.find((e) => e.playerId === actorId);
+    const target = mutable.find((e) => e.playerId === actorId);
+    if (
+      !prevEntry ||
+      !target ||
+      !target.rawText.trim() ||
+      (prevEntry.status !== 'invalid' && prevEntry.status !== 'duplicate')
+    ) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    const eligibleVoterIds = getRoyalRumbleEligibleVoterIds(room, actorId);
+    if (eligibleVoterIds.length === 0) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+
+    target.wasObjected = true;
+    const nextObjectionsUsed: Record<string, number> = {
+      ...(game.objectionsUsedByPlayer ?? {}),
+      [actorId]: usedCount + 1,
+    };
+    const nextVote: RoyalRumbleDisputeVote = {
+      id: `rr-obj-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      targetPlayerId: actorId,
+      targetPlayerName: actorName,
+      answerText: target.rawText,
+      initiatorId: actorId,
+      initiatorName: actorName,
+      reason: 'objection',
+      eligibleVoterIds,
+      votes: {},
+      startedAt: now,
+      endsAt: now + ROYAL_RUMBLE_VOTE_DURATION_SEC * 1000,
+    };
+    return applyEvaluatedReviewEntries(room, game, prevEntries, mutable, {
+      actorName,
+      summaryText: `اعترض ${actorName} على تقييم إجابته — بدأ تصويت سريع (${ROYAL_RUMBLE_VOTE_DURATION_SEC} ث) من بقية اللاعبين`,
+      nextActiveVote: nextVote,
+      nextObjectionsUsed,
+      now,
+    });
+  }
+
+  if (action.type === 'cast-vote') {
+    if (!existingVote) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    if (
+      actorId === existingVote.targetPlayerId ||
+      !existingVote.eligibleVoterIds.includes(actorId)
+    ) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    if (action.vote !== 'accept' && action.vote !== 'reject') {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    const nextVotes: Record<string, RoyalRumbleVoteChoice> = {
+      ...(existingVote.votes ?? {}),
+      [actorId]: action.vote,
+    };
+    const updatedVote: RoyalRumbleDisputeVote = {
+      ...existingVote,
+      votes: nextVotes,
+    };
+
+    const allVoted =
+      updatedVote.eligibleVoterIds.length > 0 &&
+      updatedVote.eligibleVoterIds.every((vid) => Boolean(nextVotes[vid]));
+
+    if (allVoted) {
+      const summaryText = finalizeDisputeVoteOnMutable(mutable, updatedVote);
+      return applyEvaluatedReviewEntries(room, game, prevEntries, mutable, {
+        actorName: 'التصويت السريع',
+        summaryText,
+        nextActiveVote: null,
+        now,
+      });
+    }
+
+    return {
+      royalRumbleGame: {
+        ...game,
+        roundSummary: {
+          ...game.roundSummary,
+          activeVote: updatedVote,
+        },
+      },
+      scores: room.scores ?? {},
+    };
+  }
+
+  if (action.type === 'resolve-vote') {
+    if (!existingVote) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    const votes = existingVote.votes ?? {};
+    const allVoted =
+      existingVote.eligibleVoterIds.length > 0 &&
+      existingVote.eligibleVoterIds.every((vid) => Boolean(votes[vid]));
+    if (!isHost && now < existingVote.endsAt && !allVoted) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    const summaryText = finalizeDisputeVoteOnMutable(mutable, existingVote);
+    return applyEvaluatedReviewEntries(room, game, prevEntries, mutable, {
+      actorName: 'التصويت السريع',
+      summaryText,
+      nextActiveVote: null,
+      now,
+    });
+  }
+
+  if (action.type === 'cancel-vote') {
+    if (!isHost || !existingVote) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    return applyEvaluatedReviewEntries(room, game, prevEntries, mutable, {
+      actorName,
+      summaryText: `أغلق ${actorName} التصويت السريع حول إجابة ${existingVote.targetPlayerName}`,
+      nextActiveVote: null,
+      now,
+    });
+  }
+
+  // --- Host-Only Direct Judging Actions ---
+  if (!isHost) {
+    return { royalRumbleGame: game, scores: room.scores ?? {} };
+  }
+
+  let summaryText = '';
+  let nextActiveVote = existingVote;
+
+  if (action.type === 'award') {
+    const target = mutable.find((e) => e.playerId === action.targetPlayerId);
+    if (!target) return { royalRumbleGame: game, scores: room.scores ?? {} };
+    target.hostOverride = 'accept';
+    target.mergedWithGroupKey = null;
+    target.resolvedByVote = null;
+    if (nextActiveVote?.targetPlayerId === action.targetPlayerId) {
+      nextActiveVote = null;
+    }
+    const pName = players[action.targetPlayerId]?.name ?? 'اللاعب';
+    summaryText = `احتسب ${actorName} نقطة (+1) لإجابة ${pName}`;
+  } else if (action.type === 'reject') {
+    const target = mutable.find((e) => e.playerId === action.targetPlayerId);
+    if (!target) return { royalRumbleGame: game, scores: room.scores ?? {} };
+    target.hostOverride = 'reject';
+    target.mergedWithGroupKey = null;
+    target.resolvedByVote = null;
+    if (nextActiveVote?.targetPlayerId === action.targetPlayerId) {
+      nextActiveVote = null;
+    }
+    const pName = players[action.targetPlayerId]?.name ?? 'اللاعب';
+    summaryText = `ألغى ${actorName} نقطة إجابة ${pName} (0 نقطة)`;
+  } else if (action.type === 'merge') {
+    if (action.sourcePlayerId === action.targetPlayerId) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    const source = mutable.find((e) => e.playerId === action.sourcePlayerId);
+    const target = mutable.find((e) => e.playerId === action.targetPlayerId);
+    if (!source || !target || !source.normalizedText || !target.normalizedText) {
+      return { royalRumbleGame: game, scores: room.scores ?? {} };
+    }
+    const sharedKey =
+      target.mergedWithGroupKey ||
+      target.normalizedText ||
+      source.mergedWithGroupKey ||
+      source.normalizedText;
+    // Merge source & target (plus anyone previously in source's custom group) into sharedKey
+    const oldSourceGroup = source.mergedWithGroupKey;
+    for (const item of mutable) {
+      if (
+        item.playerId === source.playerId ||
+        item.playerId === target.playerId ||
+        (oldSourceGroup && item.mergedWithGroupKey === oldSourceGroup)
+      ) {
+        item.mergedWithGroupKey = sharedKey;
+        item.hostOverride = null; // let duplicate collision evaluate to 0 points
+        item.resolvedByVote = null;
+      }
+    }
+    if (
+      nextActiveVote &&
+      (nextActiveVote.targetPlayerId === source.playerId ||
+        nextActiveVote.targetPlayerId === target.playerId)
+    ) {
+      nextActiveVote = null;
+    }
+    const sName = players[action.sourcePlayerId]?.name ?? 'لاعب';
+    const tName = players[action.targetPlayerId]?.name ?? 'لاعب';
+    summaryText = `دمج ${actorName} إجابة ${sName} مع ${tName} كإجابة مكررة (0 نقطة)`;
+  } else if (action.type === 'unmerge') {
+    const target = mutable.find((e) => e.playerId === action.targetPlayerId);
+    if (!target) return { royalRumbleGame: game, scores: room.scores ?? {} };
+    const oldGroup = target.mergedWithGroupKey;
+    target.mergedWithGroupKey = null;
+    target.hostOverride = null;
+    target.resolvedByVote = null;
+    // If only 1 item remains with that custom mergedWithGroupKey, clear it too
+    if (oldGroup) {
+      const remaining = mutable.filter((m) => m.mergedWithGroupKey === oldGroup);
+      if (remaining.length <= 1) {
+        for (const r of remaining) {
+          r.mergedWithGroupKey = null;
+        }
+      }
+    }
+    const pName = players[action.targetPlayerId]?.name ?? 'اللاعب';
+    summaryText = `فصل ${actorName} إجابة ${pName} وأعاد تقييمها`;
+  } else if (action.type === 'reset-auto') {
+    for (const item of mutable) {
+      item.hostOverride = null;
+      item.mergedWithGroupKey = null;
+      item.resolvedByVote = null;
+    }
+    nextActiveVote = null;
+    summaryText = `أعاد ${actorName} التحكيم التلقائي لإجابات الجولة`;
+  } else {
+    return { royalRumbleGame: game, scores: room.scores ?? {} };
+  }
+
+  return applyEvaluatedReviewEntries(room, game, prevEntries, mutable, {
+    actorName,
+    summaryText,
+    nextActiveVote,
+    now,
+  });
 }
 
 export function applyNextRoyalRumbleRound(
@@ -699,10 +1116,71 @@ export function recoverRoyalRumbleAfterPlayerRemoval(
   royalRumbleGame: RoyalRumbleGameState;
   scores?: Record<string, number>;
 } | null {
-  if (game.phase !== 'writing') return null;
   const players = room.players ?? {};
   const playerIds = Object.keys(players);
   if (playerIds.length === 0) return null;
+
+  if (game.phase === 'review' && game.roundSummary?.activeVote) {
+    const activeVote = game.roundSummary.activeVote;
+    if (!players[activeVote.targetPlayerId]) {
+      return {
+        royalRumbleGame: {
+          ...game,
+          roundSummary: {
+            ...game.roundSummary,
+            activeVote: null,
+          },
+        },
+      };
+    }
+    const remainingEligible = activeVote.eligibleVoterIds.filter((vid) =>
+      Boolean(players[vid]),
+    );
+    if (remainingEligible.length === 0) {
+      return {
+        royalRumbleGame: {
+          ...game,
+          roundSummary: {
+            ...game.roundSummary,
+            activeVote: null,
+          },
+        },
+      };
+    }
+    if (remainingEligible.length !== activeVote.eligibleVoterIds.length) {
+      const cleanedVotes: Record<string, RoyalRumbleVoteChoice> = {};
+      for (const vid of remainingEligible) {
+        if (activeVote.votes?.[vid]) {
+          cleanedVotes[vid] = activeVote.votes[vid];
+        }
+      }
+      const patchedGame: RoyalRumbleGameState = {
+        ...game,
+        roundSummary: {
+          ...game.roundSummary,
+          activeVote: {
+            ...activeVote,
+            eligibleVoterIds: remainingEligible,
+            votes: cleanedVotes,
+          },
+        },
+      };
+      const allVoted = remainingEligible.every((vid) => Boolean(cleanedVotes[vid]));
+      if (allVoted) {
+        return applyRoyalRumbleHostJudge(
+          room,
+          patchedGame,
+          room.hostId,
+          { type: 'resolve-vote' },
+          Date.now(),
+        );
+      }
+      return { royalRumbleGame: patchedGame };
+    }
+    return null;
+  }
+
+  if (game.phase !== 'writing') return null;
 
   // Clean up answers from removed players
   const cleanedAnswers: Record<string, RoyalRumbleAnswer> = {};
@@ -763,6 +1241,23 @@ export function normalizeRoyalRumbleGame(
     ? g.promptDeck.filter(Boolean)
     : [g.currentPrompt];
 
+  const rawActiveVote = g.roundSummary?.activeVote;
+  const normalizedActiveVote: RoyalRumbleDisputeVote | null =
+    rawActiveVote && typeof rawActiveVote === 'object' && rawActiveVote.id
+      ? {
+          ...rawActiveVote,
+          eligibleVoterIds: Array.isArray(rawActiveVote.eligibleVoterIds)
+            ? rawActiveVote.eligibleVoterIds.filter(Boolean)
+            : [],
+          votes:
+            rawActiveVote.votes && typeof rawActiveVote.votes === 'object'
+              ? rawActiveVote.votes
+              : {},
+          startedAt: Number(rawActiveVote.startedAt) || Date.now(),
+          endsAt: Number(rawActiveVote.endsAt) || Date.now(),
+        }
+      : null;
+
   const roundSummary = g.roundSummary
     ? {
         ...g.roundSummary,
@@ -770,6 +1265,7 @@ export function normalizeRoyalRumbleGame(
           ? g.roundSummary.entries
           : [],
         lastHostAction: g.roundSummary.lastHostAction ?? null,
+        activeVote: normalizedActiveVote,
       }
     : null;
 
@@ -807,6 +1303,10 @@ export function normalizeRoyalRumbleGame(
     duplicateCounts:
       g.duplicateCounts && typeof g.duplicateCounts === 'object'
         ? g.duplicateCounts
+        : {},
+    objectionsUsedByPlayer:
+      g.objectionsUsedByPlayer && typeof g.objectionsUsedByPlayer === 'object'
+        ? g.objectionsUsedByPlayer
         : {},
     startedAt: Number(g.startedAt) || Date.now(),
   };

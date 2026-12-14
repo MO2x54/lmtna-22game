@@ -49,7 +49,9 @@ import {
 import { GAMES, getGameById } from '../data/games';
 import {
   buildExceedsMaxPlayersMessage,
+  formatGamePlayersRange,
   getMaxPlayersForGame,
+  isUnlimitedMaxPlayers,
 } from '../lib/gamePlayerLimits';
 import {
   DEFAULT_MEEN_SETTINGS,
@@ -1578,7 +1580,9 @@ export function LobbyScreen({
                     exceedsMaxPlayers ? 'text-amber-300' : 'text-slate-400'
                   }`}
                 >
-                  ({players.length} / {maxPlayersForSelectedGame})
+                  {isUnlimitedMaxPlayers(maxPlayersForSelectedGame)
+                    ? `(${players.length} · مفتوح)`
+                    : `(${players.length} / ${maxPlayersForSelectedGame})`}
                 </span>
                 {awayHumanCount > 0 && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-[11px] font-bold text-amber-300 tabular-nums whitespace-nowrap">
@@ -2392,9 +2396,7 @@ export function LobbyScreen({
                         <div className="flex items-center justify-between gap-1 sm:gap-2 pt-1.5 sm:pt-2 border-t border-white/[0.07] min-w-0">
                           <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] text-slate-400 tabular-nums min-w-0">
                             <span className="whitespace-nowrap">
-                              <bdi dir="ltr">
-                                {game.minPlayers}–{game.maxPlayers}
-                              </bdi>
+                              <bdi dir="ltr">{formatGamePlayersRange(game)}</bdi>
                               <span className="hidden min-[380px]:inline"> لاعبين</span>
                             </span>
                             <span className="hidden sm:inline" aria-hidden="true">
@@ -2501,10 +2503,10 @@ export function LobbyScreen({
             {isCodenamesSelected && (
               <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 space-y-2">
                 <p className="font-display font-bold text-sm text-white">
-                  توزيع الفرق (٤ إلى ١٠ لاعبين)
+                  توزيع الفرق (عدد مفتوح)
                 </p>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  عند الضغط على «ابدأ اللعبة» ستنتقلون لشاشة اختيار الفريقين (الأحمر والأزرق) وتعيين قائد الشفرات لكل فريق قبل كشف اللوحة.
+                  عند الضغط على «ابدأ اللعبة» ستنتقلون لشاشة اختيار الفريقين (الأحمر والأزرق) وتعيين قائد الشفرات لكل فريق قبل كشف اللوحة، بدون حد أقصى لعدد اللاعبين ودون اشتراط تساوي الفريقين.
                 </p>
               </div>
             )}

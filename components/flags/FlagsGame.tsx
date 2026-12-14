@@ -132,15 +132,55 @@ export function FlagsGame({
       ? Math.max(0, Math.min(1, remainingMs / totalMs))
       : 0;
 
-  // Auto-reveal when countdown reaches zero (driven by Host)
+  const typedCountryRef = useRef(typedCountry);
+  typedCountryRef.current = typedCountry;
+  const autoSubmittedRoundRef = useRef<string | null>(null);
+
+  // Auto-submit non-empty typed answer right before timer hits zero
+  useEffect(() => {
+    if (game.phase !== 'question' || !game.questionEndsAt || !isTypingRound || hasAnswered) {
+      return;
+    }
+    if (remainingMs > 350) return;
+    const key = `${game.roundNumber}:${game.questionEndsAt}`;
+    if (autoSubmittedRoundRef.current === key) return;
+    autoSubmittedRoundRef.current = key;
+    const trimmed = typedCountryRef.current.trim();
+    if (!trimmed) return;
+    void onSubmitAnswer({ text: trimmed });
+  }, [
+    game.phase,
+    game.questionEndsAt,
+    game.roundNumber,
+    hasAnswered,
+    isTypingRound,
+    onSubmitAnswer,
+    remainingMs,
+  ]);
+
+  // Auto-reveal when countdown reaches zero (driven by Host with grace window for auto-submits)
   useEffect(() => {
     if (!isHost || game.phase !== 'question' || !game.questionEndsAt) return;
     if (remainingMs > 0) return;
     const key = `${game.roundNumber}:${game.questionEndsAt}`;
     if (autoRevealRoundRef.current === key) return;
-    autoRevealRoundRef.current = key;
-    void onRevealRound();
-  }, [isHost, game.phase, game.questionEndsAt, game.roundNumber, remainingMs, onRevealRound]);
+
+    const timer = window.setTimeout(() => {
+      if (autoRevealRoundRef.current === key) return;
+      autoRevealRoundRef.current = key;
+      void onRevealRound();
+    }, isTypingRound ? 500 : 120);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    isHost,
+    game.phase,
+    game.questionEndsAt,
+    game.roundNumber,
+    isTypingRound,
+    remainingMs,
+    onRevealRound,
+  ]);
 
   // Keyboard shortcuts 1..4 in choices mode
   useEffect(() => {

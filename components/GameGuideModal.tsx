@@ -80,7 +80,9 @@ export function GameGuideModal({
                     <span aria-hidden="true">·</span>
                     <span className="whitespace-nowrap">
                       <bdi dir="ltr">
-                        {game.minPlayers}–{game.maxPlayers}
+                        {game.unlimitedMaxPlayers
+                          ? `${game.minPlayers}+`
+                          : `${game.minPlayers}–${game.maxPlayers}`}
                       </bdi>{' '}
                       لاعبين
                     </span>

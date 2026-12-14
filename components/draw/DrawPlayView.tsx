@@ -141,27 +141,73 @@ export function DrawPlayView({
     }
   }, [isDrawer, game.turnIndex]);
 
-  // Synced countdown ticker
+  const guessDraftRef = useRef(guessInput);
+  guessDraftRef.current = guessInput;
+  const autoSubmittedTurnRef = useRef<string | null>(null);
+
+  // Synced countdown ticker + auto-submit typed guess right before expiry
   useEffect(() => {
     if (!game.turnEndsAt) {
       setRemainingSec(0);
       return;
     }
 
+    let endGraceTimer: number | null = null;
+    const turnKey = `${game.turnIndex}:${game.turnEndsAt}`;
+
     const tick = () => {
-      const left = Math.max(0, Math.ceil((game.turnEndsAt! - Date.now()) / 1000));
+      const remMs = Math.max(0, game.turnEndsAt! - Date.now());
+      const left = Math.ceil(remMs / 1000);
       setRemainingSec(left);
 
-      if (left === 0 && isHost && autoEndedTurnRef.current !== game.turnIndex) {
-        autoEndedTurnRef.current = game.turnIndex;
-        onEndTurn();
+      if (
+        remMs <= 350 &&
+        !isDrawer &&
+        !hasGuessedCorrectly &&
+        autoSubmittedTurnRef.current !== turnKey
+      ) {
+        autoSubmittedTurnRef.current = turnKey;
+        const trimmed = guessDraftRef.current.trim();
+        if (trimmed) {
+          setGuessInput('');
+          void Promise.resolve(onSubmitGuess(trimmed)).catch(() => {
+            // Ignore errors on auto-submit
+          });
+        }
+      }
+
+      if (
+        remMs <= 0 &&
+        isHost &&
+        autoEndedTurnRef.current !== game.turnIndex &&
+        endGraceTimer === null
+      ) {
+        endGraceTimer = window.setTimeout(() => {
+          endGraceTimer = null;
+          if (autoEndedTurnRef.current === game.turnIndex) return;
+          autoEndedTurnRef.current = game.turnIndex;
+          onEndTurn();
+        }, 550);
       }
     };
 
     tick();
-    const id = window.setInterval(tick, 250);
-    return () => window.clearInterval(id);
-  }, [game.turnEndsAt, game.turnIndex, isHost, onEndTurn]);
+    const id = window.setInterval(tick, 200);
+    return () => {
+      window.clearInterval(id);
+      if (endGraceTimer !== null) {
+        window.clearTimeout(endGraceTimer);
+      }
+    };
+  }, [
+    game.turnEndsAt,
+    game.turnIndex,
+    hasGuessedCorrectly,
+    isDrawer,
+    isHost,
+    onEndTurn,
+    onSubmitGuess,
+  ]);
 
   // Clear private close-guess hints whenever turn changes or player solves the word
   useEffect(() => {

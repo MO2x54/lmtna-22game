@@ -300,8 +300,12 @@ function drawCardsFromDeck(
   return { drawn, nextDrawPile: pool, nextDiscardPile: discard };
 }
 
-function makeActionId(): string {
-  return `ua_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+export function makeUnoActionId(): string {
+  return `ua_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function makeActionId(forcedActionId?: string): string {
+  return forcedActionId || makeUnoActionId();
 }
 
 function pushRecentAction(
@@ -309,7 +313,8 @@ function pushRecentAction(
   action: UnoLastAction,
 ): UnoLastAction[] {
   const list = Array.isArray(prev) ? prev : [];
-  return [...list.slice(-3), action];
+  const deduped = list.filter((entry) => entry.id !== action.id);
+  return [...deduped.slice(-3), action];
 }
 
 function getPlayerName(players: Record<string, Player>, id: string): string {
@@ -484,6 +489,7 @@ export function applyUnoPlayCard(
   cardId: string,
   chosenColor?: UnoColor,
   declareUno?: boolean,
+  forcedActionId?: string,
 ): { unoGame: UnoGameState; scores: Record<string, number> } {
   const baseScores = { ...(room.scores ?? {}) };
   if (game.phase !== 'playing') {
@@ -577,8 +583,9 @@ export function applyUnoPlayCard(
     }
 
     const handCounts = computeHandCounts(activeOrder, nextHands);
+    const resolvedActionId = makeActionId(forcedActionId);
     const winAction: UnoLastAction = {
-      id: makeActionId(),
+      id: resolvedActionId,
       type: 'win',
       actorId,
       card,
@@ -630,6 +637,7 @@ export function applyUnoPlayCard(
     nextUnoCalledBy[actorId] = false;
   }
 
+  const resolvedActionId = makeActionId(forcedActionId);
   let steps = 1;
   let targetId: string | null = null;
   let nextPendingDrawCount = 0;
@@ -689,7 +697,7 @@ export function applyUnoPlayCard(
       steps = 2;
       message = `${actorName} رمى +2!`;
       extraRecentActions.push({
-        id: makeActionId(),
+        id: `${resolvedActionId}_fd`,
         type: 'draw',
         actorId: targetId,
         count: totalPenalty,
@@ -736,7 +744,7 @@ export function applyUnoPlayCard(
       steps = 2;
       message = `${actorName} رمى +4 واختار ${UNO_COLOR_LABELS_AR[nextColor]}!`;
       extraRecentActions.push({
-        id: makeActionId(),
+        id: `${resolvedActionId}_fd`,
         type: 'draw',
         actorId: targetId,
         count: totalPenalty,
@@ -772,7 +780,7 @@ export function applyUnoPlayCard(
           : undefined);
 
   const playAction: UnoLastAction = {
-    id: makeActionId(),
+    id: resolvedActionId,
     type: actionType,
     actorId,
     targetId,
@@ -823,6 +831,7 @@ export function applyUnoDrawCard(
   room: RoomState,
   game: UnoGameState,
   actorId: string,
+  forcedActionId?: string,
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
   const activeOrder = getActiveUnoTurnOrder(room.players, game);
@@ -872,7 +881,7 @@ export function applyUnoDrawCard(
       room.players,
     );
     const stackDrawAction: UnoLastAction = {
-      id: makeActionId(),
+      id: makeActionId(forcedActionId),
       type: 'draw',
       actorId,
       count: pendingDrawCount,
@@ -943,7 +952,7 @@ export function applyUnoDrawCard(
 
   if (playableImmediately) {
     const drawPlayableAction: UnoLastAction = {
-      id: makeActionId(),
+      id: makeActionId(forcedActionId),
       type: 'draw',
       actorId,
       count: 1,
@@ -979,7 +988,7 @@ export function applyUnoDrawCard(
   );
 
   const drawPassAction: UnoLastAction = {
-    id: makeActionId(),
+    id: makeActionId(forcedActionId),
     type: 'draw',
     actorId,
     count: 1,
@@ -1012,6 +1021,7 @@ export function applyUnoPassAfterDraw(
   room: RoomState,
   game: UnoGameState,
   actorId: string,
+  forcedActionId?: string,
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
   const activeOrder = getActiveUnoTurnOrder(room.players, game);
@@ -1031,7 +1041,7 @@ export function applyUnoPassAfterDraw(
     room.players,
   );
   const passAction: UnoLastAction = {
-    id: makeActionId(),
+    id: makeActionId(forcedActionId),
     type: 'pass',
     actorId,
     message: `${getPlayerName(room.players, actorId)} احتفظ بالكرت وتخطى الدور`,
@@ -1054,6 +1064,7 @@ export function applyUnoTimeoutTurn(
   room: RoomState,
   game: UnoGameState,
   now = Date.now(),
+  forcedActionId?: string,
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
   if (!game.turnEndsAt || now < game.turnEndsAt) return game;
@@ -1075,7 +1086,7 @@ export function applyUnoTimeoutTurn(
 
   if (game.pendingDrawnCardId) {
     const timeoutPassAction: UnoLastAction = {
-      id: makeActionId(),
+      id: makeActionId(forcedActionId),
       type: 'timeout',
       actorId,
       message: `انتهى وقت ${actorName}! تم تمرير الدور تلقائياً`,
@@ -1112,7 +1123,7 @@ export function applyUnoTimeoutTurn(
   const handCounts = computeHandCounts(activeOrder, nextHands);
 
   const timeoutDrawAction: UnoLastAction = {
-    id: makeActionId(),
+    id: makeActionId(forcedActionId),
     type: 'timeout',
     actorId,
     count: drawCount,
@@ -1153,6 +1164,7 @@ export function applyUnoCall(
   room: RoomState,
   game: UnoGameState,
   actorId: string,
+  forcedActionId?: string,
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
   const activeOrder = getActiveUnoTurnOrder(room.players, game);
@@ -1178,7 +1190,7 @@ export function applyUnoCall(
 
   const now = Date.now();
   const unoAction: UnoLastAction = {
-    id: makeActionId(),
+    id: makeActionId(forcedActionId),
     type: 'uno',
     actorId,
     message: `${getPlayerName(room.players, actorId)} صاح: أونو!`,
@@ -1202,6 +1214,7 @@ export function applyUnoCatchPenalty(
   game: UnoGameState,
   catcherId: string,
   targetId?: string,
+  forcedActionId?: string,
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
   const activeOrder = getActiveUnoTurnOrder(room.players, game);
@@ -1233,7 +1246,7 @@ export function applyUnoCatchPenalty(
   const handCounts = computeHandCounts(activeOrder, nextHands);
   const now = Date.now();
   const catchAction: UnoLastAction = {
-    id: makeActionId(),
+    id: makeActionId(forcedActionId),
     type: 'uno-penalty',
     actorId: catcherId,
     targetId: vulnerableId,

@@ -207,6 +207,45 @@ export function BuzzerGame({
       (game.phase === 'open-buzz' || game.phase === 'answering'),
   );
 
+  const typedAnswerRef = useRef(typedAnswer);
+  typedAnswerRef.current = typedAnswer;
+  const autoSubmittedBuzzerKeyRef = useRef<string | null>(null);
+
+  // Auto-submit non-empty typed answer right before the answering timer expires
+  useEffect(() => {
+    if (
+      game.phase !== 'answering' ||
+      !isMyAnswerTurn ||
+      !isTypingRound ||
+      !activeDeadline ||
+      isSubmittingText
+    ) {
+      return;
+    }
+    if (rawRemainingMs > 350) return;
+    const key = `${game.roundNumber}:${game.activeBuzzerId ?? ''}:${activeDeadline}`;
+    if (autoSubmittedBuzzerKeyRef.current === key) return;
+    autoSubmittedBuzzerKeyRef.current = key;
+
+    const clean = typedAnswerRef.current.trim();
+    if (!clean) return;
+    setIsSubmittingText(true);
+    setTypedAnswer('');
+    void Promise.resolve(onSubmitAnswer({ text: clean })).finally(() => {
+      setIsSubmittingText(false);
+    });
+  }, [
+    activeDeadline,
+    game.activeBuzzerId,
+    game.phase,
+    game.roundNumber,
+    isMyAnswerTurn,
+    isSubmittingText,
+    isTypingRound,
+    onSubmitAnswer,
+    rawRemainingMs,
+  ]);
+
   useEffect(() => {
     const noEligibleLeft =
       game.phase === 'open-buzz' && remainingEligibleCount === 0;
@@ -221,14 +260,33 @@ export function BuzzerGame({
     if (prev && prev.key === guardKey && clockNow - prev.at < 1200) {
       return;
     }
-    timeoutGuardRef.current = { key: guardKey, at: clockNow };
-    void onResolveTimeout();
+
+    const graceMs =
+      isExpired && game.phase === 'answering' && isTypingRound ? 550 : 0;
+    if (graceMs === 0) {
+      timeoutGuardRef.current = { key: guardKey, at: clockNow };
+      void onResolveTimeout();
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const nowTick = getServerNow();
+      const latestPrev = timeoutGuardRef.current;
+      if (latestPrev && latestPrev.key === guardKey && nowTick - latestPrev.at < 1200) {
+        return;
+      }
+      timeoutGuardRef.current = { key: guardKey, at: nowTick };
+      void onResolveTimeout();
+    }, graceMs);
+
+    return () => window.clearTimeout(timer);
   }, [
     activeDeadline,
     rawRemainingMs,
     remainingEligibleCount,
     isHost,
     isMyAnswerTurn,
+    isTypingRound,
     game.roundNumber,
     game.phase,
     onResolveTimeout,

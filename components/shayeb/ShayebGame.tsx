@@ -330,6 +330,15 @@ export function ShayebGame({
   const [isDropZoneActive, setIsDropZoneActive] = useState(false);
   const [pairHint, setPairHint] = useState<string | null>(null);
 
+  // Clear all transient hand selection/hints whenever a fresh Shayeb game starts
+  useEffect(() => {
+    setIsBusy(false);
+    setSelectedCardId(null);
+    setDraggedCardId(null);
+    setIsDropZoneActive(false);
+    setPairHint(null);
+  }, [game.startedAt]);
+
   const playersMap = useMemo(() => {
     const map: Record<string, Player> = {};
     for (const p of players) map[p.id] = p;
@@ -467,7 +476,7 @@ export function ShayebGame({
       await onDropPair(cardIds);
       sound.correct();
     } finally {
-      window.setTimeout(() => setIsBusy(false), 200);
+      window.setTimeout(() => setIsBusy(false), 110);
     }
   };
 
@@ -832,6 +841,11 @@ export function ShayebGame({
                 <span>إنزال</span>
               </button>
             ))}
+            {availablePairs.length > 2 && (
+              <span className="text-[10px] sm:text-xs font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-400/30 rounded-lg px-2 py-0.5 tabular-nums whitespace-nowrap">
+                +{availablePairs.length - 2} أزواج
+              </span>
+            )}
           </div>
         </div>
 

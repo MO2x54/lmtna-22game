@@ -265,7 +265,13 @@ export function CodenamesBoard({
     return () => window.removeEventListener('mousedown', handleOutside);
   }, [countPickerOpen]);
 
-  // Optional Turn Timer tick + host auto-end on timeout
+  const clueWordRef = useRef(clueWord);
+  clueWordRef.current = clueWord;
+  const clueCountRef = useRef(clueCount);
+  clueCountRef.current = clueCount;
+  const autoSubmittedClueTurnRef = useRef<string | null>(null);
+
+  // Optional Turn Timer tick + auto-submit typed clue + host auto-end on timeout
   useEffect(() => {
     if (!settings.timerEnabled || !game.turnStartedAt || game.phase !== 'playing') {
       setSecondsLeft(null);
@@ -273,20 +279,58 @@ export function CodenamesBoard({
     }
 
     const turnKey = `${game.roundNumber}-${game.turnNumber}-${game.turnStage}-${game.turnStartedAt}`;
+    const turnEndsAt = game.turnStartedAt + settings.turnDurationSec * 1000;
+    let endGraceTimer: number | null = null;
+
     const updateRemaining = () => {
-      const elapsedSec = Math.floor((Date.now() - (game.turnStartedAt ?? Date.now())) / 1000);
-      const rem = Math.max(0, settings.turnDurationSec - elapsedSec);
+      const remMs = Math.max(0, turnEndsAt - Date.now());
+      const rem = Math.ceil(remMs / 1000);
       setSecondsLeft(rem);
 
-      if (rem === 0 && isHost && timedOutTurnKeyRef.current !== turnKey) {
-        timedOutTurnKeyRef.current = turnKey;
-        onEndTurn(true);
+      if (
+        remMs <= 350 &&
+        canGiveClue &&
+        autoSubmittedClueTurnRef.current !== turnKey
+      ) {
+        autoSubmittedClueTurnRef.current = turnKey;
+        const trimmed = clueWordRef.current.trim();
+        if (trimmed && !/\s/.test(trimmed)) {
+          setLocalError(null);
+          onSubmitClue(trimmed, clueCountRef.current);
+          setClueWord('');
+          setCountPickerOpen(false);
+        }
+      }
+
+      if (
+        remMs <= 0 &&
+        isHost &&
+        timedOutTurnKeyRef.current !== turnKey &&
+        endGraceTimer === null
+      ) {
+        const graceMs = game.turnStage === 'giving-clue' ? 550 : 0;
+        if (graceMs === 0) {
+          timedOutTurnKeyRef.current = turnKey;
+          onEndTurn(true);
+        } else {
+          endGraceTimer = window.setTimeout(() => {
+            endGraceTimer = null;
+            if (timedOutTurnKeyRef.current === turnKey) return;
+            timedOutTurnKeyRef.current = turnKey;
+            onEndTurn(true);
+          }, graceMs);
+        }
       }
     };
 
     updateRemaining();
-    const id = window.setInterval(updateRemaining, 400);
-    return () => window.clearInterval(id);
+    const id = window.setInterval(updateRemaining, 250);
+    return () => {
+      window.clearInterval(id);
+      if (endGraceTimer !== null) {
+        window.clearTimeout(endGraceTimer);
+      }
+    };
   }, [
     settings.timerEnabled,
     settings.turnDurationSec,
@@ -295,7 +339,9 @@ export function CodenamesBoard({
     game.roundNumber,
     game.turnNumber,
     game.turnStage,
+    canGiveClue,
     isHost,
+    onSubmitClue,
     onEndTurn,
   ]);
 
