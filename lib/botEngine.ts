@@ -71,12 +71,15 @@ import {
   getActiveDominoTurnPlayerId,
 } from './dominoEngine';
 import {
+  applyFinishShayebInitialDiscard,
   applyShayebDraw,
   applyShayebDropPair,
+  applyShayebInitialReady,
+  applyShayebPassTurn,
   chooseBotShayebDrawIndex,
-  findNextShayebTurnId,
   findShayebPairsInHand,
   getActiveShayebTurnPlayerId,
+  getEffectiveShayebTurnStage,
 } from './shayebEngine';
 import {
   applyUnoCall,
@@ -949,6 +952,22 @@ export function hasPendingBotAction(room: RoomState | null): boolean {
 
   if (room.selectedGameId === 'shayeb' && room.shayebGame) {
     const game = room.shayebGame;
+    if (game.phase === 'initial-discard') {
+      const readyIds = game.initialReadyIds ?? [];
+      const anyBotHasPairsOrNotReady = game.turnOrder.some((pid) => {
+        if (!isAutomatedPlayer(players[pid])) return false;
+        const pairs = findShayebPairsInHand(game.hands[pid] ?? []);
+        return pairs.length > 0 || !readyIds.includes(pid);
+      });
+      if (anyBotHasPairsOrNotReady) return true;
+      if (
+        typeof game.initialDiscardEndsAt === 'number' &&
+        Date.now() >= game.initialDiscardEndsAt
+      ) {
+        return true;
+      }
+      return false;
+    }
     if (game.phase !== 'playing') return false;
     const activeId = getActiveShayebTurnPlayerId(players, game);
     return Boolean(activeId && isAutomatedPlayer(players[activeId]));
@@ -1979,16 +1998,14 @@ export function applySingleBotTick(room: RoomState): {
   // ---------------- 12) SHAYEB (الشايب) ----------------
   if (room.selectedGameId === 'shayeb' && room.shayebGame) {
     const game = room.shayebGame;
-    if (game.phase !== 'playing') return { changed: false, nextRoom: room };
 
-    const activeId = getActiveShayebTurnPlayerId(players, game);
-
-    // If the active player is a bot, prioritize its pair drops and draw move
-    if (activeId && isAutomatedPlayer(players[activeId])) {
-      const pairs = findShayebPairsInHand(game.hands[activeId] ?? []);
-      if (pairs.length > 0) {
-        const [c1, c2] = pairs[0];
-        const resolved = applyShayebDropPair(room, game, activeId, [c1.id, c2.id]);
+    // Grace period: bots drop their initial matching pairs one by one, then mark ready
+    if (game.phase === 'initial-discard') {
+      if (
+        typeof game.initialDiscardEndsAt === 'number' &&
+        Date.now() >= game.initialDiscardEndsAt
+      ) {
+        const resolved = applyFinishShayebInitialDiscard(room, game);
         if (resolved.shayebGame !== game) {
           return {
             changed: true,
@@ -2002,32 +2019,84 @@ export function applySingleBotTick(room: RoomState): {
         }
       }
 
-      if ((game.turnStage ?? 'draw') === 'discard-pair') {
-        const nextTurnId = findNextShayebTurnId(
-          players,
-          game.turnOrder,
-          game.hands,
-          activeId,
-        );
-        return {
-          changed: true,
-          nextRoom: {
-            ...room,
-            shayebGame: {
-              ...game,
-              currentTurnId: nextTurnId,
-              turnStage: 'draw',
-              turnCount: game.turnCount + 1,
-            },
-            updatedAt: Date.now(),
-          },
-        };
+      for (const pid of game.turnOrder) {
+        if (!isAutomatedPlayer(players[pid])) continue;
+        const pairs = findShayebPairsInHand(game.hands[pid] ?? []);
+        if (pairs.length > 0) {
+          const [c1, c2] = pairs[0];
+          const resolved = applyShayebDropPair(room, game, pid, [c1.id, c2.id]);
+          if (resolved.shayebGame !== game) {
+            return {
+              changed: true,
+              nextRoom: {
+                ...room,
+                shayebGame: resolved.shayebGame,
+                scores: resolved.scores,
+                updatedAt: Date.now(),
+              },
+            };
+          }
+        }
       }
 
+      const readyIds = game.initialReadyIds ?? [];
+      for (const pid of game.turnOrder) {
+        if (!isAutomatedPlayer(players[pid])) continue;
+        if (!readyIds.includes(pid)) {
+          const resolved = applyShayebInitialReady(room, game, pid);
+          if (resolved.shayebGame !== game) {
+            return {
+              changed: true,
+              nextRoom: {
+                ...room,
+                shayebGame: resolved.shayebGame,
+                scores: resolved.scores,
+                updatedAt: Date.now(),
+              },
+            };
+          }
+        }
+      }
+
+      return { changed: false, nextRoom: room };
+    }
+
+    if (game.phase !== 'playing') return { changed: false, nextRoom: room };
+
+    const activeId = getActiveShayebTurnPlayerId(players, game);
+    if (!activeId || !isAutomatedPlayer(players[activeId])) {
+      return { changed: false, nextRoom: room };
+    }
+
+    const stage = getEffectiveShayebTurnStage(game, activeId);
+
+    // Stage 1: strictly draw 1 card first
+    if (stage === 'draw') {
       const difficulty = getEffectiveBotDifficulty(players[activeId]);
       const pickIdx = chooseBotShayebDrawIndex(game, activeId, difficulty, players);
       if (pickIdx !== null) {
         const resolved = applyShayebDraw(room, game, activeId, pickIdx);
+        if (resolved.shayebGame !== game) {
+          return {
+            changed: true,
+            nextRoom: {
+              ...room,
+              shayebGame: resolved.shayebGame,
+              scores: resolved.scores,
+              updatedAt: Date.now(),
+            },
+          };
+        }
+      }
+      return { changed: false, nextRoom: room };
+    }
+
+    // Stage 2 ('post-draw'): drop any matching pair(s), then pass turn
+    const pairs = findShayebPairsInHand(game.hands[activeId] ?? []);
+    if (pairs.length > 0) {
+      const [c1, c2] = pairs[0];
+      const resolved = applyShayebDropPair(room, game, activeId, [c1.id, c2.id]);
+      if (resolved.shayebGame !== game) {
         return {
           changed: true,
           nextRoom: {
@@ -2040,25 +2109,17 @@ export function applySingleBotTick(room: RoomState): {
       }
     }
 
-    // Also allow any non-active seated bot holding an initial/un-dropped pair to drop it cleanly
-    for (const pid of game.turnOrder) {
-      if (pid === activeId || !isAutomatedPlayer(players[pid])) continue;
-      const pairs = findShayebPairsInHand(game.hands[pid] ?? []);
-      if (pairs.length > 0) {
-        const [c1, c2] = pairs[0];
-        const resolved = applyShayebDropPair(room, game, pid, [c1.id, c2.id]);
-        if (resolved.shayebGame !== game) {
-          return {
-            changed: true,
-            nextRoom: {
-              ...room,
-              shayebGame: resolved.shayebGame,
-              scores: resolved.scores,
-              updatedAt: Date.now(),
-            },
-          };
-        }
-      }
+    const passed = applyShayebPassTurn(room, game, activeId);
+    if (passed.shayebGame !== game) {
+      return {
+        changed: true,
+        nextRoom: {
+          ...room,
+          shayebGame: passed.shayebGame,
+          scores: passed.scores,
+          updatedAt: Date.now(),
+        },
+      };
     }
 
     return { changed: false, nextRoom: room };

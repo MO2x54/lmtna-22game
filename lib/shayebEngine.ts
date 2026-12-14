@@ -5,11 +5,22 @@ import type {
   ShayebCard,
   ShayebGameState,
   ShayebRank,
+  ShayebRoundHistoryEntry,
   ShayebSuit,
+  ShayebTurnStage,
 } from '../types/game';
 
 export const SHAYEB_MIN_PLAYERS = 2;
-export const SHAYEB_MAX_PLAYERS = 12;
+export const SHAYEB_MAX_PLAYERS = 4;
+export const SHAYEB_TOTAL_ROUNDS = 5;
+export const SHAYEB_INITIAL_DISCARD_SEC = 20;
+
+/**
+ * Exact points per placement for each round:
+ * 1st place: 300, 2nd place: 150, 3rd place: 75, 4th place (شيخ الكبة): 25.
+ */
+export const SHAYEB_WINNER_RANK_POINTS = [300, 150, 75] as const;
+export const SHAYEB_LOSER_POINTS = 25;
 
 const SUITS: ShayebSuit[] = ['spades', 'hearts', 'diamonds', 'clubs'];
 const NON_KING_RANKS: ShayebRank[] = [
@@ -63,7 +74,8 @@ export function sortShayebHand(hand: ShayebCard[]): ShayebCard[] {
 }
 
 /**
- * Standard 52-card deck minus 3 Kings, keeping exactly ONE King ("الشايب") => 49 cards.
+ * Standard 52-card deck without jokers, removing 3 Kings (Spades, Diamonds, Clubs)
+ * and keeping ONLY the King of Hearts ("شيخ الكبة" / "شايب الكبة") => 49 cards.
  */
 export function createShuffledShayebDeck(): ShayebCard[] {
   const deck: ShayebCard[] = [];
@@ -76,10 +88,10 @@ export function createShuffledShayebDeck(): ShayebCard[] {
       });
     }
   }
-  // Keep King of Spades as the single unique "الشايب" card
+  // Keep ONLY King of Hearts (K♥) as "شيخ الكبة"
   deck.push({
-    id: 'sh_K_spades',
-    suit: 'spades',
+    id: 'sh_K_hearts',
+    suit: 'hearts',
     rank: 'K',
     isShayeb: true,
   });
@@ -87,9 +99,8 @@ export function createShuffledShayebDeck(): ShayebCard[] {
 }
 
 /**
- * Strips all matching rank pairs from a hand, returning the remaining unpaired cards
- * in randomized order (so the Shayeb isn't always pinned to the last hidden slot!)
- * and all removed pairs (guaranteed never to pair the single Shayeb King).
+ * Strips all matching rank pairs (regardless of suit) from a hand, returning the
+ * remaining unpaired cards in randomized order and all removed pairs (never pairing K♥).
  */
 export function stripMatchingPairsFromHand(hand: ShayebCard[]): {
   remaining: ShayebCard[];
@@ -124,7 +135,7 @@ export function stripMatchingPairsFromHand(hand: ShayebCard[]): {
 }
 
 /**
- * Finds all matching non-Shayeb pairs currently held in a player's hand.
+ * Finds all matching non-King rank pairs (any suits) currently held in a player's hand.
  */
 export function findShayebPairsInHand(
   hand: ShayebCard[],
@@ -159,22 +170,22 @@ export function getShayebActiveCardHolders(
 }
 
 /**
- * Resolves the effective turn stage, preventing any deadlock if turnStage is
- * 'discard-pair' while the active player holds no matching pairs.
+ * Resolves the effective turn stage during 'playing'.
+ * Strict rule: player starts every turn in 'draw', and after drawing enters 'post-draw'
+ * where they may optionally discard pairs before passing the turn.
  */
 export function getEffectiveShayebTurnStage(
   game: ShayebGameState,
   activeDrawerId: string | null,
-): 'draw' | 'discard-pair' {
-  if (!activeDrawerId || (game.turnStage ?? 'draw') !== 'discard-pair') {
+): ShayebTurnStage {
+  if (!activeDrawerId || game.phase !== 'playing') {
     return 'draw';
   }
-  const pairs = findShayebPairsInHand(game.hands[activeDrawerId] ?? []);
-  return pairs.length > 0 ? 'discard-pair' : 'draw';
+  return game.turnStage === 'post-draw' ? 'post-draw' : 'draw';
 }
 
 /**
- * Resolves the active drawer's ID (preferring present players with >= 1 card).
+ * Resolves the active turn player's ID during 'playing'.
  */
 export function getActiveShayebTurnPlayerId(
   players: Record<string, Player>,
@@ -211,7 +222,7 @@ export function getShayebDonorPlayerId(
 
   const drawerIdx = activeHolders.indexOf(drawerId);
   if (drawerIdx < 0) {
-    return activeHolders[0] === drawerId ? activeHolders[1] ?? null : activeHolders[0];
+    return activeHolders[0] === drawerId ? (activeHolders[1] ?? null) : activeHolders[0];
   }
   const prevIdx = (drawerIdx - 1 + activeHolders.length) % activeHolders.length;
   const donorId = activeHolders[prevIdx];
@@ -236,9 +247,27 @@ export function findNextShayebTurnId(
 }
 
 /**
- * Ensures that when only one holder remains (endgame), any un-dropped valid pairs
- * in the loser's hand are cleanly stripped so the loser strictly finishes holding
- * only the single Shayeb card and discardedCount stays exact.
+ * Finds the first active card holder starting at (and including) targetId.
+ */
+function findFirstActiveHolderFrom(
+  players: Record<string, Player>,
+  turnOrder: string[],
+  hands: Record<string, ShayebCard[]>,
+  targetId: string,
+): string {
+  const startIdx = Math.max(0, turnOrder.indexOf(targetId));
+  for (let offset = 0; offset < turnOrder.length; offset++) {
+    const candidate = turnOrder[(startIdx + offset) % turnOrder.length];
+    if ((hands[candidate]?.length ?? 0) > 0 && players[candidate]) {
+      return candidate;
+    }
+  }
+  return turnOrder.find((id) => (hands[id]?.length ?? 0) > 0) ?? targetId;
+}
+
+/**
+ * Ensures that when only one holder remains at round end, any un-dropped valid pairs
+ * in the loser's hand are cleanly stripped so the loser strictly ends holding "شيخ الكبة" (K♥).
  */
 function finalizeShayebLoserHand(
   hands: Record<string, ShayebCard[]>,
@@ -285,6 +314,110 @@ function finalizeShayebLoserHand(
 }
 
 /**
+ * Computes round points (1st: 300, 2nd: 150, 3rd: 75, 4th/شيخ الكبة: 25)
+ * and builds the finalized round-results or 5-round finished state.
+ */
+export function finalizeShayebRound(params: {
+  room: RoomState;
+  game: ShayebGameState;
+  hands: Record<string, ShayebCard[]>;
+  winnersOrder: string[];
+  remainingLoserId: string | null;
+  discardedCount: number;
+  lastDiscardedPair: [ShayebCard, ShayebCard] | null;
+  lastDrawnCardId: string | null;
+  lastMove: ShayebGameState['lastMove'];
+  turnCount: number;
+}): {
+  shayebGame: ShayebGameState;
+  scores: Record<string, number>;
+} {
+  const { room, game } = params;
+  const baseScores = { ...(room.scores ?? {}) };
+
+  const finalized = finalizeShayebLoserHand(
+    params.hands,
+    game.turnOrder,
+    params.remainingLoserId,
+    params.discardedCount,
+    params.lastDiscardedPair,
+  );
+
+  // Ensure every seated player other than the loser appears in winnersOrder
+  const finalWinnersOrder = [...params.winnersOrder];
+  for (const pid of game.turnOrder) {
+    if (pid !== finalized.loserId && !finalWinnersOrder.includes(pid)) {
+      finalWinnersOrder.push(pid);
+    }
+  }
+
+  const roundPoints: Record<string, number> = {};
+  finalWinnersOrder.forEach((wid, idx) => {
+    roundPoints[wid] = SHAYEB_WINNER_RANK_POINTS[idx] ?? 75;
+  });
+  if (finalized.loserId) {
+    roundPoints[finalized.loserId] = SHAYEB_LOSER_POINTS;
+  }
+
+  const nextMatchScores: Record<string, number> = { ...(game.matchScores ?? {}) };
+  const nextRoomScores: Record<string, number> = { ...baseScores };
+
+  for (const pid of game.turnOrder) {
+    const earned = roundPoints[pid] ?? 0;
+    nextMatchScores[pid] = (nextMatchScores[pid] ?? 0) + earned;
+    nextRoomScores[pid] = (nextRoomScores[pid] ?? 0) + earned;
+  }
+
+  const historyEntry: ShayebRoundHistoryEntry = {
+    roundNumber: game.roundNumber,
+    dealerId: game.dealerId,
+    starterId: game.starterId,
+    winnersOrder: finalWinnersOrder,
+    loserId: finalized.loserId,
+    roundPoints,
+  };
+
+  const nextRoundHistory = [...(game.roundHistory ?? []), historyEntry];
+  const isFinalRound = game.roundNumber >= game.totalRounds;
+
+  let matchWinnerIds: string[] | undefined;
+  if (isFinalRound) {
+    let bestScore = -Infinity;
+    for (const pid of game.turnOrder) {
+      const score = nextMatchScores[pid] ?? 0;
+      if (score > bestScore) {
+        bestScore = score;
+      }
+    }
+    matchWinnerIds = game.turnOrder.filter(
+      (pid) => (nextMatchScores[pid] ?? 0) === bestScore,
+    );
+  }
+
+  return {
+    shayebGame: {
+      ...game,
+      phase: isFinalRound ? 'finished' : 'round-results',
+      turnStage: 'draw',
+      lastDrawnCardId: params.lastDrawnCardId,
+      initialDiscardEndsAt: null,
+      hands: finalized.hands,
+      discardedCount: finalized.discardedCount,
+      lastDiscardedPair: finalized.lastDiscardedPair,
+      winnersOrder: finalWinnersOrder,
+      loserId: finalized.loserId,
+      roundPoints,
+      matchScores: nextMatchScores,
+      roundHistory: nextRoundHistory,
+      ...(matchWinnerIds ? { matchWinnerIds } : {}),
+      lastMove: params.lastMove,
+      turnCount: params.turnCount,
+    },
+    scores: nextRoomScores,
+  };
+}
+
+/**
  * Prioritizes the room host and connected human players before bots if a room
  * ever exceeds SHAYEB_MAX_PLAYERS, then shuffles the seating order.
  */
@@ -302,11 +435,71 @@ function selectSeatedShayebPlayers(room: RoomState): Player[] {
   return shuffleArray(prioritized.slice(0, SHAYEB_MAX_PLAYERS));
 }
 
-export function createShayebGamePatch(room: RoomState): {
+export interface ShayebContinuationOptions {
+  roundNumber: number;
+  totalRounds: number;
+  turnOrder: string[];
+  prevDealerId: string;
+  matchScores: Record<string, number>;
+  roundHistory: ShayebRoundHistoryEntry[];
+}
+
+export function createShayebGamePatch(
+  room: RoomState,
+  continuation?: ShayebContinuationOptions,
+  nowMs = Date.now(),
+): {
   shayebGame: ShayebGameState;
 } {
-  const activePlayers = selectSeatedShayebPlayers(room);
-  const turnOrder = activePlayers.map((p) => p.id);
+  const players = room.players ?? {};
+  let turnOrder: string[];
+  let roundNumber: number;
+  let totalRounds: number;
+  let dealerIdx: number;
+  let matchScores: Record<string, number>;
+  let roundHistory: ShayebRoundHistoryEntry[];
+
+  if (continuation) {
+    // Keep only players still in the room, preserving original seating circle
+    const presentOrder = continuation.turnOrder.filter((id) => Boolean(players[id]));
+    turnOrder =
+      presentOrder.length >= SHAYEB_MIN_PLAYERS
+        ? presentOrder
+        : selectSeatedShayebPlayers(room).map((p) => p.id);
+    roundNumber = continuation.roundNumber;
+    totalRounds = continuation.totalRounds;
+    const prevDealerIdx = turnOrder.indexOf(continuation.prevDealerId);
+    dealerIdx =
+      turnOrder.length > 0
+        ? prevDealerIdx >= 0
+          ? (prevDealerIdx + 1) % turnOrder.length
+          : 0
+        : 0;
+    matchScores = { ...continuation.matchScores };
+    for (const pid of turnOrder) {
+      if (typeof matchScores[pid] !== 'number') {
+        matchScores[pid] = 0;
+      }
+    }
+    roundHistory = [...continuation.roundHistory];
+  } else {
+    const activePlayers = selectSeatedShayebPlayers(room);
+    turnOrder = activePlayers.map((p) => p.id);
+    roundNumber = 1;
+    totalRounds = SHAYEB_TOTAL_ROUNDS;
+    // Dealer is the last seat so the player to the right of the dealer is seat 0
+    dealerIdx = turnOrder.length > 0 ? turnOrder.length - 1 : 0;
+    matchScores = {};
+    for (const pid of turnOrder) {
+      matchScores[pid] = 0;
+    }
+    roundHistory = [];
+  }
+
+  const dealerId = turnOrder[dealerIdx] ?? turnOrder[0] ?? '';
+  // Player to the right of the dealer receives 13 cards (in 4-player play) and starts first
+  const starterIdx = turnOrder.length > 0 ? (dealerIdx + 1) % turnOrder.length : 0;
+  const starterId = turnOrder[starterIdx] ?? turnOrder[0] ?? '';
 
   const deck = createShuffledShayebDeck();
   const hands: Record<string, ShayebCard[]> = {};
@@ -314,11 +507,12 @@ export function createShayebGamePatch(room: RoomState): {
     hands[pid] = [];
   }
 
-  // Fair round-robin deal of all 49 cards (48 paired + 1 unique Shayeb K♠):
-  // Guarantees every player receives floor(49/N) or ceil(49/N) cards (max difference = 1 card).
+  // Deal all 49 cards round-robin starting with starterIdx (right of dealer):
+  // For 4 players: starter gets 13 cards, the other 3 players each get 12 cards (13 + 12 + 12 + 12 = 49).
+  // No pairs are auto-stripped; players discard initial pairs during the initial-discard grace period.
   if (turnOrder.length > 0) {
     deck.forEach((card, idx) => {
-      const targetPid = turnOrder[idx % turnOrder.length];
+      const targetPid = turnOrder[(starterIdx + idx) % turnOrder.length];
       if (targetPid) {
         hands[targetPid].push(card);
       }
@@ -330,33 +524,156 @@ export function createShayebGamePatch(room: RoomState): {
 
   const remainingHolders = turnOrder.filter((id) => (hands[id]?.length ?? 0) > 0);
   const isAlreadyFinished = remainingHolders.length <= 1;
-  const loserId = isAlreadyFinished ? remainingHolders[0] ?? null : null;
-  const currentTurnId = remainingHolders[0] ?? turnOrder[0] ?? '';
+  const loserId = isAlreadyFinished ? (remainingHolders[0] ?? null) : null;
 
   return {
     shayebGame: {
-      phase: isAlreadyFinished ? 'finished' : 'playing',
+      phase: isAlreadyFinished ? 'finished' : 'initial-discard',
+      roundNumber,
+      totalRounds,
       turnOrder,
-      currentTurnId,
+      dealerId,
+      starterId,
+      currentTurnId: starterId,
       turnStage: 'draw',
       lastDrawnCardId: null,
+      initialDiscardDurationSec: SHAYEB_INITIAL_DISCARD_SEC,
+      initialDiscardEndsAt: isAlreadyFinished
+        ? null
+        : nowMs + SHAYEB_INITIAL_DISCARD_SEC * 1000,
+      initialReadyIds: [],
       hands,
       discardedCount: 0,
       lastDiscardedPair: null,
       winnersOrder: [],
       loserId,
+      roundPoints: {},
+      matchScores,
+      roundHistory,
       lastMove: null,
       turnCount: 0,
-      startedAt: Date.now(),
+      startedAt: nowMs,
     },
   };
 }
 
+/**
+ * Transitions from 'initial-discard' grace period into active 'playing' turns,
+ * starting with starterId (the player to the right of the dealer).
+ */
+export function applyFinishShayebInitialDiscard(
+  room: RoomState,
+  game: ShayebGameState,
+  nowMs = Date.now(),
+): {
+  shayebGame: ShayebGameState;
+  scores: Record<string, number>;
+} {
+  const baseScores = { ...(room.scores ?? {}) };
+  if (game.phase !== 'initial-discard') {
+    return { shayebGame: game, scores: baseScores };
+  }
+
+  const players = room.players ?? {};
+  const remainingHolders = getShayebActiveCardHolders(game, players);
+
+  if (remainingHolders.length <= 1) {
+    return finalizeShayebRound({
+      room,
+      game,
+      hands: game.hands,
+      winnersOrder: game.winnersOrder,
+      remainingLoserId: remainingHolders[0] ?? null,
+      discardedCount: game.discardedCount,
+      lastDiscardedPair: game.lastDiscardedPair,
+      lastDrawnCardId: null,
+      lastMove: game.lastMove,
+      turnCount: game.turnCount,
+    });
+  }
+
+  const firstTurnId = findFirstActiveHolderFrom(
+    players,
+    game.turnOrder,
+    game.hands,
+    game.starterId || game.turnOrder[0] || '',
+  );
+
+  return {
+    shayebGame: {
+      ...game,
+      phase: 'playing',
+      currentTurnId: firstTurnId,
+      turnStage: 'draw',
+      lastDrawnCardId: null,
+      initialDiscardEndsAt: null,
+      startedAt: game.startedAt || nowMs,
+    },
+    scores: baseScores,
+  };
+}
+
+/**
+ * Marks a seated player as ready to start turns during 'initial-discard'.
+ * If every connected seated player is ready, transitions immediately into 'playing'.
+ */
+export function applyShayebInitialReady(
+  room: RoomState,
+  game: ShayebGameState,
+  actorId: string,
+  nowMs = Date.now(),
+): {
+  shayebGame: ShayebGameState;
+  scores: Record<string, number>;
+} {
+  const baseScores = { ...(room.scores ?? {}) };
+  if (game.phase !== 'initial-discard' || !game.turnOrder.includes(actorId)) {
+    return { shayebGame: game, scores: baseScores };
+  }
+
+  const existingReady = game.initialReadyIds ?? [];
+  const nextReadyIds = existingReady.includes(actorId)
+    ? existingReady
+    : [...existingReady, actorId];
+
+  const players = room.players ?? {};
+  const activeSeated = game.turnOrder.filter((id) => Boolean(players[id]));
+  const allReady =
+    activeSeated.length > 0 &&
+    activeSeated.every(
+      (id) => nextReadyIds.includes(id) || (game.hands[id]?.length ?? 0) === 0,
+    );
+
+  const updatedGame: ShayebGameState = {
+    ...game,
+    initialReadyIds: nextReadyIds,
+  };
+
+  if (allReady) {
+    return applyFinishShayebInitialDiscard(room, updatedGame, nowMs);
+  }
+
+  if (nextReadyIds === existingReady) {
+    return { shayebGame: game, scores: baseScores };
+  }
+
+  return {
+    shayebGame: updatedGame,
+    scores: baseScores,
+  };
+}
+
+/**
+ * Active player draws 1 card from the previous active player (donor).
+ * Strict rule: must draw first before being allowed to drop any pair or pass turn.
+ * After drawing, transitions to turnStage: 'post-draw' (without forcing pair drop or auto-passing).
+ */
 export function applyShayebDraw(
   room: RoomState,
   game: ShayebGameState,
   actorId: string,
   cardIndex: number,
+  nowMs = Date.now(),
 ): {
   shayebGame: ShayebGameState;
   scores: Record<string, number>;
@@ -393,7 +710,7 @@ export function applyShayebDraw(
     return { shayebGame: game, scores: baseScores };
   }
 
-  // Keep hands in shuffled order in state so future draws from this player are truly unpredictable
+  // Keep hands shuffled in state so future draws from this player stay unpredictable
   const nextActorHand = shuffleArray([...(game.hands[actorId] ?? []), drawnCard]);
 
   const nextHands: Record<string, ShayebCard[]> = {
@@ -413,94 +730,84 @@ export function applyShayebDraw(
     (id) => (nextHands[id]?.length ?? 0) > 0 && Boolean(players[id]),
   );
 
-  const now = Date.now();
   const moveEvent = {
-    id: `shmv_${now}_${Math.random().toString(36).slice(2, 6)}`,
+    id: `shmv_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+    kind: 'draw' as const,
     drawerId: actorId,
     donorId,
     matchedPair: null,
     drawerFinished: false,
     donorFinished,
-    timestamp: now,
+    timestamp: nowMs,
   };
 
   if (remainingHolders.length <= 1) {
-    const finalized = finalizeShayebLoserHand(
-      nextHands,
-      game.turnOrder,
-      remainingHolders[0] ?? null,
-      game.discardedCount,
-      game.lastDiscardedPair,
-    );
-    const nextRoomScores = { ...baseScores };
-    nextWinnersOrder.forEach((wid, idx) => {
-      const pts = Math.max(10, 25 - idx * 5);
-      nextRoomScores[wid] = (nextRoomScores[wid] ?? 0) + pts;
+    return finalizeShayebRound({
+      room,
+      game,
+      hands: nextHands,
+      winnersOrder: nextWinnersOrder,
+      remainingLoserId: remainingHolders[0] ?? null,
+      discardedCount: game.discardedCount,
+      lastDiscardedPair: game.lastDiscardedPair,
+      lastDrawnCardId: drawnCard.id,
+      lastMove: moveEvent,
+      turnCount: game.turnCount + 1,
     });
-
-    return {
-      shayebGame: {
-        ...game,
-        phase: 'finished',
-        turnStage: 'draw',
-        lastDrawnCardId: drawnCard.id,
-        hands: finalized.hands,
-        discardedCount: finalized.discardedCount,
-        lastDiscardedPair: finalized.lastDiscardedPair,
-        winnersOrder: nextWinnersOrder,
-        loserId: finalized.loserId,
-        lastMove: moveEvent,
-        turnCount: game.turnCount + 1,
-      },
-      scores: nextRoomScores,
-    };
   }
 
-  const hasMatchablePairs = findShayebPairsInHand(nextActorHand).length > 0;
-  if (hasMatchablePairs) {
-    return {
-      shayebGame: {
-        ...game,
-        currentTurnId: actorId,
-        turnStage: 'discard-pair',
-        lastDrawnCardId: drawnCard.id,
-        hands: nextHands,
-        winnersOrder: nextWinnersOrder,
-        lastMove: moveEvent,
-      },
-      scores: baseScores,
-    };
-  }
-
-  const nextTurnId = findNextShayebTurnId(players, game.turnOrder, nextHands, actorId);
-
+  // Always enter 'post-draw' so the active player has their single turn opportunity
+  // to check their hand, optionally drop available pairs, and pass the turn themselves.
   return {
     shayebGame: {
       ...game,
-      currentTurnId: nextTurnId,
-      turnStage: 'draw',
+      currentTurnId: actorId,
+      turnStage: 'post-draw',
       lastDrawnCardId: drawnCard.id,
       hands: nextHands,
       winnersOrder: nextWinnersOrder,
       lastMove: moveEvent,
-      turnCount: game.turnCount + 1,
     },
     scores: baseScores,
   };
 }
 
+/**
+ * Drops a matching-rank pair (any suits, never K♥).
+ * Allowed ONLY in:
+ *  1) phase === 'initial-discard' (any seated player)
+ *  2) phase === 'playing' AND actorId === activeDrawerId AND turnStage === 'post-draw'
+ */
 export function applyShayebDropPair(
   room: RoomState,
   game: ShayebGameState,
   actorId: string,
   cardIds: [string, string],
+  nowMs = Date.now(),
 ): {
   shayebGame: ShayebGameState;
   scores: Record<string, number>;
 } {
   const baseScores = { ...(room.scores ?? {}) };
-  if (game.phase !== 'playing' || !game.turnOrder.includes(actorId)) {
+  if (
+    (game.phase !== 'initial-discard' && game.phase !== 'playing') ||
+    !game.turnOrder.includes(actorId)
+  ) {
     return { shayebGame: game, scores: baseScores };
+  }
+
+  const players = room.players ?? {};
+
+  // During 'playing', strictly enforce: only active turn player AFTER drawing ('post-draw')
+  if (game.phase === 'playing') {
+    const activeDrawerId = getActiveShayebTurnPlayerId(players, game);
+    if (
+      !activeDrawerId ||
+      activeDrawerId !== actorId ||
+      getEffectiveShayebTurnStage(game, activeDrawerId) !== 'post-draw'
+    ) {
+      return { shayebGame: game, scores: baseScores };
+    }
   }
 
   const [id1, id2] = cardIds;
@@ -531,7 +838,6 @@ export function applyShayebDropPair(
     [actorId]: nextActorHand,
   };
 
-  const players = room.players ?? {};
   const nextWinnersOrder = [...game.winnersOrder];
   const drawerFinished = nextActorHand.length === 0;
   if (drawerFinished && !nextWinnersOrder.includes(actorId)) {
@@ -543,15 +849,17 @@ export function applyShayebDropPair(
   );
 
   const matchedPair: [ShayebCard, ShayebCard] = [card1, card2];
-  const now = Date.now();
   const moveEvent = {
-    id: `shmv_${now}_${Math.random().toString(36).slice(2, 6)}`,
+    id: `shmv_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+    kind: (game.phase === 'initial-discard' ? 'initial-drop' : 'drop-pair') as
+      | 'initial-drop'
+      | 'drop-pair',
     drawerId: actorId,
     donorId: actorId,
     matchedPair,
     drawerFinished,
     donorFinished: false,
-    timestamp: now,
+    timestamp: nowMs,
   };
 
   const nextLastDrawnCardId =
@@ -560,75 +868,160 @@ export function applyShayebDropPair(
       : (game.lastDrawnCardId ?? null);
 
   if (remainingHolders.length <= 1) {
-    const finalized = finalizeShayebLoserHand(
-      nextHands,
-      game.turnOrder,
-      remainingHolders[0] ?? null,
-      game.discardedCount + 2,
-      matchedPair,
-    );
-    const nextRoomScores = { ...baseScores };
-    nextWinnersOrder.forEach((wid, idx) => {
-      const pts = Math.max(10, 25 - idx * 5);
-      nextRoomScores[wid] = (nextRoomScores[wid] ?? 0) + pts;
+    return finalizeShayebRound({
+      room,
+      game,
+      hands: nextHands,
+      winnersOrder: nextWinnersOrder,
+      remainingLoserId: remainingHolders[0] ?? null,
+      discardedCount: game.discardedCount + 2,
+      lastDiscardedPair: matchedPair,
+      lastDrawnCardId: nextLastDrawnCardId,
+      lastMove: moveEvent,
+      turnCount: game.turnCount + 1,
     });
+  }
+
+  if (game.phase === 'initial-discard') {
+    const nextReadyIds =
+      drawerFinished && !(game.initialReadyIds ?? []).includes(actorId)
+        ? [...(game.initialReadyIds ?? []), actorId]
+        : (game.initialReadyIds ?? []);
 
     return {
       shayebGame: {
         ...game,
-        phase: 'finished',
-        turnStage: 'draw',
-        lastDrawnCardId: nextLastDrawnCardId,
-        hands: finalized.hands,
-        discardedCount: finalized.discardedCount,
-        lastDiscardedPair: finalized.lastDiscardedPair,
+        hands: nextHands,
+        discardedCount: game.discardedCount + 2,
+        lastDiscardedPair: matchedPair,
         winnersOrder: nextWinnersOrder,
-        loserId: finalized.loserId,
+        initialReadyIds: nextReadyIds,
         lastMove: moveEvent,
-        turnCount: game.turnCount + 1,
       },
-      scores: nextRoomScores,
+      scores: baseScores,
     };
   }
 
-  const activeDrawerId = getActiveShayebTurnPlayerId(players, game);
-  const wasWaitingPairDrop =
-    activeDrawerId === actorId &&
-    getEffectiveShayebTurnStage(game, activeDrawerId) === 'discard-pair';
-  const stillHasPairs = findShayebPairsInHand(nextActorHand).length > 0;
-
-  let nextTurnId = activeDrawerId ?? game.currentTurnId;
-  let nextTurnStage: 'draw' | 'discard-pair' = getEffectiveShayebTurnStage(
-    game,
-    activeDrawerId,
-  );
-  let nextTurnCount = game.turnCount;
-
-  if (wasWaitingPairDrop && !stillHasPairs) {
-    nextTurnId = findNextShayebTurnId(players, game.turnOrder, nextHands, actorId);
-    nextTurnStage = 'draw';
-    nextTurnCount = game.turnCount + 1;
-  } else if (!remainingHolders.includes(nextTurnId)) {
-    nextTurnId = findNextShayebTurnId(players, game.turnOrder, nextHands, nextTurnId);
-    nextTurnStage = 'draw';
-    nextTurnCount = game.turnCount + 1;
+  // During 'playing' ('post-draw'):
+  // If the active player emptied their hand, they win their rank & turn advances automatically.
+  // Otherwise, STAY in 'post-draw' so they can optionally drop more pairs or click Pass
+  // (never revealing via auto-pass whether any hidden pairs remain in hand!).
+  if (drawerFinished) {
+    const nextTurnId = findNextShayebTurnId(players, game.turnOrder, nextHands, actorId);
+    return {
+      shayebGame: {
+        ...game,
+        currentTurnId: nextTurnId,
+        turnStage: 'draw',
+        lastDrawnCardId: null,
+        hands: nextHands,
+        discardedCount: game.discardedCount + 2,
+        lastDiscardedPair: matchedPair,
+        winnersOrder: nextWinnersOrder,
+        lastMove: moveEvent,
+        turnCount: game.turnCount + 1,
+      },
+      scores: baseScores,
+    };
   }
 
   return {
     shayebGame: {
       ...game,
-      currentTurnId: nextTurnId,
-      turnStage: nextTurnStage,
-      lastDrawnCardId: nextLastDrawnCardId,
+      currentTurnId: actorId,
+      turnStage: 'post-draw',
+      lastDrawnCardId: null,
       hands: nextHands,
       discardedCount: game.discardedCount + 2,
       lastDiscardedPair: matchedPair,
       winnersOrder: nextWinnersOrder,
       lastMove: moveEvent,
-      turnCount: nextTurnCount,
     },
     scores: baseScores,
   };
+}
+
+/**
+ * Active player passes their turn AFTER drawing ('post-draw').
+ * Intentionally does NOT block passing if the player still holds pairs —
+ * checking for pairs before passing is the player's responsibility!
+ */
+export function applyShayebPassTurn(
+  room: RoomState,
+  game: ShayebGameState,
+  actorId: string,
+  nowMs = Date.now(),
+): {
+  shayebGame: ShayebGameState;
+  scores: Record<string, number>;
+} {
+  const baseScores = { ...(room.scores ?? {}) };
+  if (game.phase !== 'playing') {
+    return { shayebGame: game, scores: baseScores };
+  }
+
+  const players = room.players ?? {};
+  const activeDrawerId = getActiveShayebTurnPlayerId(players, game);
+  if (
+    !activeDrawerId ||
+    activeDrawerId !== actorId ||
+    getEffectiveShayebTurnStage(game, activeDrawerId) !== 'post-draw'
+  ) {
+    return { shayebGame: game, scores: baseScores };
+  }
+
+  const nextTurnId = findNextShayebTurnId(players, game.turnOrder, game.hands, actorId);
+  const moveEvent = {
+    id: `shmv_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+    kind: 'pass' as const,
+    drawerId: actorId,
+    donorId: actorId,
+    matchedPair: null,
+    drawerFinished: false,
+    donorFinished: false,
+    timestamp: nowMs,
+  };
+
+  return {
+    shayebGame: {
+      ...game,
+      currentTurnId: nextTurnId,
+      turnStage: 'draw',
+      lastDrawnCardId: null,
+      lastMove: moveEvent,
+      turnCount: game.turnCount + 1,
+    },
+    scores: baseScores,
+  };
+}
+
+/**
+ * Starts the next round (rounds 2..5) after 'round-results', preserving cumulative matchScores
+ * and rotating the dealer one seat forward.
+ */
+export function applyStartNextShayebRound(
+  room: RoomState,
+  game: ShayebGameState,
+  nowMs = Date.now(),
+): {
+  shayebGame: ShayebGameState;
+} {
+  if (game.phase !== 'round-results' || game.roundNumber >= game.totalRounds) {
+    return { shayebGame: game };
+  }
+
+  return createShayebGamePatch(
+    room,
+    {
+      roundNumber: game.roundNumber + 1,
+      totalRounds: game.totalRounds,
+      turnOrder: game.turnOrder,
+      prevDealerId: game.dealerId,
+      matchScores: game.matchScores,
+      roundHistory: game.roundHistory,
+    },
+    nowMs,
+  );
 }
 
 export function chooseBotShayebDrawIndex(

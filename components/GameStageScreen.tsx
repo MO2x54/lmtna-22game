@@ -147,6 +147,10 @@ interface GameStageScreenProps {
   onRestartDominoGame: () => Promise<void> | void;
   onDrawShayebCard: (cardIndex: number) => Promise<void> | void;
   onDropShayebPair: (cardIds: [string, string]) => Promise<void> | void;
+  onPassShayebTurn: () => Promise<void> | void;
+  onMarkShayebInitialReady: () => Promise<void> | void;
+  onFinishShayebInitialDiscard: () => Promise<void> | void;
+  onNextShayebRound: () => Promise<void> | void;
   onRestartShayebGame: () => Promise<void> | void;
   onSubmitSpadesBid: (bid: number) => Promise<void> | void;
   onPlaySpadesCard: (cardId: string) => Promise<void> | void;
@@ -392,6 +396,10 @@ export function GameStageScreen({
   onRestartDominoGame,
   onDrawShayebCard,
   onDropShayebPair,
+  onPassShayebTurn,
+  onMarkShayebInitialReady,
+  onFinishShayebInitialDiscard,
+  onNextShayebRound,
   onRestartShayebGame,
   onSubmitSpadesBid,
   onPlaySpadesCard,
@@ -634,7 +642,7 @@ export function GameStageScreen({
     if (gid === 'shayeb' && room.shayebGame && room.shayebGame.phase === 'playing') {
       return {
         playerId: room.shayebGame.currentTurnId,
-        key: `shayeb:${room.shayebGame.currentTurnId}:${room.shayebGame.lastMove?.id ?? ''}`,
+        key: `shayeb:${room.shayebGame.roundNumber}:${room.shayebGame.currentTurnId}:${room.shayebGame.turnStage ?? 'draw'}:${room.shayebGame.lastMove?.id ?? ''}`,
       };
     }
     if (
@@ -1083,6 +1091,10 @@ export function GameStageScreen({
         isHost={isHost}
         onDrawCard={onDrawShayebCard}
         onDropPair={onDropShayebPair}
+        onPassTurn={onPassShayebTurn}
+        onMarkInitialReady={onMarkShayebInitialReady}
+        onFinishInitialDiscard={onFinishShayebInitialDiscard}
+        onNextRound={onNextShayebRound}
         onRestartGame={onRestartShayebGame}
         onReturnToLobby={onReturnToLobby}
       />
@@ -1511,7 +1523,9 @@ export function GameStageScreen({
       {isHost && !(room.selectedGameId === 'codenames' && room.codenamesGame) && (() => {
         const isUnoPlayingBar =
           (room.selectedGameId === 'uno' && room.unoGame?.phase === 'playing') ||
-          (room.selectedGameId === 'shayeb' && room.shayebGame?.phase === 'playing') ||
+          (room.selectedGameId === 'shayeb' &&
+            (room.shayebGame?.phase === 'initial-discard' ||
+              room.shayebGame?.phase === 'playing')) ||
           (room.selectedGameId === 'spades' &&
             (room.spadesGame?.phase === 'bidding' ||
               room.spadesGame?.phase === 'playing')) ||
@@ -1721,7 +1735,9 @@ export function GameStageScreen({
       (room.selectedGameId === 'connect4' &&
         (room.connect4Game?.phase === 'playing' ||
           room.connect4Game?.phase === 'round-end')) ||
-      (room.selectedGameId === 'shayeb' && room.shayebGame?.phase === 'playing') ||
+      (room.selectedGameId === 'shayeb' &&
+        (room.shayebGame?.phase === 'initial-discard' ||
+          room.shayebGame?.phase === 'playing')) ||
       (room.selectedGameId === 'spades' &&
         (room.spadesGame?.phase === 'bidding' ||
           room.spadesGame?.phase === 'playing')) ||

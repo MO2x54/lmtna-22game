@@ -2292,6 +2292,34 @@ export function useRoom() {
     [activeRoomCode, profile.id, service],
   );
 
+  const passShayebTurn = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.click();
+    await service.passShayebTurn(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const markShayebInitialReady = useCallback(async () => {
+    if (!activeRoomCode) return;
+    sound.click();
+    await service.markShayebInitialReady(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const finishShayebInitialDiscard = useCallback(async () => {
+    if (!activeRoomCode) return;
+    await service.finishShayebInitialDiscard(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const startNextShayebRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.startNextShayebRound(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء الجولة التالية.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
   const restartShayebGame = useCallback(async () => {
     if (!activeRoomCode) return;
     setError(null);
@@ -2299,7 +2327,7 @@ export function useRoom() {
       await service.restartShayebGame(activeRoomCode, profile.id);
       sound.startGame();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر بدء جولة جديدة.');
+      setError(err instanceof Error ? err.message : 'تعذر بدء مباراة جديدة.');
     }
   }, [activeRoomCode, profile.id, service]);
 
@@ -3702,8 +3730,13 @@ export function useRoom() {
       baseDelay = 1150;
       jitterMax = 450;
     } else if (isShayeb) {
-      baseDelay = 1100;
-      jitterMax = 450;
+      baseDelay =
+        room.shayebGame?.phase === 'initial-discard'
+          ? 520
+          : room.shayebGame?.turnStage === 'post-draw'
+            ? 750
+            : 1050;
+      jitterMax = room.shayebGame?.phase === 'initial-discard' ? 280 : 400;
     } else if (isUno) {
       baseDelay = room.unoGame?.pendingDrawnCardId ? 750 : 1050;
       jitterMax = 450;
@@ -3969,6 +4002,10 @@ export function useRoom() {
     restartDominoGame,
     drawShayebCard,
     dropShayebPair,
+    passShayebTurn,
+    markShayebInitialReady,
+    finishShayebInitialDiscard,
+    startNextShayebRound,
     restartShayebGame,
     playUnoCard,
     drawUnoCard,

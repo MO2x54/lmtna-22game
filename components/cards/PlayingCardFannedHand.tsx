@@ -88,12 +88,11 @@ const PlayingCardArcRow = memo(function PlayingCardArcRow({
 }: FanArcRowProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const count = cards.length;
+  const cardsSignature = useMemo(() => cards.map((c) => c.id).join('|'), [cards]);
 
   useEffect(() => {
-    if (hoveredId && !cards.some((c) => c.id === hoveredId)) {
-      setHoveredId(null);
-    }
-  }, [cards, hoveredId]);
+    setHoveredId(null);
+  }, [cardsSignature, disabled]);
 
   const layout = useMemo(() => {
     const safeWidth = Math.max(250, containerWidth - 14);
@@ -145,6 +144,7 @@ const PlayingCardArcRow = memo(function PlayingCardArcRow({
         const t = count === 1 ? 0 : (idx / (count - 1)) * 2 - 1; // -1..+1
         const baseAngle = t * layout.maxAngle;
         const arcDropY = t * t * layout.maxDrop;
+        // Keep newly drawn cards naturally seated in the fan (no stuck lift!)
         const liftY = isSelected
           ? isCompactStage
             ? -16
@@ -153,35 +153,36 @@ const PlayingCardArcRow = memo(function PlayingCardArcRow({
             ? isCompactStage
               ? -13
               : -18
-            : isFresh
+            : card.isPlayable || card.isPairable
               ? isCompactStage
-                ? -8
-                : -11
-              : card.isPlayable || card.isPairable
-                ? isCompactStage
-                  ? -5
-                  : -7
-                : 0;
+                ? -5
+                : -7
+              : 0;
         const leftPx = idx * layout.step;
-        const zIndex = isSelected ? 70 : isHovered ? 60 : isFresh ? 45 : idx + 1;
+        const zIndex = isSelected ? 70 : isHovered ? 60 : idx + 1;
         const effectiveAngle = isRaised ? baseAngle * 0.25 : baseAngle;
-        const scale = isSelected ? 1.07 : isHovered ? 1.05 : isFresh ? 1.04 : 1;
+        const scale = isSelected ? 1.07 : isHovered ? 1.05 : 1;
 
         return (
           <div
             key={card.id}
             data-hand-card-id={card.id}
-            onMouseEnter={() => setHoveredId(card.id)}
-            onMouseLeave={() =>
-              setHoveredId((prev) => (prev === card.id ? null : prev))
-            }
-            onFocus={() => setHoveredId(card.id)}
-            onBlur={() =>
-              setHoveredId((prev) => (prev === card.id ? null : prev))
-            }
+            onPointerEnter={(e) => {
+              if (e.pointerType === 'mouse' && canLift) {
+                setHoveredId(card.id);
+              }
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === 'mouse') {
+                setHoveredId((prev) => (prev === card.id ? null : prev));
+              }
+            }}
+            onPointerDown={() => {
+              setHoveredId(null);
+            }}
             className={`absolute left-0 ${
               isCompactStage ? 'top-3.5' : 'top-5'
-            } transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+            } flex leading-none transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
               isHidden ? 'opacity-0 pointer-events-none' : 'opacity-100'
             }`}
             style={{
@@ -200,13 +201,21 @@ const PlayingCardArcRow = memo(function PlayingCardArcRow({
               isSelected={card.isSelected}
               isPlayable={card.isPlayable}
               isPairable={card.isPairable}
+              isNewlyDrawn={isFresh}
               isDimmed={card.isDimmed}
               badgeText={card.badgeText}
               badgeTone={card.badgeTone}
               disabled={disabled || card.isDimmed || isHidden}
               draggable={card.draggable && !isHidden}
               ariaLabel={card.ariaLabel}
-              onClick={onCardClick ? () => onCardClick(card) : undefined}
+              onClick={
+                onCardClick
+                  ? () => {
+                      setHoveredId(null);
+                      onCardClick(card);
+                    }
+                  : undefined
+              }
               onDragStart={
                 onCardDragStart ? (e) => onCardDragStart(card, e) : undefined
               }

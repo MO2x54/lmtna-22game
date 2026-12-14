@@ -816,9 +816,15 @@ export type ShayebRank =
   | 'Q'
   | 'K';
 
-export type ShayebPhase = 'playing' | 'finished';
+export type ShayebPhase =
+  | 'initial-discard'
+  | 'playing'
+  | 'round-results'
+  | 'finished';
 
-export type ShayebTurnStage = 'draw' | 'discard-pair';
+export type ShayebTurnStage = 'draw' | 'post-draw';
+
+export type ShayebMoveKind = 'initial-drop' | 'draw' | 'drop-pair' | 'pass';
 
 export interface ShayebCard {
   id: string;
@@ -829,6 +835,7 @@ export interface ShayebCard {
 
 export interface ShayebMoveEvent {
   id: string;
+  kind?: ShayebMoveKind;
   drawerId: string;
   donorId: string;
   matchedPair: [ShayebCard, ShayebCard] | null;
@@ -837,17 +844,37 @@ export interface ShayebMoveEvent {
   timestamp: number;
 }
 
+export interface ShayebRoundHistoryEntry {
+  roundNumber: number;
+  dealerId: string;
+  starterId: string;
+  winnersOrder: string[];
+  loserId: string | null;
+  roundPoints: Record<string, number>;
+}
+
 export interface ShayebGameState {
   phase: ShayebPhase;
+  roundNumber: number;
+  totalRounds: number;
   turnOrder: string[];
+  dealerId: string;
+  starterId: string;
   currentTurnId: string;
   turnStage?: ShayebTurnStage;
   lastDrawnCardId?: string | null;
+  initialDiscardDurationSec: number;
+  initialDiscardEndsAt: number | null;
+  initialReadyIds: string[];
   hands: Record<string, ShayebCard[]>;
   discardedCount: number;
   lastDiscardedPair: [ShayebCard, ShayebCard] | null;
   winnersOrder: string[];
   loserId: string | null;
+  roundPoints: Record<string, number>;
+  matchScores: Record<string, number>;
+  roundHistory: ShayebRoundHistoryEntry[];
+  matchWinnerIds?: string[];
   lastMove: ShayebMoveEvent | null;
   turnCount: number;
   startedAt: number;
@@ -3006,6 +3033,10 @@ export interface RoomService {
     actorId: string,
     cardIds: [string, string],
   ): Promise<void>;
+  passShayebTurn(code: string, actorId: string): Promise<void>;
+  markShayebInitialReady(code: string, actorId: string): Promise<void>;
+  finishShayebInitialDiscard(code: string, actorId: string): Promise<void>;
+  startNextShayebRound(code: string, hostId: string): Promise<void>;
   restartShayebGame(code: string, hostId: string): Promise<void>;
   // UNO (أونو) actions
   playUnoCard(

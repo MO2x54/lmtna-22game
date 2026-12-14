@@ -751,6 +751,7 @@ export interface StandardPlayingCardProps {
   isSelected?: boolean;
   isPlayable?: boolean;
   isPairable?: boolean;
+  isNewlyDrawn?: boolean;
   isDimmed?: boolean;
   badgeText?: string | null;
   badgeTone?: 'red' | 'emerald' | 'amber';
@@ -777,6 +778,7 @@ export const StandardPlayingCard = memo(function StandardPlayingCard({
   isSelected = false,
   isPlayable = false,
   isPairable = false,
+  isNewlyDrawn = false,
   isDimmed = false,
   badgeText = null,
   badgeTone = 'emerald',
@@ -800,13 +802,15 @@ export const StandardPlayingCard = memo(function StandardPlayingCard({
     ? 'bg-gradient-to-br from-amber-100 via-[#FFFDF2] to-amber-200 border-amber-500 ring-2 ring-amber-400/75 shadow-[0_6px_20px_rgba(245,158,11,0.3)]'
     : isSelected
       ? 'bg-gradient-to-br from-amber-50 via-white to-amber-100 border-amber-400 ring-3 ring-amber-400/70 shadow-[0_8px_22px_rgba(251,191,36,0.28)]'
-      : isPlayable
-        ? 'bg-gradient-to-br from-white via-[#FFFDF8] to-amber-50/70 border-amber-400 ring-2 ring-amber-400/45 shadow-[0_6px_16px_rgba(0,0,0,0.4)]'
-        : isPairable
-          ? 'bg-gradient-to-br from-emerald-50/90 via-white to-slate-50 border-emerald-400 ring-2 ring-emerald-400/45 shadow-[0_6px_16px_rgba(0,0,0,0.38)]'
-          : isFace
-            ? 'bg-gradient-to-br from-[#FFFDF8] via-white to-[#F4EFE4] border-slate-300 shadow-[0_6px_16px_rgba(0,0,0,0.36)]'
-            : 'bg-gradient-to-br from-white via-[#FAFAFC] to-slate-100 border-slate-300 shadow-[0_6px_16px_rgba(0,0,0,0.34)]';
+      : isNewlyDrawn
+        ? 'bg-gradient-to-br from-rose-50/75 via-white to-slate-50 border-rose-400 ring-2 ring-rose-400/60 shadow-[0_6px_18px_rgba(244,63,94,0.26)]'
+        : isPlayable
+          ? 'bg-gradient-to-br from-white via-[#FFFDF8] to-amber-50/70 border-amber-400 ring-2 ring-amber-400/45 shadow-[0_6px_16px_rgba(0,0,0,0.4)]'
+          : isPairable
+            ? 'bg-gradient-to-br from-emerald-50/90 via-white to-slate-50 border-emerald-400 ring-2 ring-emerald-400/45 shadow-[0_6px_16px_rgba(0,0,0,0.38)]'
+            : isFace
+              ? 'bg-gradient-to-br from-[#FFFDF8] via-white to-[#F4EFE4] border-slate-300 shadow-[0_6px_16px_rgba(0,0,0,0.36)]'
+              : 'bg-gradient-to-br from-white via-[#FAFAFC] to-slate-100 border-slate-300 shadow-[0_6px_16px_rgba(0,0,0,0.34)]';
 
   const badgeClasses =
     badgeTone === 'red'

@@ -34,7 +34,10 @@ import {
   haveAllActiveMeenPlayersVoted,
   resolveMeenRoundReveal,
 } from './meenEngine';
-import { findShayebPairsInHand, stripMatchingPairsFromHand } from './shayebEngine';
+import {
+  finalizeShayebRound,
+  stripMatchingPairsFromHand,
+} from './shayebEngine';
 import {
   finalizeCurrentTelephoneStep,
   haveAllActivePlayersSubmitted,
@@ -509,7 +512,7 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
   // 14) Shayeb
   if (roomAfterRemoval.selectedGameId === 'shayeb' && roomAfterRemoval.shayebGame) {
     const game = roomAfterRemoval.shayebGame;
-    if (game.phase === 'playing') {
+    if (game.phase === 'initial-discard' || game.phase === 'playing') {
       const nextHands = { ...game.hands };
       const removedHand = nextHands[removedPlayerId] ?? [];
       let nextDiscarded = game.discardedCount;
@@ -544,15 +547,20 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
         (id) => (nextHands[id]?.length ?? 0) > 0,
       );
       if (remainingHolders.length <= 1) {
-        patch.shayebGame = {
-          ...game,
-          phase: 'finished',
+        const finalized = finalizeShayebRound({
+          room: roomAfterRemoval,
+          game,
           hands: nextHands,
+          winnersOrder: nextWinners,
+          remainingLoserId: remainingHolders[0] ?? null,
           discardedCount: nextDiscarded,
           lastDiscardedPair: nextLastPair,
-          winnersOrder: nextWinners,
-          loserId: remainingHolders[0] ?? null,
-        };
+          lastDrawnCardId: null,
+          lastMove: game.lastMove,
+          turnCount: game.turnCount,
+        });
+        patch.shayebGame = finalized.shayebGame;
+        currentScores = finalized.scores;
       } else if (
         removedHand.length > 0 ||
         game.currentTurnId === removedPlayerId
@@ -560,13 +568,11 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
         const nextTurnId = remainingHolders.includes(game.currentTurnId)
           ? game.currentTurnId
           : remainingHolders[0];
-        const nextTurnHasPairs =
-          findShayebPairsInHand(nextHands[nextTurnId] ?? []).length > 0;
         const nextTurnStage =
+          game.phase === 'playing' &&
           nextTurnId === game.currentTurnId &&
-          (game.turnStage ?? 'draw') === 'discard-pair' &&
-          nextTurnHasPairs
-            ? 'discard-pair'
+          game.turnStage === 'post-draw'
+            ? 'post-draw'
             : 'draw';
         patch.shayebGame = {
           ...game,

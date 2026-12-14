@@ -125,6 +125,10 @@ export default function App() {
     restartDominoGame,
     drawShayebCard,
     dropShayebPair,
+    passShayebTurn,
+    markShayebInitialReady,
+    finishShayebInitialDiscard,
+    startNextShayebRound,
     restartShayebGame,
     submitSpadesBid,
     playSpadesCard,
@@ -332,7 +336,9 @@ export default function App() {
   const isCompactBoardPlaying =
     activeScreen === 'game' &&
     ((room?.selectedGameId === 'uno' && room?.unoGame?.phase === 'playing') ||
-      (room?.selectedGameId === 'shayeb' && room?.shayebGame?.phase === 'playing') ||
+      (room?.selectedGameId === 'shayeb' &&
+        (room?.shayebGame?.phase === 'initial-discard' ||
+          room?.shayebGame?.phase === 'playing')) ||
       (room?.selectedGameId === 'spades' &&
         (room?.spadesGame?.phase === 'bidding' ||
           room?.spadesGame?.phase === 'playing')) ||
@@ -622,6 +628,10 @@ export default function App() {
                 onRestartDominoGame={restartDominoGame}
                 onDrawShayebCard={drawShayebCard}
                 onDropShayebPair={dropShayebPair}
+                onPassShayebTurn={passShayebTurn}
+                onMarkShayebInitialReady={markShayebInitialReady}
+                onFinishShayebInitialDiscard={finishShayebInitialDiscard}
+                onNextShayebRound={startNextShayebRound}
                 onRestartShayebGame={restartShayebGame}
                 onSubmitSpadesBid={submitSpadesBid}
                 onPlaySpadesCard={playSpadesCard}

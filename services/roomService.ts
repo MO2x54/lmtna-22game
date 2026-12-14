@@ -211,9 +211,15 @@ import {
   DEFAULT_DOMINO_SETTINGS,
 } from '../lib/dominoEngine';
 import {
+  applyFinishShayebInitialDiscard,
   applyShayebDraw,
   applyShayebDropPair,
+  applyShayebInitialReady,
+  applyShayebPassTurn,
+  applyStartNextShayebRound,
   createShayebGamePatch,
+  SHAYEB_INITIAL_DISCARD_SEC,
+  SHAYEB_TOTAL_ROUNDS,
 } from '../lib/shayebEngine';
 import {
   applyUnoCall,
@@ -2960,6 +2966,13 @@ function normalizeShayebGame(
       ? Object.values(rawWinners as Record<string, string>).filter(Boolean)
       : [];
 
+  const rawReady = game.initialReadyIds as unknown;
+  const initialReadyIds = Array.isArray(rawReady)
+    ? rawReady.filter(Boolean)
+    : rawReady && typeof rawReady === 'object'
+      ? Object.values(rawReady as Record<string, string>).filter(Boolean)
+      : [];
+
   const rawLastPair = game.lastDiscardedPair as unknown;
   const pairArr = normalizeShayebCardsList(rawLastPair);
   const lastDiscardedPair: [ShayebCard, ShayebCard] | null =
@@ -2976,19 +2989,108 @@ function normalizeShayebGame(
     };
   }
 
+  const normalizedPhase: ShayebGameState['phase'] =
+    game.phase === 'initial-discard' ||
+    game.phase === 'playing' ||
+    game.phase === 'round-results' ||
+    game.phase === 'finished'
+      ? game.phase
+      : 'playing';
+
+  const normalizedStage: ShayebGameState['turnStage'] =
+    game.turnStage === 'post-draw' ? 'post-draw' : 'draw';
+
+  const rawMatchScores = game.matchScores ?? {};
+  const matchScores: Record<string, number> = {};
+  for (const pid of new Set([...turnOrder, ...Object.keys(rawMatchScores)])) {
+    matchScores[pid] =
+      typeof rawMatchScores[pid] === 'number' ? rawMatchScores[pid] : 0;
+  }
+
+  const rawRoundPoints = game.roundPoints ?? {};
+  const roundPoints: Record<string, number> = {};
+  for (const [pid, pts] of Object.entries(rawRoundPoints)) {
+    if (typeof pts === 'number') roundPoints[pid] = pts;
+  }
+
+  const rawHistory = game.roundHistory as unknown;
+  const historyList = Array.isArray(rawHistory)
+    ? rawHistory
+    : rawHistory && typeof rawHistory === 'object'
+      ? Object.values(rawHistory as Record<string, unknown>)
+      : [];
+  const roundHistory = historyList
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .map((entry) => {
+      const wRaw = entry.winnersOrder;
+      const wArr = Array.isArray(wRaw)
+        ? wRaw.filter((x): x is string => typeof x === 'string')
+        : wRaw && typeof wRaw === 'object'
+          ? Object.values(wRaw as Record<string, string>).filter(Boolean)
+          : [];
+      const rpRaw = (entry.roundPoints ?? {}) as Record<string, unknown>;
+      const rp: Record<string, number> = {};
+      for (const [k, v] of Object.entries(rpRaw)) {
+        if (typeof v === 'number') rp[k] = v;
+      }
+      return {
+        roundNumber:
+          typeof entry.roundNumber === 'number' ? entry.roundNumber : 1,
+        dealerId: typeof entry.dealerId === 'string' ? entry.dealerId : '',
+        starterId: typeof entry.starterId === 'string' ? entry.starterId : '',
+        winnersOrder: wArr,
+        loserId: typeof entry.loserId === 'string' ? entry.loserId : null,
+        roundPoints: rp,
+      };
+    });
+
+  const rawMatchWinners = game.matchWinnerIds as unknown;
+  const matchWinnerIds = Array.isArray(rawMatchWinners)
+    ? rawMatchWinners.filter((x): x is string => typeof x === 'string')
+    : rawMatchWinners && typeof rawMatchWinners === 'object'
+      ? Object.values(rawMatchWinners as Record<string, string>).filter(Boolean)
+      : undefined;
+
+  const fallbackDealerId =
+    turnOrder.length > 0 ? turnOrder[turnOrder.length - 1] : '';
+  const fallbackStarterId = turnOrder[0] ?? '';
+
   return {
     ...game,
-    phase: game.phase === 'finished' ? 'finished' : 'playing',
+    phase: normalizedPhase,
+    roundNumber:
+      typeof game.roundNumber === 'number' && game.roundNumber >= 1
+        ? game.roundNumber
+        : 1,
+    totalRounds:
+      typeof game.totalRounds === 'number' && game.totalRounds >= 1
+        ? game.totalRounds
+        : SHAYEB_TOTAL_ROUNDS,
     turnOrder,
-    currentTurnId: game.currentTurnId ?? turnOrder[0] ?? '',
-    turnStage: game.turnStage === 'discard-pair' ? 'discard-pair' : 'draw',
+    dealerId: game.dealerId || fallbackDealerId,
+    starterId: game.starterId || fallbackStarterId,
+    currentTurnId: game.currentTurnId ?? fallbackStarterId,
+    turnStage: normalizedStage,
     lastDrawnCardId: game.lastDrawnCardId ?? null,
+    initialDiscardDurationSec:
+      typeof game.initialDiscardDurationSec === 'number'
+        ? game.initialDiscardDurationSec
+        : SHAYEB_INITIAL_DISCARD_SEC,
+    initialDiscardEndsAt:
+      typeof game.initialDiscardEndsAt === 'number'
+        ? game.initialDiscardEndsAt
+        : null,
+    initialReadyIds,
     hands,
     discardedCount:
       typeof game.discardedCount === 'number' ? game.discardedCount : 0,
     lastDiscardedPair,
     winnersOrder,
     loserId: game.loserId ?? null,
+    roundPoints,
+    matchScores,
+    roundHistory,
+    ...(matchWinnerIds ? { matchWinnerIds } : {}),
     lastMove,
     turnCount: typeof game.turnCount === 'number' ? game.turnCount : 0,
     startedAt: typeof game.startedAt === 'number' ? game.startedAt : Date.now(),
@@ -3332,6 +3434,29 @@ function ensureFourPlayersForSpades(room: RoomState): {
     players,
     scores,
     roomForSpades: {
+      ...room,
+      players,
+      scores,
+    },
+  };
+}
+
+function ensureFourPlayersForShayeb(room: RoomState): {
+  players: Record<string, Player>;
+  scores: Record<string, number>;
+  roomForShayeb: RoomState;
+} {
+  const players = { ...(room.players ?? {}) };
+  const scores = { ...(room.scores ?? {}) };
+  while (Object.keys(players).length < 4) {
+    const bot = createBotPlayerRecord(players, 'medium');
+    players[bot.id] = bot;
+    scores[bot.id] = scores[bot.id] ?? 0;
+  }
+  return {
+    players,
+    scores,
+    roomForShayeb: {
       ...room,
       players,
       scores,
@@ -5880,10 +6005,17 @@ class FirebaseRoomService implements RoomService {
     }
 
     if (room.selectedGameId === 'shayeb') {
-      const shayebPatch = createShayebGamePatch(room);
+      const filled = ensureFourPlayersForShayeb(room);
+      const shayebPatch = createShayebGamePatch(
+        filled.roomForShayeb,
+        undefined,
+        this.getServerNow(),
+      );
       await this.safeUpdate(code, {
         ...resetAllGames,
         status: 'playing',
+        players: filled.players,
+        scores: filled.scores,
         shayebGame: shayebPatch.shayebGame,
         updatedAt: Date.now(),
       });
@@ -7747,7 +7879,13 @@ class FirebaseRoomService implements RoomService {
         const game = room.shayebGame;
         if (!game || game.phase !== 'playing') return;
 
-        const resolved = applyShayebDraw(room, game, actorId, cardIndex);
+        const resolved = applyShayebDraw(
+          room,
+          game,
+          actorId,
+          cardIndex,
+          this.getServerNow(),
+        );
         if (resolved.shayebGame === game) return;
 
         return stripUndefined({
@@ -7772,15 +7910,142 @@ class FirebaseRoomService implements RoomService {
         if (!currentRaw) return;
         const room = normalizeRoom(currentRaw);
         const game = room.shayebGame;
-        if (!game || game.phase !== 'playing') return;
+        if (
+          !game ||
+          (game.phase !== 'initial-discard' && game.phase !== 'playing')
+        ) {
+          return;
+        }
 
-        const resolved = applyShayebDropPair(room, game, actorId, cardIds);
+        const resolved = applyShayebDropPair(
+          room,
+          game,
+          actorId,
+          cardIds,
+          this.getServerNow(),
+        );
         if (resolved.shayebGame === game) return;
 
         return stripUndefined({
           ...room,
           shayebGame: resolved.shayebGame,
           scores: resolved.scores,
+          updatedAt: Date.now(),
+        });
+      },
+      { applyLocally: false },
+    );
+  }
+
+  async passShayebTurn(code: string, actorId: string): Promise<void> {
+    await runTransaction(
+      this.roomRef(code),
+      (currentRaw: RoomState | null) => {
+        if (!currentRaw) return;
+        const room = normalizeRoom(currentRaw);
+        const game = room.shayebGame;
+        if (!game || game.phase !== 'playing') return;
+
+        const resolved = applyShayebPassTurn(
+          room,
+          game,
+          actorId,
+          this.getServerNow(),
+        );
+        if (resolved.shayebGame === game) return;
+
+        return stripUndefined({
+          ...room,
+          shayebGame: resolved.shayebGame,
+          scores: resolved.scores,
+          updatedAt: Date.now(),
+        });
+      },
+      { applyLocally: false },
+    );
+  }
+
+  async markShayebInitialReady(code: string, actorId: string): Promise<void> {
+    await runTransaction(
+      this.roomRef(code),
+      (currentRaw: RoomState | null) => {
+        if (!currentRaw) return;
+        const room = normalizeRoom(currentRaw);
+        const game = room.shayebGame;
+        if (!game || game.phase !== 'initial-discard') return;
+
+        const resolved = applyShayebInitialReady(
+          room,
+          game,
+          actorId,
+          this.getServerNow(),
+        );
+        if (resolved.shayebGame === game) return;
+
+        return stripUndefined({
+          ...room,
+          shayebGame: resolved.shayebGame,
+          scores: resolved.scores,
+          updatedAt: Date.now(),
+        });
+      },
+      { applyLocally: false },
+    );
+  }
+
+  async finishShayebInitialDiscard(
+    code: string,
+    actorId: string,
+  ): Promise<void> {
+    await runTransaction(
+      this.roomRef(code),
+      (currentRaw: RoomState | null) => {
+        if (!currentRaw) return;
+        const room = normalizeRoom(currentRaw);
+        const game = room.shayebGame;
+        if (!game || game.phase !== 'initial-discard') return;
+
+        const now = this.getServerNow();
+        const isHost = room.hostId === actorId;
+        const timerExpired =
+          typeof game.initialDiscardEndsAt === 'number' &&
+          now >= game.initialDiscardEndsAt - 300;
+        if (!isHost && !timerExpired) return;
+
+        const resolved = applyFinishShayebInitialDiscard(room, game, now);
+        if (resolved.shayebGame === game) return;
+
+        return stripUndefined({
+          ...room,
+          shayebGame: resolved.shayebGame,
+          scores: resolved.scores,
+          updatedAt: Date.now(),
+        });
+      },
+      { applyLocally: false },
+    );
+  }
+
+  async startNextShayebRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(
+      this.roomRef(code),
+      (currentRaw: RoomState | null) => {
+        if (!currentRaw) return;
+        const room = normalizeRoom(currentRaw);
+        if (room.hostId !== hostId) return;
+        const game = room.shayebGame;
+        if (!game || game.phase !== 'round-results') return;
+
+        const patch = applyStartNextShayebRound(
+          room,
+          game,
+          this.getServerNow(),
+        );
+        if (patch.shayebGame === game) return;
+
+        return stripUndefined({
+          ...room,
+          shayebGame: patch.shayebGame,
           updatedAt: Date.now(),
         });
       },
@@ -7802,11 +8067,15 @@ class FirebaseRoomService implements RoomService {
     const room = startPrep.roomForStart;
     assertWithinMaxPlayers(room);
 
-    const patch = createShayebGamePatch(room);
+    const filled = ensureFourPlayersForShayeb(room);
+    const patch = createShayebGamePatch(
+      filled.roomForShayeb,
+      undefined,
+      this.getServerNow(),
+    );
     await this.safeUpdate(code, {
-      ...(startPrep.excludedIds.length > 0
-        ? { players: startPrep.activePlayers, scores: startPrep.activeScores }
-        : {}),
+      players: filled.players,
+      scores: filled.scores,
       status: 'playing',
       shayebGame: patch.shayebGame,
       updatedAt: Date.now(),
@@ -12164,11 +12433,14 @@ class LocalRoomService implements RoomService {
     }
 
     if (existing.selectedGameId === 'shayeb') {
-      const shayebPatch = createShayebGamePatch(existing);
+      const filled = ensureFourPlayersForShayeb(existing);
+      const shayebPatch = createShayebGamePatch(filled.roomForShayeb);
       rooms[code] = {
         ...existing,
         ...resetAllGames,
         status: 'playing',
+        players: filled.players,
+        scores: filled.scores,
         shayebGame: shayebPatch.shayebGame,
         updatedAt: Date.now(),
       };
@@ -14417,7 +14689,12 @@ class LocalRoomService implements RoomService {
     if (!existingRaw) return;
     const existing = normalizeRoom(existingRaw);
     const game = existing.shayebGame;
-    if (!game || game.phase !== 'playing') return;
+    if (
+      !game ||
+      (game.phase !== 'initial-discard' && game.phase !== 'playing')
+    ) {
+      return;
+    }
 
     const resolved = applyShayebDropPair(existing, game, actorId, cardIds);
     if (resolved.shayebGame === game) return;
@@ -14426,6 +14703,96 @@ class LocalRoomService implements RoomService {
       ...existing,
       shayebGame: resolved.shayebGame,
       scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async passShayebTurn(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.shayebGame;
+    if (!game || game.phase !== 'playing') return;
+
+    const resolved = applyShayebPassTurn(existing, game, actorId);
+    if (resolved.shayebGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      shayebGame: resolved.shayebGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async markShayebInitialReady(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.shayebGame;
+    if (!game || game.phase !== 'initial-discard') return;
+
+    const resolved = applyShayebInitialReady(existing, game, actorId);
+    if (resolved.shayebGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      shayebGame: resolved.shayebGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async finishShayebInitialDiscard(
+    code: string,
+    actorId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.shayebGame;
+    if (!game || game.phase !== 'initial-discard') return;
+
+    const now = Date.now();
+    const isHost = existing.hostId === actorId;
+    const timerExpired =
+      typeof game.initialDiscardEndsAt === 'number' &&
+      now >= game.initialDiscardEndsAt - 300;
+    if (!isHost && !timerExpired) return;
+
+    const resolved = applyFinishShayebInitialDiscard(existing, game, now);
+    if (resolved.shayebGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      shayebGame: resolved.shayebGame,
+      scores: resolved.scores,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async startNextShayebRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    const game = existing.shayebGame;
+    if (!game || game.phase !== 'round-results') return;
+
+    const patch = applyStartNextShayebRound(existing, game);
+    if (patch.shayebGame === game) return;
+
+    rooms[code] = {
+      ...existing,
+      shayebGame: patch.shayebGame,
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);
@@ -14443,9 +14810,10 @@ class LocalRoomService implements RoomService {
     const room = startPrep.roomForStart;
     assertWithinMaxPlayers(room);
 
-    const patch = createShayebGamePatch(room);
+    const filled = ensureFourPlayersForShayeb(room);
+    const patch = createShayebGamePatch(filled.roomForShayeb);
     rooms[code] = {
-      ...room,
+      ...filled.roomForShayeb,
       status: 'playing',
       shayebGame: patch.shayebGame,
       updatedAt: Date.now(),
