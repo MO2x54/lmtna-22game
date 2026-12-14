@@ -79,6 +79,8 @@ export function WhoAmIGame({
 
   const autoEndedRoundRef = useRef<number | null>(null);
   const autoHintTriggeredCountRef = useRef<number>(0);
+  const guessInputElRef = useRef<HTMLInputElement>(null);
+  const chatInputRef = useRef<HTMLInputElement>(null);
 
   const playerMap = useMemo(() => {
     const map: Record<string, Player> = {};
@@ -258,6 +260,7 @@ export function WhoAmIGame({
 
   const handleGuessSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    guessInputElRef.current?.focus({ preventScroll: true });
     if (isBusy || myRemainingGuesses <= 0 || !guessInput.trim()) return;
     setIsBusy(true);
     setGuessFeedback(null);
@@ -287,11 +290,15 @@ export function WhoAmIGame({
       }
     } finally {
       setIsBusy(false);
+      if (myRemainingGuesses > 1) {
+        guessInputElRef.current?.focus({ preventScroll: true });
+      }
     }
   };
 
   const handleChatSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    chatInputRef.current?.focus({ preventScroll: true });
     if (isChatBusy || !chatInput.trim()) return;
     setIsChatBusy(true);
     setChatWarning(null);
@@ -304,6 +311,7 @@ export function WhoAmIGame({
       }
     } finally {
       setIsChatBusy(false);
+      chatInputRef.current?.focus({ preventScroll: true });
     }
   };
 
@@ -592,6 +600,7 @@ export function WhoAmIGame({
 
               <form onSubmit={handleGuessSubmit} autoComplete="off" className="flex flex-col sm:flex-row gap-2.5">
                 <input
+                  ref={guessInputElRef}
                   id="whoami-guess-input"
                   name={`whoami_guess_${game.turnIndex}`}
                   type="text"
@@ -603,7 +612,7 @@ export function WhoAmIGame({
                   data-form-type="other"
                   data-lpignore="true"
                   data-1p-ignore="true"
-                  disabled={isBusy || myRemainingGuesses <= 0}
+                  disabled={myRemainingGuesses <= 0}
                   value={guessInput}
                   onChange={(e) => setGuessInput(e.target.value)}
                   onFocus={(e) => handleInputFocusScroll(e.currentTarget)}
@@ -616,6 +625,8 @@ export function WhoAmIGame({
                 />
                 <motion.button
                   type="submit"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onPointerDown={(e) => e.preventDefault()}
                   whileTap={{ scale: 0.97 }}
                   disabled={isBusy || myRemainingGuesses <= 0 || !guessInput.trim()}
                   className="min-h-[50px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
@@ -981,6 +992,7 @@ export function WhoAmIGame({
 
                   <form onSubmit={handleChatSubmit} autoComplete="off" className="flex gap-2">
                     <input
+                      ref={chatInputRef}
                       name={`whoami_chat_${game.turnIndex}`}
                       type="text"
                       autoComplete="off"
@@ -991,7 +1003,6 @@ export function WhoAmIGame({
                       data-form-type="other"
                       data-lpignore="true"
                       data-1p-ignore="true"
-                      disabled={isChatBusy}
                       value={chatInput}
                       onChange={(e) => {
                         setChatInput(e.target.value);
@@ -1003,6 +1014,8 @@ export function WhoAmIGame({
                     />
                     <button
                       type="submit"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onPointerDown={(e) => e.preventDefault()}
                       disabled={isChatBusy || !chatInput.trim()}
                       className="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-40 text-white font-semibold text-xs inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                     >

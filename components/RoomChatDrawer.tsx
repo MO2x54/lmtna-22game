@@ -77,6 +77,7 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    inputRef.current?.focus({ preventScroll: true });
     const text = draft.trim().slice(0, MAX_CHAT_LENGTH);
     if (!text || isSending) return;
     setIsSending(true);
@@ -85,6 +86,7 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
       await onSendMessage(text);
     } finally {
       setIsSending(false);
+      inputRef.current?.focus({ preventScroll: true });
     }
   };
 
@@ -234,6 +236,8 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
                 />
                 <button
                   type="submit"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onPointerDown={(e) => e.preventDefault()}
                   disabled={!canSend}
                   aria-label="إرسال الرسالة"
                   className="w-10 h-10 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"

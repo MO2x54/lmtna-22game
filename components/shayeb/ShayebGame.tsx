@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from 'react';
 import {
   Bot,
   CheckCircle2,
@@ -175,6 +182,72 @@ function ShayebCardBackContent({ active }: { active: boolean }) {
   );
 }
 
+interface ShayebCardFlight {
+  id: string;
+  kind: 'back' | 'face';
+  card?: ShayebCard;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  fromRotate: number;
+  toRotate: number;
+  durationMs: number;
+  delayMs?: number;
+}
+
+function ShayebCardFlightLayer({ flights }: { flights: ShayebCardFlight[] }) {
+  if (flights.length === 0) return null;
+  return (
+    <div
+      className="pointer-events-none fixed inset-0 z-50 overflow-hidden"
+      aria-hidden="true"
+    >
+      <AnimatePresence>
+        {flights.map((flight) => (
+          <motion.div
+            key={flight.id}
+            initial={{
+              x: flight.fromX,
+              y: flight.fromY,
+              rotate: flight.fromRotate,
+              scale: 1,
+              opacity: 0.98,
+            }}
+            animate={{
+              x: flight.toX,
+              y: flight.toY,
+              rotate: flight.toRotate,
+              scale: flight.kind === 'face' ? 0.92 : 0.96,
+              opacity: 1,
+            }}
+            exit={{ opacity: 0, scale: 0.85 }}
+            transition={{
+              duration: flight.durationMs / 1000,
+              delay: (flight.delayMs ?? 0) / 1000,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            className="fixed left-0 top-0 -translate-x-1/2 -translate-y-1/2 will-change-transform"
+          >
+            {flight.kind === 'face' && flight.card ? (
+              <StandardPlayingCard
+                rank={flight.card.rank}
+                suit={flight.card.suit}
+                size="sm"
+                isShayeb={Boolean(flight.card.isShayeb || flight.card.rank === 'K')}
+              />
+            ) : (
+              <div className="w-[54px] h-[78px] sm:w-[62px] sm:h-[90px] rounded-xl border-2 border-amber-300/80 bg-gradient-to-br from-[#2C131E] via-[#151A2C] to-[#0B0D14] shadow-2xl shadow-amber-500/25 flex items-center justify-center overflow-hidden">
+                <ShayebCardBackContent active />
+              </div>
+            )}
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 /**
  * Overlapping curved face-down fan for the donor player's cards.
  * Keeps up to 16 cards in ONE compact, interactive curved arc without ever wrapping into tall rows.
@@ -192,7 +265,7 @@ function DonorFaceDownFan({
   count: number;
   canDraw: boolean;
   disabled: boolean;
-  onPick: (idx: number) => void;
+  onPick: (idx: number, sourceEl: HTMLButtonElement | null) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -287,7 +360,7 @@ function DonorFaceDownFan({
               onBlur={() =>
                 setHoveredIdx((prev) => (prev === idx ? null : prev))
               }
-              onClick={() => onPick(idx)}
+              onClick={(e) => onPick(idx, e.currentTarget)}
               aria-label={`سحب الورقة رقم ${idx + 1} من ${donorName}`}
               style={{
                 width: `${cardWidth}px`,
@@ -329,6 +402,43 @@ export function ShayebGame({
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
   const [isDropZoneActive, setIsDropZoneActive] = useState(false);
   const [pairHint, setPairHint] = useState<string | null>(null);
+  const [flights, setFlights] = useState<ShayebCardFlight[]>([]);
+  const [optimisticHiddenIds, setOptimisticHiddenIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+
+  const donorFanWrapRef = useRef<HTMLDivElement>(null);
+  const lastPairSlotRef = useRef<HTMLDivElement>(null);
+  const myHandDockRef = useRef<HTMLElement>(null);
+  const seatRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const lastAnimatedMoveIdRef = useRef<string | null>(game.lastMove?.id ?? null);
+  const optimisticLocalActionRef = useRef<{
+    kind: 'draw' | 'pair';
+    pairKey?: string;
+    at: number;
+  } | null>(null);
+  const flightTimersRef = useRef<number[]>([]);
+
+  const launchFlights = useCallback((items: ShayebCardFlight[]) => {
+    if (items.length === 0) return;
+    setFlights((prev) => [...prev, ...items]);
+    for (const item of items) {
+      const cleanupDelay = item.durationMs + (item.delayMs ?? 0) + 90;
+      const timerId = window.setTimeout(() => {
+        setFlights((prev) => prev.filter((f) => f.id !== item.id));
+      }, cleanupDelay);
+      flightTimersRef.current.push(timerId);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const t of flightTimersRef.current) {
+        window.clearTimeout(t);
+      }
+      flightTimersRef.current = [];
+    };
+  }, []);
 
   // Clear all transient hand selection/hints whenever a fresh Shayeb game starts
   useEffect(() => {
@@ -337,6 +447,10 @@ export function ShayebGame({
     setDraggedCardId(null);
     setIsDropZoneActive(false);
     setPairHint(null);
+    setFlights([]);
+    setOptimisticHiddenIds(new Set());
+    lastAnimatedMoveIdRef.current = game.lastMove?.id ?? null;
+    optimisticLocalActionRef.current = null;
   }, [game.startedAt]);
 
   const playersMap = useMemo(() => {
@@ -452,16 +566,150 @@ export function ShayebGame({
     return entries;
   }, [game.winnersOrder, game.loserId, game.turnOrder.length, playersMap]);
 
-  const handlePickCard = async (idx: number) => {
+  // Remove optimistic hidden IDs once those cards actually leave the player's synced hand
+  useEffect(() => {
+    if (optimisticHiddenIds.size === 0) return;
+    const handIds = new Set(myHand.map((c) => c.id));
+    let changed = false;
+    const next = new Set<string>();
+    for (const id of optimisticHiddenIds) {
+      if (handIds.has(id)) {
+        next.add(id);
+      } else {
+        changed = true;
+      }
+    }
+    if (changed) {
+      setOptimisticHiddenIds(next);
+    }
+  }, [myHand, optimisticHiddenIds]);
+
+  const getRectCenter = useCallback((el: Element | null | undefined) => {
+    if (!el) {
+      return {
+        x: typeof window !== 'undefined' ? window.innerWidth / 2 : 200,
+        y: typeof window !== 'undefined' ? window.innerHeight / 2 : 340,
+      };
+    }
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, []);
+
+  // Animate remote / bot draws & pair drops smoothly when game.lastMove updates
+  useEffect(() => {
+    const move = game.lastMove;
+    if (!move || move.id === lastAnimatedMoveIdRef.current) return;
+    lastAnimatedMoveIdRef.current = move.id;
+
+    const now = Date.now();
+    const opt = optimisticLocalActionRef.current;
+    if (move.drawerId === currentPlayerId && opt && now - opt.at < 2400) {
+      if (move.matchedPair && opt.kind === 'pair') {
+        const key = [...move.matchedPair.map((c) => c.id)].sort().join('|');
+        if (opt.pairKey === key) {
+          optimisticLocalActionRef.current = null;
+          return;
+        }
+      } else if (!move.matchedPair && opt.kind === 'draw') {
+        optimisticLocalActionRef.current = null;
+        return;
+      }
+    }
+
+    if (move.matchedPair) {
+      const [c1, c2] = move.matchedPair;
+      const fromEl =
+        move.drawerId === currentPlayerId
+          ? myHandDockRef.current
+          : seatRefs.current[move.drawerId];
+      const from = getRectCenter(fromEl);
+      const to = getRectCenter(lastPairSlotRef.current ?? donorFanWrapRef.current);
+      launchFlights([
+        {
+          id: `rem_pair_a_${move.id}`,
+          kind: 'face',
+          card: c1,
+          fromX: from.x - 16,
+          fromY: from.y,
+          toX: to.x - 10,
+          toY: to.y,
+          fromRotate: -12,
+          toRotate: -7,
+          durationMs: 280,
+        },
+        {
+          id: `rem_pair_b_${move.id}`,
+          kind: 'face',
+          card: c2,
+          fromX: from.x + 16,
+          fromY: from.y,
+          toX: to.x + 10,
+          toY: to.y,
+          fromRotate: 12,
+          toRotate: 7,
+          durationMs: 280,
+          delayMs: 35,
+        },
+      ]);
+      return;
+    }
+
+    // Remote / bot draw animation
+    const donorAnchor =
+      seatRefs.current[move.donorId] ?? donorFanWrapRef.current;
+    const drawerAnchor =
+      move.drawerId === currentPlayerId
+        ? myHandDockRef.current
+        : seatRefs.current[move.drawerId];
+    const from = getRectCenter(donorAnchor);
+    const to = getRectCenter(drawerAnchor);
+    launchFlights([
+      {
+        id: `rem_draw_${move.id}`,
+        kind: 'back',
+        fromX: from.x,
+        fromY: from.y,
+        toX: to.x,
+        toY: to.y,
+        fromRotate: -8,
+        toRotate: 6,
+        durationMs: 280,
+      },
+    ]);
+  }, [game.lastMove, currentPlayerId, getRectCenter, launchFlights]);
+
+  const handlePickCard = async (
+    idx: number,
+    sourceEl?: HTMLButtonElement | null,
+  ) => {
     if (!canDrawFromDonor || isBusy) return;
     setIsBusy(true);
     setSelectedCardId(null);
     setPairHint(null);
+
+    // Launch instant GPU card-back flight from tapped donor card into my hand
+    const from = getRectCenter(sourceEl ?? donorFanWrapRef.current);
+    const to = getRectCenter(myHandDockRef.current);
+    optimisticLocalActionRef.current = { kind: 'draw', at: Date.now() };
+    sound.click();
+    launchFlights([
+      {
+        id: `local_draw_${Date.now()}_${idx}`,
+        kind: 'back',
+        fromX: from.x,
+        fromY: from.y,
+        toX: to.x,
+        toY: to.y,
+        fromRotate: -6,
+        toRotate: 4,
+        durationMs: 250,
+      },
+    ]);
+
     try {
       await onDrawCard(idx);
-      sound.click();
     } finally {
-      window.setTimeout(() => setIsBusy(false), 240);
+      window.setTimeout(() => setIsBusy(false), 180);
     }
   };
 
@@ -472,9 +720,71 @@ export function ShayebGame({
     setDraggedCardId(null);
     setIsDropZoneActive(false);
     setPairHint(null);
+
+    const card1 = myHand.find((c) => c.id === cardIds[0]);
+    const card2 = myHand.find((c) => c.id === cardIds[1]);
+    if (card1 && card2) {
+      const el1 = myHandDockRef.current?.querySelector(
+        `[data-hand-card-id="${card1.id}"]`,
+      );
+      const el2 = myHandDockRef.current?.querySelector(
+        `[data-hand-card-id="${card2.id}"]`,
+      );
+      const from1 = getRectCenter(el1 ?? myHandDockRef.current);
+      const from2 = getRectCenter(el2 ?? myHandDockRef.current);
+      const to = getRectCenter(lastPairSlotRef.current ?? donorFanWrapRef.current);
+      const now = Date.now();
+      optimisticLocalActionRef.current = {
+        kind: 'pair',
+        pairKey: [...cardIds].sort().join('|'),
+        at: now,
+      };
+      setOptimisticHiddenIds((prev) => {
+        const next = new Set(prev);
+        next.add(card1.id);
+        next.add(card2.id);
+        return next;
+      });
+      sound.correct();
+      launchFlights([
+        {
+          id: `local_pair_a_${now}_${card1.id}`,
+          kind: 'face',
+          card: card1,
+          fromX: from1.x,
+          fromY: from1.y,
+          toX: to.x - 10,
+          toY: to.y,
+          fromRotate: -10,
+          toRotate: -7,
+          durationMs: 260,
+        },
+        {
+          id: `local_pair_b_${now}_${card2.id}`,
+          kind: 'face',
+          card: card2,
+          fromX: from2.x,
+          fromY: from2.y,
+          toX: to.x + 10,
+          toY: to.y,
+          fromRotate: 10,
+          toRotate: 7,
+          durationMs: 260,
+          delayMs: 30,
+        },
+      ]);
+    }
+
     try {
       await onDropPair(cardIds);
-      sound.correct();
+    } catch {
+      // Roll back optimistic hide if the remote call failed
+      setOptimisticHiddenIds((prev) => {
+        const next = new Set(prev);
+        next.delete(cardIds[0]);
+        next.delete(cardIds[1]);
+        return next;
+      });
     } finally {
       window.setTimeout(() => setIsBusy(false), 110);
     }
@@ -636,6 +946,9 @@ export function ShayebGame({
           return (
             <div
               key={pid}
+              ref={(el) => {
+                seatRefs.current[pid] = el;
+              }}
               className={`min-w-[96px] sm:min-w-[132px] flex-1 max-w-[180px] rounded-xl sm:rounded-2xl px-2 py-1.5 sm:px-2.5 sm:py-2 border transition-colors flex flex-col justify-between gap-1 shrink-0 ${
                 isTurn
                   ? 'bg-amber-400/12 border-amber-400/80'
@@ -728,7 +1041,10 @@ export function ShayebGame({
         {/* Interactive Donor Fan + Last Discarded Pair */}
         <div className="flex-1 min-h-0 flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-5">
           {/* Donor Face-Down Curved Fan */}
-          <div className="flex-1 w-full min-w-0 flex flex-col items-center justify-center gap-0.5">
+          <div
+            ref={donorFanWrapRef}
+            className="flex-1 w-full min-w-0 flex flex-col items-center justify-center gap-0.5"
+          >
             {donorPlayer && donorCardCount > 0 && (
               <span className="text-[10px] sm:text-xs font-semibold text-slate-400 tabular-nums">
                 أوراق {donorPlayer.name} ({donorCardCount})
@@ -741,28 +1057,31 @@ export function ShayebGame({
                 count={donorCardCount}
                 canDraw={canDrawFromDonor}
                 disabled={isBusy}
-                onPick={(idx) => {
-                  void handlePickCard(idx);
+                onPick={(idx, sourceEl) => {
+                  void handlePickCard(idx, sourceEl);
                 }}
               />
             )}
           </div>
 
-          {/* Compact Last Discarded Pair */}
-          {game.lastDiscardedPair && (
-            <div className="shrink-0 flex sm:flex-col items-center justify-center gap-2 sm:gap-1.5 pt-1 sm:pt-0 sm:pr-4 border-t sm:border-t-0 sm:border-r border-white/[0.07]">
-              <span className="text-[10px] sm:text-[11px] font-semibold text-slate-400 whitespace-nowrap">
-                آخر زوج نزل
-              </span>
+          {/* Compact Last Discarded Pair (always mounted as landing target for pair flights) */}
+          <div
+            ref={lastPairSlotRef}
+            className="shrink-0 flex sm:flex-col items-center justify-center gap-2 sm:gap-1.5 pt-1 sm:pt-0 sm:pr-4 border-t sm:border-t-0 sm:border-r border-white/[0.07] min-w-[92px]"
+          >
+            <span className="text-[10px] sm:text-[11px] font-semibold text-slate-400 whitespace-nowrap">
+              آخر زوج نزل
+            </span>
+            {game.lastDiscardedPair ? (
               <AnimatePresence mode="wait">
                 <motion.div
                   key={lastPairKey}
-                  initial={{ opacity: 0, scale: 0.82, y: -8 }}
+                  initial={{ opacity: 0, scale: 0.82, y: -6 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.82 }}
-                  transition={{ type: 'spring', stiffness: 380, damping: 26 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                   dir="ltr"
-                  className="flex items-center -space-x-3"
+                  className="flex items-center -space-x-3 will-change-transform"
                 >
                   <div style={{ transform: 'rotate(-7deg)' }}>
                     <StandardPlayingCard
@@ -780,13 +1099,18 @@ export function ShayebGame({
                   </div>
                 </motion.div>
               </AnimatePresence>
-            </div>
-          )}
+            ) : (
+              <div className="w-[62px] h-[54px] sm:h-[68px] rounded-xl border border-dashed border-white/15 bg-white/[0.02] flex items-center justify-center text-[10px] text-slate-500">
+                —
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
       {/* Row 4: Bottom Player Seat with Overlapping UNO-Style Curved Fan */}
       <section
+        ref={myHandDockRef}
         className={`shrink-0 rounded-2xl sm:rounded-3xl bg-[#15171E] border px-2.5 pt-2 pb-1.5 sm:px-4 sm:pt-2.5 sm:pb-2.5 transition-colors overflow-visible ${
           isMyTurn
             ? 'border-amber-400/65 shadow-lg shadow-amber-500/10'
@@ -872,6 +1196,8 @@ export function ShayebGame({
             cards={fannedHandCards}
             disabled={isBusy}
             compact
+            hiddenCardIds={optimisticHiddenIds}
+            newlyDrawnCardId={game.lastDrawnCardId ?? null}
             onCardClick={(item) => {
               const card = myHand.find((c) => c.id === item.id);
               if (card) void handleHandCardClick(card);
@@ -898,6 +1224,9 @@ export function ShayebGame({
           />
         )}
       </section>
+
+      {/* UNO-Style GPU Card Flight Overlay */}
+      <ShayebCardFlightLayer flights={flights} />
     </motion.div>
   );
 }

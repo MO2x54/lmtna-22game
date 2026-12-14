@@ -317,6 +317,7 @@ import {
 import {
   applyMazadAnswerSubmission,
   applyMazadBid,
+  applyMazadHostToggleInResults,
   applyMazadPass,
   applyMazadToggleAnswerRejection,
   applyNextMazadRound,
@@ -2004,6 +2005,8 @@ function normalizeMazadGame(
     bidHistory,
     biddingEndsAt:
       typeof game.biddingEndsAt === 'number' ? game.biddingEndsAt : null,
+    bidCooldownEndsAt:
+      typeof game.bidCooldownEndsAt === 'number' ? game.bidCooldownEndsAt : null,
     proofStartedAt:
       typeof game.proofStartedAt === 'number' ? game.proofStartedAt : null,
     proofEndsAt: typeof game.proofEndsAt === 'number' ? game.proofEndsAt : null,
@@ -9091,14 +9094,27 @@ class FirebaseRoomService implements RoomService {
       if (!currentRaw) return;
       const room = normalizeRoom(currentRaw);
       const game = room.mazadGame;
-      if (!game || game.phase !== 'review') return;
-      const nextGame = applyMazadToggleAnswerRejection(room, game, actorId, answerId);
-      if (nextGame === game) return;
-      return stripUndefined({
-        ...room,
-        mazadGame: nextGame,
-        updatedAt: Date.now(),
-      });
+      if (!game) return;
+      if (game.phase === 'review') {
+        const nextGame = applyMazadToggleAnswerRejection(room, game, actorId, answerId);
+        if (nextGame === game) return;
+        return stripUndefined({
+          ...room,
+          mazadGame: nextGame,
+          updatedAt: Date.now(),
+        });
+      }
+      if (game.phase === 'round-results' && room.hostId === actorId) {
+        const resolved = applyMazadHostToggleInResults(room, game, actorId, answerId);
+        if (resolved.mazadGame === game) return;
+        return stripUndefined({
+          ...room,
+          mazadGame: resolved.mazadGame,
+          scores: resolved.scores,
+          updatedAt: Date.now(),
+        });
+      }
+      return;
     });
   }
 
@@ -15707,16 +15723,31 @@ class LocalRoomService implements RoomService {
     if (!existingRaw) return;
     const existing = normalizeRoom(existingRaw);
     const game = existing.mazadGame;
-    if (!game || game.phase !== 'review') return;
+    if (!game) return;
 
-    const nextGame = applyMazadToggleAnswerRejection(existing, game, actorId, answerId);
-    if (nextGame === game) return;
-    rooms[code] = {
-      ...existing,
-      mazadGame: nextGame,
-      updatedAt: Date.now(),
-    };
-    this.writeAllRooms(rooms, code);
+    if (game.phase === 'review') {
+      const nextGame = applyMazadToggleAnswerRejection(existing, game, actorId, answerId);
+      if (nextGame === game) return;
+      rooms[code] = {
+        ...existing,
+        mazadGame: nextGame,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (game.phase === 'round-results' && existing.hostId === actorId) {
+      const resolved = applyMazadHostToggleInResults(existing, game, actorId, answerId);
+      if (resolved.mazadGame === game) return;
+      rooms[code] = {
+        ...existing,
+        mazadGame: resolved.mazadGame,
+        scores: resolved.scores,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+    }
   }
 
   async finalizeMazadReview(code: string, actorId: string): Promise<void> {

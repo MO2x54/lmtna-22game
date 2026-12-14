@@ -817,6 +817,8 @@ export function BuzzerGame({
                     />
                     <motion.button
                       type="submit"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onPointerDown={(e) => e.preventDefault()}
                       disabled={!typedAnswer.trim() || isSubmittingText}
                       whileTap={{ scale: 0.97 }}
                       className="min-h-[50px] px-6 rounded-2xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-slate-700 disabled:text-slate-400 text-[#0B0C10] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"

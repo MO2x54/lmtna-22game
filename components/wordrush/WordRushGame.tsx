@@ -409,13 +409,14 @@ const WordRushWordInputForm = memo(function WordRushWordInputForm({
 
   const handleWordSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    inputRef.current?.focus({ preventScroll: true });
     if (isSubmittingWord) return;
     const raw = wordInput.trim();
     const check = validateWordRushSubmission(raw, currentLetter, myWordsRef.current);
     if (!check.ok) {
       triggerFeedback(check.reason ?? 'كلمة غير صالحة لهذه الجولة.');
       sound.wrong();
-      inputRef.current?.focus();
+      inputRef.current?.focus({ preventScroll: true });
       return;
     }
     if (feedbackTimerRef.current !== null) {
@@ -430,7 +431,7 @@ const WordRushWordInputForm = memo(function WordRushWordInputForm({
     } finally {
       if (isMountedRef.current) {
         setIsSubmittingWord(false);
-        inputRef.current?.focus();
+        inputRef.current?.focus({ preventScroll: true });
       }
     }
   };
@@ -469,6 +470,8 @@ const WordRushWordInputForm = memo(function WordRushWordInputForm({
         />
         <button
           type="submit"
+          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={(e) => e.preventDefault()}
           disabled={isSubmittingWord || !wordInput.trim()}
           className="min-h-[50px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-45 disabled:hover:bg-[#C81E2B] text-white font-black text-sm sm:text-base inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
         >

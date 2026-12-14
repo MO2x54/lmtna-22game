@@ -237,7 +237,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
     to: number;
   } | null>(null);
   const [confirmResign, setConfirmResign] = useState(false);
-  const [showBoardAfterFinish, setShowBoardAfterFinish] = useState(false);
+  const [showBoardAfterFinish, setShowBoardAfterFinish] = useState(true);
   const [nowMs, setNowMs] = useState<number>(() => getServerNow());
 
   const lastMoveIdRef = useRef<string | null>(game.lastMove?.id ?? null);
@@ -251,7 +251,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
     setPendingPromotion(null);
     setConfirmResign(false);
     if (game.phase === 'playing') {
-      setShowBoardAfterFinish(false);
+      setShowBoardAfterFinish(true);
     }
   }, [game.turn, game.phase, game.startedAt]);
 
@@ -608,33 +608,54 @@ export const ChessGame: React.FC<ChessGameProps> = ({
       {/* Top Player (Opponent) */}
       {renderPlayerStrip(topColor)}
 
-      {/* Finished Banner when viewing final board */}
-      {game.phase === 'finished' && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2">
-          <div className="flex items-center gap-2 text-xs font-extrabold text-amber-100">
-            <Crown className="h-4 w-4 text-amber-400" />
-            <span>{getEndReasonArabic(game.endReason, !game.winnerId)}</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {isHost && (
+      {/* Finished Banner when viewing final board (shown first so players see the decisive checkmate/move) */}
+      {game.phase === 'finished' && (() => {
+        const winnerPlayer = game.winnerId ? room.players?.[game.winnerId] : null;
+        const isDraw = !game.winnerId;
+        const reasonText = getEndReasonArabic(game.endReason, isDraw);
+        return (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2 }}
+            className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/50 bg-gradient-to-l from-amber-500/20 via-[#1b1918] to-amber-500/10 px-3 py-2 shadow-lg shadow-amber-500/10"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-400/20 text-amber-300">
+                <Crown className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-black text-amber-100 sm:text-sm">
+                  {isDraw
+                    ? 'تعادل في المباراة!'
+                    : `فاز ${winnerPlayer?.name ?? 'البطل'} بالمباراة!`}
+                </p>
+                <p className="truncate text-[10.5px] font-bold text-amber-200/80">
+                  {reasonText} • النقلة الأخيرة واضحة على الرقعة
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => void onRestartGame()}
-                className="rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-black text-slate-950 transition hover:bg-amber-300"
+                onClick={() => setShowBoardAfterFinish(false)}
+                className="min-h-[34px] rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-slate-950 whitespace-nowrap transition hover:bg-amber-300 cursor-pointer"
               >
-                جولة جديدة
+                عرض النتائج
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowBoardAfterFinish(false)}
-              className="rounded-lg border border-white/15 bg-black/30 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-black/50"
-            >
-              النتيجة
-            </button>
-          </div>
-        </div>
-      )}
+              {isHost && (
+                <button
+                  type="button"
+                  onClick={() => void onRestartGame()}
+                  className="min-h-[34px] rounded-xl border border-white/15 bg-black/35 px-2.5 py-1.5 text-xs font-bold text-white whitespace-nowrap transition hover:bg-black/55 cursor-pointer"
+                >
+                  جولة جديدة
+                </button>
+              )}
+            </div>
+          </motion.div>
+        );
+      })()}
 
       {/* Chessboard Container — Centered square sized to always fit mobile viewport cleanly */}
       <div className="relative mx-auto aspect-square w-full max-w-[min(94vw,53dvh)] sm:max-w-[min(88vw,58dvh)] overflow-hidden rounded-2xl border-2 border-[#3a2f26] bg-[#2a211b] shadow-[0_14px_36px_rgba(0,0,0,0.55)]">

@@ -26,6 +26,10 @@ interface PlayingCardFannedHandProps {
   disabled?: boolean;
   /** Keep hand super compact on mobile when viewport height is tight */
   compact?: boolean;
+  /** Cards currently flying out of the hand (hidden cleanly without layout jump) */
+  hiddenCardIds?: ReadonlySet<string>;
+  /** Optional freshly drawn card ID to animate with a crisp pop-in */
+  newlyDrawnCardId?: string | null;
   onCardClick?: (card: FannedPlayingCardItem) => void;
   onCardDragStart?: (
     card: FannedPlayingCardItem,
@@ -49,6 +53,8 @@ interface FanArcRowProps {
   cardHeight: number;
   containerWidth: number;
   disabled: boolean;
+  hiddenCardIds?: ReadonlySet<string>;
+  newlyDrawnCardId?: string | null;
   onCardClick?: (card: FannedPlayingCardItem) => void;
   onCardDragStart?: (
     card: FannedPlayingCardItem,
@@ -72,6 +78,8 @@ const PlayingCardArcRow = memo(function PlayingCardArcRow({
   cardHeight,
   containerWidth,
   disabled,
+  hiddenCardIds,
+  newlyDrawnCardId,
   onCardClick,
   onCardDragStart,
   onCardDragEnd,
@@ -127,10 +135,12 @@ const PlayingCardArcRow = memo(function PlayingCardArcRow({
       }}
     >
       {cards.map((card, idx) => {
+        const isHidden = Boolean(hiddenCardIds?.has(card.id));
         const isSelected = Boolean(card.isSelected);
-        const canLift = !disabled && !card.isDimmed && Boolean(onCardClick);
+        const canLift = !disabled && !card.isDimmed && !isHidden && Boolean(onCardClick);
         const isHovered = hoveredId === card.id && canLift;
         const isRaised = isSelected || isHovered;
+        const isFresh = newlyDrawnCardId === card.id;
 
         const t = count === 1 ? 0 : (idx / (count - 1)) * 2 - 1; // -1..+1
         const baseAngle = t * layout.maxAngle;
@@ -143,19 +153,24 @@ const PlayingCardArcRow = memo(function PlayingCardArcRow({
             ? isCompactStage
               ? -13
               : -18
-            : card.isPlayable || card.isPairable
+            : isFresh
               ? isCompactStage
-                ? -5
-                : -7
-              : 0;
+                ? -8
+                : -11
+              : card.isPlayable || card.isPairable
+                ? isCompactStage
+                  ? -5
+                  : -7
+                : 0;
         const leftPx = idx * layout.step;
-        const zIndex = isSelected ? 70 : isHovered ? 60 : idx + 1;
+        const zIndex = isSelected ? 70 : isHovered ? 60 : isFresh ? 45 : idx + 1;
         const effectiveAngle = isRaised ? baseAngle * 0.25 : baseAngle;
-        const scale = isSelected ? 1.07 : isHovered ? 1.05 : 1;
+        const scale = isSelected ? 1.07 : isHovered ? 1.05 : isFresh ? 1.04 : 1;
 
         return (
           <div
             key={card.id}
+            data-hand-card-id={card.id}
             onMouseEnter={() => setHoveredId(card.id)}
             onMouseLeave={() =>
               setHoveredId((prev) => (prev === card.id ? null : prev))
@@ -166,13 +181,15 @@ const PlayingCardArcRow = memo(function PlayingCardArcRow({
             }
             className={`absolute left-0 ${
               isCompactStage ? 'top-3.5' : 'top-5'
-            } transition-transform duration-200 ease-out will-change-transform`}
+            } transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+              isHidden ? 'opacity-0 pointer-events-none' : 'opacity-100'
+            }`}
             style={{
               zIndex,
               transformOrigin: '50% 92%',
               transform: `translate3d(${leftPx}px, ${
                 arcDropY + liftY
-              }px, 0) rotate(${effectiveAngle}deg) scale(${scale})`,
+              }px, 0) rotate(${effectiveAngle}deg) scale(${isHidden ? 0.88 : scale})`,
             }}
           >
             <StandardPlayingCard
@@ -186,8 +203,8 @@ const PlayingCardArcRow = memo(function PlayingCardArcRow({
               isDimmed={card.isDimmed}
               badgeText={card.badgeText}
               badgeTone={card.badgeTone}
-              disabled={disabled || card.isDimmed}
-              draggable={card.draggable}
+              disabled={disabled || card.isDimmed || isHidden}
+              draggable={card.draggable && !isHidden}
               ariaLabel={card.ariaLabel}
               onClick={onCardClick ? () => onCardClick(card) : undefined}
               onDragStart={
@@ -215,6 +232,8 @@ export const PlayingCardFannedHand = memo(function PlayingCardFannedHand({
   cards,
   disabled = false,
   compact = false,
+  hiddenCardIds,
+  newlyDrawnCardId,
   onCardClick,
   onCardDragStart,
   onCardDragEnd,
@@ -323,6 +342,8 @@ export const PlayingCardFannedHand = memo(function PlayingCardFannedHand({
             cardHeight={cardHeight}
             containerWidth={containerWidth}
             disabled={disabled}
+            hiddenCardIds={hiddenCardIds}
+            newlyDrawnCardId={newlyDrawnCardId}
             onCardClick={onCardClick}
             onCardDragStart={onCardDragStart}
             onCardDragEnd={onCardDragEnd}

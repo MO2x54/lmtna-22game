@@ -1710,6 +1710,7 @@ export interface MazadGameState {
   bidHistory: MazadBidEntry[];
   timerEnabled?: boolean;
   biddingEndsAt: number | null;
+  bidCooldownEndsAt?: number | null;
   proofStartedAt?: number | null;
   proofEndsAt: number | null;
   reviewEndsAt: number | null;

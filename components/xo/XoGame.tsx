@@ -136,7 +136,7 @@ export function XoGame({
   const [hoveredCell, setHoveredCell] = useState<number | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [remainingMs, setRemainingMs] = useState<number | null>(null);
-  const [showBoardOnFinish, setShowBoardOnFinish] = useState(false);
+  const [showBoardOnFinish, setShowBoardOnFinish] = useState(true);
   const lastMoveIdRef = useRef<string | null>(null);
   const lastPhaseRef = useRef<string>(game.phase);
   const timeoutFiredKeyRef = useRef<string | null>(null);
@@ -169,7 +169,7 @@ export function XoGame({
 
   useEffect(() => {
     if (game.phase !== 'finished') {
-      setShowBoardOnFinish(false);
+      setShowBoardOnFinish(true);
     }
   }, [game.phase, game.roundNumber]);
 
@@ -183,7 +183,7 @@ export function XoGame({
 
   useEffect(() => {
     if (game.phase !== lastPhaseRef.current) {
-      if (game.phase === 'round-end') {
+      if (game.phase === 'round-end' || game.phase === 'finished') {
         if (game.isDraw) {
           sound.reveal();
         } else {
@@ -606,15 +606,19 @@ export function XoGame({
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-black text-white leading-snug sm:text-sm">
-                  {game.isDraw
-                    ? 'جولة متعادلة!'
-                    : roundWinner
-                      ? `فاز ${roundWinner.name} بالجولة ${game.roundNumber}`
-                      : 'انتهت الجولة'}
+                  {game.phase === 'finished'
+                    ? game.winnerId && playerMap[game.winnerId]
+                      ? `فاز ${playerMap[game.winnerId].name} بالمباراة!`
+                      : 'انتهت المباراة!'
+                    : game.isDraw
+                      ? 'جولة متعادلة!'
+                      : roundWinner
+                        ? `فاز ${roundWinner.name} بالجولة ${game.roundNumber}`
+                        : 'انتهت الجولة'}
                 </p>
                 <p className="truncate text-[11px] font-semibold text-zinc-400 leading-snug">
                   {game.phase === 'finished'
-                    ? 'عد لمنصة التتويج أو ابدأ مباراة جديدة'
+                    ? 'النقلة الحاسمة واضحة على اللوحة — افتح النتائج عند الجاهزية'
                     : isHost
                       ? 'الجولة التالية تبدّل البادئ تلقائياً'
                       : 'بانتظار صاحب الغرفة لبدء الجولة التالية...'}
@@ -632,7 +636,7 @@ export function XoGame({
                       className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-black text-[#0B0C10] whitespace-nowrap transition hover:bg-amber-300 cursor-pointer"
                     >
                       <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                      <span>التتويج</span>
+                      <span>عرض النتائج</span>
                     </button>
                     {isHost && (
                       <button

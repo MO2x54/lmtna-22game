@@ -218,7 +218,7 @@ export function getShayebDonorPlayerId(
   return donorId === drawerId ? null : donorId;
 }
 
-function findNextTurnId(
+export function findNextShayebTurnId(
   players: Record<string, Player>,
   turnOrder: string[],
   hands: Record<string, ShayebCard[]>,
@@ -233,6 +233,55 @@ function findNextTurnId(
   }
   const fallback = turnOrder.find((id) => (hands[id]?.length ?? 0) > 0);
   return fallback ?? fromPlayerId;
+}
+
+/**
+ * Ensures that when only one holder remains (endgame), any un-dropped valid pairs
+ * in the loser's hand are cleanly stripped so the loser strictly finishes holding
+ * only the single Shayeb card and discardedCount stays exact.
+ */
+function finalizeShayebLoserHand(
+  hands: Record<string, ShayebCard[]>,
+  turnOrder: string[],
+  loserId: string | null,
+  discardedCount: number,
+  lastDiscardedPair: [ShayebCard, ShayebCard] | null,
+): {
+  hands: Record<string, ShayebCard[]>;
+  loserId: string | null;
+  discardedCount: number;
+  lastDiscardedPair: [ShayebCard, ShayebCard] | null;
+} {
+  let resolvedLoserId = loserId;
+  if (!resolvedLoserId) {
+    resolvedLoserId =
+      turnOrder.find((pid) =>
+        (hands[pid] ?? []).some((c) => c.isShayeb || c.rank === 'K'),
+      ) ?? null;
+  }
+  if (!resolvedLoserId) {
+    return { hands, loserId: null, discardedCount, lastDiscardedPair };
+  }
+
+  const loserCards = hands[resolvedLoserId] ?? [];
+  if (loserCards.length <= 1) {
+    return { hands, loserId: resolvedLoserId, discardedCount, lastDiscardedPair };
+  }
+
+  const { remaining, removedPairs } = stripMatchingPairsFromHand(loserCards);
+  if (removedPairs.length === 0) {
+    return { hands, loserId: resolvedLoserId, discardedCount, lastDiscardedPair };
+  }
+
+  return {
+    hands: {
+      ...hands,
+      [resolvedLoserId]: remaining,
+    },
+    loserId: resolvedLoserId,
+    discardedCount: discardedCount + removedPairs.length * 2,
+    lastDiscardedPair: removedPairs[removedPairs.length - 1] ?? lastDiscardedPair,
+  };
 }
 
 /**
@@ -376,7 +425,13 @@ export function applyShayebDraw(
   };
 
   if (remainingHolders.length <= 1) {
-    const loserId = remainingHolders[0] ?? null;
+    const finalized = finalizeShayebLoserHand(
+      nextHands,
+      game.turnOrder,
+      remainingHolders[0] ?? null,
+      game.discardedCount,
+      game.lastDiscardedPair,
+    );
     const nextRoomScores = { ...baseScores };
     nextWinnersOrder.forEach((wid, idx) => {
       const pts = Math.max(10, 25 - idx * 5);
@@ -389,9 +444,11 @@ export function applyShayebDraw(
         phase: 'finished',
         turnStage: 'draw',
         lastDrawnCardId: drawnCard.id,
-        hands: nextHands,
+        hands: finalized.hands,
+        discardedCount: finalized.discardedCount,
+        lastDiscardedPair: finalized.lastDiscardedPair,
         winnersOrder: nextWinnersOrder,
-        loserId,
+        loserId: finalized.loserId,
         lastMove: moveEvent,
         turnCount: game.turnCount + 1,
       },
@@ -415,7 +472,7 @@ export function applyShayebDraw(
     };
   }
 
-  const nextTurnId = findNextTurnId(players, game.turnOrder, nextHands, actorId);
+  const nextTurnId = findNextShayebTurnId(players, game.turnOrder, nextHands, actorId);
 
   return {
     shayebGame: {
@@ -503,7 +560,13 @@ export function applyShayebDropPair(
       : (game.lastDrawnCardId ?? null);
 
   if (remainingHolders.length <= 1) {
-    const loserId = remainingHolders[0] ?? null;
+    const finalized = finalizeShayebLoserHand(
+      nextHands,
+      game.turnOrder,
+      remainingHolders[0] ?? null,
+      game.discardedCount + 2,
+      matchedPair,
+    );
     const nextRoomScores = { ...baseScores };
     nextWinnersOrder.forEach((wid, idx) => {
       const pts = Math.max(10, 25 - idx * 5);
@@ -516,11 +579,11 @@ export function applyShayebDropPair(
         phase: 'finished',
         turnStage: 'draw',
         lastDrawnCardId: nextLastDrawnCardId,
-        hands: nextHands,
-        discardedCount: game.discardedCount + 2,
-        lastDiscardedPair: matchedPair,
+        hands: finalized.hands,
+        discardedCount: finalized.discardedCount,
+        lastDiscardedPair: finalized.lastDiscardedPair,
         winnersOrder: nextWinnersOrder,
-        loserId,
+        loserId: finalized.loserId,
         lastMove: moveEvent,
         turnCount: game.turnCount + 1,
       },
@@ -542,11 +605,11 @@ export function applyShayebDropPair(
   let nextTurnCount = game.turnCount;
 
   if (wasWaitingPairDrop && !stillHasPairs) {
-    nextTurnId = findNextTurnId(players, game.turnOrder, nextHands, actorId);
+    nextTurnId = findNextShayebTurnId(players, game.turnOrder, nextHands, actorId);
     nextTurnStage = 'draw';
     nextTurnCount = game.turnCount + 1;
   } else if (!remainingHolders.includes(nextTurnId)) {
-    nextTurnId = findNextTurnId(players, game.turnOrder, nextHands, nextTurnId);
+    nextTurnId = findNextShayebTurnId(players, game.turnOrder, nextHands, nextTurnId);
     nextTurnStage = 'draw';
     nextTurnCount = game.turnCount + 1;
   }

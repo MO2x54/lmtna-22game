@@ -74,6 +74,7 @@ import {
   applyShayebDraw,
   applyShayebDropPair,
   chooseBotShayebDrawIndex,
+  findNextShayebTurnId,
   findShayebPairsInHand,
   getActiveShayebTurnPlayerId,
 } from './shayebEngine';
@@ -120,7 +121,7 @@ import {
   applyMazadPass,
   chooseMazadBotBidDecision,
   chooseMazadBotNextAnswer,
-  resolveMazadRound,
+  transitionFromMazadProving,
 } from './mazadEngine';
 import {
   applyTriviaAnswer,
@@ -1981,16 +1982,52 @@ export function applySingleBotTick(room: RoomState): {
     if (game.phase !== 'playing') return { changed: false, nextRoom: room };
 
     const activeId = getActiveShayebTurnPlayerId(players, game);
-    if (!activeId || !isAutomatedPlayer(players[activeId])) {
-      return { changed: false, nextRoom: room };
-    }
 
-    // Always drop any matching pair held by the active bot first (both initial pairs and newly drawn pairs)
-    const pairs = findShayebPairsInHand(game.hands[activeId] ?? []);
-    if (pairs.length > 0) {
-      const [c1, c2] = pairs[0];
-      const resolved = applyShayebDropPair(room, game, activeId, [c1.id, c2.id]);
-      if (resolved.shayebGame !== game) {
+    // If the active player is a bot, prioritize its pair drops and draw move
+    if (activeId && isAutomatedPlayer(players[activeId])) {
+      const pairs = findShayebPairsInHand(game.hands[activeId] ?? []);
+      if (pairs.length > 0) {
+        const [c1, c2] = pairs[0];
+        const resolved = applyShayebDropPair(room, game, activeId, [c1.id, c2.id]);
+        if (resolved.shayebGame !== game) {
+          return {
+            changed: true,
+            nextRoom: {
+              ...room,
+              shayebGame: resolved.shayebGame,
+              scores: resolved.scores,
+              updatedAt: Date.now(),
+            },
+          };
+        }
+      }
+
+      if ((game.turnStage ?? 'draw') === 'discard-pair') {
+        const nextTurnId = findNextShayebTurnId(
+          players,
+          game.turnOrder,
+          game.hands,
+          activeId,
+        );
+        return {
+          changed: true,
+          nextRoom: {
+            ...room,
+            shayebGame: {
+              ...game,
+              currentTurnId: nextTurnId,
+              turnStage: 'draw',
+              turnCount: game.turnCount + 1,
+            },
+            updatedAt: Date.now(),
+          },
+        };
+      }
+
+      const difficulty = getEffectiveBotDifficulty(players[activeId]);
+      const pickIdx = chooseBotShayebDrawIndex(game, activeId, difficulty, players);
+      if (pickIdx !== null) {
+        const resolved = applyShayebDraw(room, game, activeId, pickIdx);
         return {
           changed: true,
           nextRoom: {
@@ -2003,34 +2040,28 @@ export function applySingleBotTick(room: RoomState): {
       }
     }
 
-    if ((game.turnStage ?? 'draw') === 'discard-pair') {
-      return {
-        changed: true,
-        nextRoom: {
-          ...room,
-          shayebGame: {
-            ...game,
-            turnStage: 'draw',
-          },
-          updatedAt: Date.now(),
-        },
-      };
+    // Also allow any non-active seated bot holding an initial/un-dropped pair to drop it cleanly
+    for (const pid of game.turnOrder) {
+      if (pid === activeId || !isAutomatedPlayer(players[pid])) continue;
+      const pairs = findShayebPairsInHand(game.hands[pid] ?? []);
+      if (pairs.length > 0) {
+        const [c1, c2] = pairs[0];
+        const resolved = applyShayebDropPair(room, game, pid, [c1.id, c2.id]);
+        if (resolved.shayebGame !== game) {
+          return {
+            changed: true,
+            nextRoom: {
+              ...room,
+              shayebGame: resolved.shayebGame,
+              scores: resolved.scores,
+              updatedAt: Date.now(),
+            },
+          };
+        }
+      }
     }
 
-    const difficulty = getEffectiveBotDifficulty(players[activeId]);
-    const pickIdx = chooseBotShayebDrawIndex(game, activeId, difficulty, players);
-    if (pickIdx === null) return { changed: false, nextRoom: room };
-
-    const resolved = applyShayebDraw(room, game, activeId, pickIdx);
-    return {
-      changed: true,
-      nextRoom: {
-        ...room,
-        shayebGame: resolved.shayebGame,
-        scores: resolved.scores,
-        updatedAt: Date.now(),
-      },
-    };
+    return { changed: false, nextRoom: room };
   }
 
   // ---------------- 12b) UNO (أونو) ----------------
@@ -2326,6 +2357,9 @@ export function applySingleBotTick(room: RoomState): {
     const game = room.mazadGame;
 
     if (game.phase === 'bidding') {
+      const isCooldownActive =
+        typeof game.bidCooldownEndsAt === 'number' &&
+        Date.now() < game.bidCooldownEndsAt;
       const eligibleBots = bots.filter(
         (b) => !game.passedPlayerIds[b.id] && game.highestBidderId !== b.id,
       );
@@ -2334,6 +2368,10 @@ export function applySingleBotTick(room: RoomState): {
       const bot = eligibleBots[Math.floor(Math.random() * eligibleBots.length)];
       const difficulty = getEffectiveBotDifficulty(bot);
       const decision = chooseMazadBotBidDecision(game, bot.id, difficulty);
+
+      if (decision.action === 'bid' && isCooldownActive) {
+        return { changed: false, nextRoom: room };
+      }
 
       const nextGame =
         decision.action === 'bid'
@@ -2358,7 +2396,7 @@ export function applySingleBotTick(room: RoomState): {
       }
 
       if (typeof game.proofEndsAt === 'number' && Date.now() >= game.proofEndsAt) {
-        const resolved = resolveMazadRound(room, game, 'timeout');
+        const resolved = transitionFromMazadProving(room, game, 'timeout');
         return {
           changed: true,
           nextRoom: {
@@ -2378,7 +2416,7 @@ export function applySingleBotTick(room: RoomState): {
           typeof game.proofEndsAt === 'number' &&
           game.proofEndsAt - Date.now() <= 4000
         ) {
-          const resolved = resolveMazadRound(room, game, 'timeout');
+          const resolved = transitionFromMazadProving(room, game, 'timeout');
           return {
             changed: true,
             nextRoom: {

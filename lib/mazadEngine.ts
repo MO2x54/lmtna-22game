@@ -22,6 +22,7 @@ export const MAZAD_MIN_PLAYERS = 2;
 export const MAZAD_MAX_PLAYERS = 16;
 export const MAZAD_PROOF_DURATION_SEC = 30;
 export const MAZAD_BID_INACTIVITY_SEC = 12;
+export const MAZAD_BID_COOLDOWN_SEC = 3;
 export const MAZAD_REVIEW_DURATION_SEC = 20;
 
 export const MAZAD_WIN_BASE_POINTS = 60;
@@ -259,6 +260,7 @@ export function transitionMazadToProving(
     highestBidderId: winnerId,
     highestBid: targetBid,
     biddingEndsAt: null,
+    bidCooldownEndsAt: null,
     proofStartedAt: now,
     proofEndsAt: game.timerEnabled !== false ? now + proofDurationSec * 1000 : null,
     reviewEndsAt: null,
@@ -292,6 +294,11 @@ export function applyMazadBid(
   }
 
   const now = Date.now();
+  // Enforce short countdown between consecutive bids so bidding stays paced and readable
+  if (typeof game.bidCooldownEndsAt === 'number' && now < game.bidCooldownEndsAt) {
+    return game;
+  }
+
   const entry: MazadBidEntry = {
     id: `bid-${now}-${Math.random().toString(36).slice(2, 6)}`,
     playerId: actorId,
@@ -305,6 +312,7 @@ export function applyMazadBid(
     highestBidderId: actorId,
     bidHistory: [...(game.bidHistory ?? []), entry].slice(-30),
     biddingEndsAt: game.timerEnabled !== false ? now + MAZAD_BID_INACTIVITY_SEC * 1000 : null,
+    bidCooldownEndsAt: now + MAZAD_BID_COOLDOWN_SEC * 1000,
   };
 
   // Auto-lock if bid hit maxBid or everyone else has already passed
@@ -459,6 +467,7 @@ export function resolveMazadRound(
       ...game,
       phase: 'round-results',
       biddingEndsAt: null,
+      bidCooldownEndsAt: null,
       proofEndsAt: null,
       reviewEndsAt: null,
       roundSummary: summary,
@@ -482,30 +491,24 @@ export function transitionFromMazadProving(
   }
 
   const answers = game.answers ?? [];
-  const targetBid = Math.max(game.currentPrompt.minBid, game.highestBid);
-  const nonRejected = answers.filter((a) => !a.rejected);
-  const hasUnverified = nonRejected.some((a) => !a.autoVerified);
-
   const players = room.players ?? {};
-  const bidder = game.highestBidderId ? players[game.highestBidderId] : undefined;
-  const hasHumanReviewers = Object.values(players).some(
-    (p) => !p.isBot && !p.isDemo && p.id !== game.highestBidderId,
+  const hasHumanHostOrReviewer = Object.values(players).some(
+    (p) => !p.isBot && !p.isDemo,
   );
 
-  // Enter quick fairness review ONLY if bidder reached target with at least 1 non-dictionary answer
-  // and there is a human reviewer (or host) to inspect it.
-  if (
-    nonRejected.length >= targetBid &&
-    hasUnverified &&
-    !bidder?.isBot &&
-    (hasHumanReviewers || Object.values(players).some((p) => !p.isBot && !p.isDemo))
-  ) {
+  // Whenever at least 1 answer was submitted and a human Host/reviewer exists,
+  // enter the review stage so the Host can explicitly accept or reject/deduct answers.
+  if (answers.length > 0 && hasHumanHostOrReviewer) {
     return {
       mazadGame: {
         ...game,
         phase: 'review',
+        bidCooldownEndsAt: null,
         proofEndsAt: null,
-        reviewEndsAt: game.timerEnabled !== false ? Date.now() + MAZAD_REVIEW_DURATION_SEC * 1000 : null,
+        reviewEndsAt:
+          game.timerEnabled !== false
+            ? Date.now() + MAZAD_REVIEW_DURATION_SEC * 1000
+            : null,
       },
       scores: room.scores ?? {},
     };
@@ -584,11 +587,12 @@ export function applyMazadToggleAnswerRejection(
   const players = room.players ?? {};
   if (!players[actorId]) return game;
 
-  // Prefer non-bidder reviewers; allow host if host is the only human
+  const isHostActor = room.hostId === actorId;
   const hasOtherHuman = Object.values(players).some(
     (p) => !p.isBot && !p.isDemo && p.id !== game.highestBidderId,
   );
-  if (actorId === game.highestBidderId && hasOtherHuman) {
+  // Host ALWAYS has authority to accept or deduct any answer; non-bidder humans can also review
+  if (!isHostActor && actorId === game.highestBidderId && hasOtherHuman) {
     return game;
   }
 
@@ -600,6 +604,69 @@ export function applyMazadToggleAnswerRejection(
     ...game,
     answers: nextAnswers,
   };
+}
+
+/**
+ * Allows the Host to toggle acceptance/deduction of an answer even after round-results
+ * is shown, cleanly reverting the previous round's points delta and recomputing scores.
+ */
+export function applyMazadHostToggleInResults(
+  room: RoomState,
+  game: MazadGameState,
+  actorId: string,
+  answerId: string,
+): {
+  mazadGame: MazadGameState;
+  scores: Record<string, number>;
+} {
+  const baseScores = { ...(room.scores ?? {}) };
+  if (
+    game.phase !== 'round-results' ||
+    room.hostId !== actorId ||
+    !game.roundSummary
+  ) {
+    return { mazadGame: game, scores: baseScores };
+  }
+
+  const prevSummary = game.roundSummary;
+  const targetExists = (game.answers ?? []).some((a) => a.id === answerId);
+  if (!targetExists) {
+    return { mazadGame: game, scores: baseScores };
+  }
+
+  // Revert previous round's points delta cleanly
+  const revertedMatchScores = { ...(game.matchScores ?? {}) };
+  const revertedRoomScores = { ...baseScores };
+  for (const [pid, delta] of Object.entries(prevSummary.pointsDelta ?? {})) {
+    revertedMatchScores[pid] = Math.max(0, (revertedMatchScores[pid] ?? 0) - delta);
+    revertedRoomScores[pid] = Math.max(0, (revertedRoomScores[pid] ?? 0) - delta);
+  }
+  const revertedSuccessful = { ...(game.successfulBidsByPlayer ?? {}) };
+  if (prevSummary.succeeded && prevSummary.bidderId) {
+    revertedSuccessful[prevSummary.bidderId] = Math.max(
+      0,
+      (revertedSuccessful[prevSummary.bidderId] ?? 0) - 1,
+    );
+  }
+
+  const nextAnswers = (game.answers ?? []).map((ans) =>
+    ans.id === answerId ? { ...ans, rejected: !ans.rejected } : ans,
+  );
+
+  const restoredGame: MazadGameState = {
+    ...game,
+    phase: 'review',
+    answers: nextAnswers,
+    matchScores: revertedMatchScores,
+    successfulBidsByPlayer: revertedSuccessful,
+    roundSummary: null,
+  };
+
+  return resolveMazadRound(
+    { ...room, scores: revertedRoomScores },
+    restoredGame,
+    'reviewed',
+  );
 }
 
 export function applyNextMazadRound(
@@ -614,6 +681,7 @@ export function applyNextMazadRound(
       ...game,
       phase: 'final-results',
       biddingEndsAt: null,
+      bidCooldownEndsAt: null,
       proofEndsAt: null,
       reviewEndsAt: null,
     };
@@ -634,6 +702,7 @@ export function applyNextMazadRound(
     passedPlayerIds: {},
     bidHistory: [],
     biddingEndsAt: game.timerEnabled !== false ? now + MAZAD_BID_INACTIVITY_SEC * 1000 : null,
+    bidCooldownEndsAt: null,
     proofStartedAt: null,
     proofEndsAt: null,
     reviewEndsAt: null,

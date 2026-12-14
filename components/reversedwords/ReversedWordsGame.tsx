@@ -108,6 +108,48 @@ export function ReversedWordsGame({
     setNow(getSyncedServerNow());
   }, [game.roundNumber, game.roundStartedAt, game.phase]);
 
+  // Track mobile virtual keyboard via visualViewport so flashing letters never slide off-screen
+  const [mobileViewportState, setMobileViewportState] = useState<{
+    isKeyboardOpen: boolean;
+    visibleHeight: number | null;
+  }>({ isKeyboardOpen: false, visibleHeight: null });
+
+  useEffect(() => {
+    if (game.phase !== 'playing' || typeof window === 'undefined') {
+      setMobileViewportState({ isKeyboardOpen: false, visibleHeight: null });
+      return;
+    }
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      const isNarrow = window.innerWidth < 640;
+      if (!isNarrow || !vv) {
+        setMobileViewportState((prev) =>
+          prev.isKeyboardOpen || prev.visibleHeight !== null
+            ? { isKeyboardOpen: false, visibleHeight: null }
+            : prev,
+        );
+        return;
+      }
+      const keyboardOpen = vv.height < window.innerHeight * 0.84;
+      setMobileViewportState({
+        isKeyboardOpen: keyboardOpen,
+        visibleHeight: keyboardOpen ? Math.round(vv.height) : null,
+      });
+      if (keyboardOpen && window.scrollY !== 0) {
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      }
+    };
+    syncViewport();
+    vv?.addEventListener('resize', syncViewport);
+    vv?.addEventListener('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    return () => {
+      vv?.removeEventListener('resize', syncViewport);
+      vv?.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, [game.phase]);
+
   // Clear cooldown UI lock automatically once ATTEMPT_COOLDOWN_MS elapses
   useEffect(() => {
     if (cooldownUntilMs <= 0) return;
@@ -379,6 +421,12 @@ export function ReversedWordsGame({
 
   const handleSubmitForm = async (e: FormEvent) => {
     e.preventDefault();
+    // Synchronously maintain focus inside user gesture so mobile keyboard stays open
+    try {
+      inputRef.current?.focus({ preventScroll: true });
+    } catch {
+      inputRef.current?.focus();
+    }
     const serverNow = getSyncedServerNow();
     if (
       game.phase !== 'playing' ||
@@ -424,10 +472,13 @@ export function ReversedWordsGame({
         if (refocusTimerRef.current !== null) {
           window.clearTimeout(refocusTimerRef.current);
         }
-        refocusTimerRef.current = window.setTimeout(
-          () => inputRef.current?.focus(),
-          20,
-        );
+        refocusTimerRef.current = window.setTimeout(() => {
+          try {
+            inputRef.current?.focus({ preventScroll: true });
+          } catch {
+            inputRef.current?.focus();
+          }
+        }, 20);
       } else if (outcome === 'locked') {
         const until = Date.now() + ATTEMPT_COOLDOWN_MS;
         submitCooldownUntilRef.current = until;
@@ -540,53 +591,73 @@ export function ReversedWordsGame({
     .sort((a, b) => b.at - a.at)
     .slice(0, 3);
 
+  const isMobilePlaying = game.phase === 'playing';
+  const isKbOpen = mobileViewportState.isKeyboardOpen;
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
+    <div
+      style={
+        isMobilePlaying && mobileViewportState.visibleHeight
+          ? { maxHeight: `${Math.max(260, mobileViewportState.visibleHeight - 54)}px` }
+          : undefined
+      }
+      className={
+        isMobilePlaying
+          ? 'flex-1 min-h-0 w-full max-w-6xl mx-auto px-2.5 sm:px-6 py-1.5 sm:py-5 flex flex-col sm:block gap-2 sm:space-y-4 overflow-hidden sm:overflow-visible'
+          : 'max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5'
+      }
+    >
       {/* Top Round & Timer Bar */}
-      <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-[#C81E2B]/15 border border-[#E12D39]/40 flex items-center justify-center shrink-0">
-              <FlipHorizontal2 className="w-5 h-5 text-red-400" />
+      <div
+        className={`shrink-0 rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/[0.08] ${
+          isMobilePlaying ? 'p-2.5 sm:p-4 space-y-1.5 sm:space-y-2.5' : 'p-4 sm:p-5 space-y-3'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-[#C81E2B]/15 border border-[#E12D39]/40 flex items-center justify-center shrink-0">
+              <FlipHorizontal2 className="w-4 h-4 sm:w-5 sm:h-5 text-red-400" />
             </div>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400 font-semibold">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] sm:text-xs text-slate-400 font-semibold">
                 <span className="tabular-nums text-amber-300 font-bold">
-                  الجولة {game.roundNumber} من {game.totalRounds}
+                  جولة {game.roundNumber}/{game.totalRounds}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span>{question.category || getReversedWordsCategoryLabel(question.categoryId)}</span>
-                <span aria-hidden="true">·</span>
-                <span>{getQuizDifficultyLabel(question.difficulty)}</span>
-                <span aria-hidden="true">·</span>
-                <span>{getReversedWordsLetterSpeedLabel(game.letterSpeed)}</span>
+                <span className="truncate">{question.category || getReversedWordsCategoryLabel(question.categoryId)}</span>
+                <span aria-hidden="true" className="hidden sm:inline">·</span>
+                <span className="hidden sm:inline">{getQuizDifficultyLabel(question.difficulty)}</span>
+                <span aria-hidden="true" className="hidden sm:inline">·</span>
+                <span className="hidden sm:inline">{getReversedWordsLetterSpeedLabel(game.letterSpeed)}</span>
               </div>
-              <h2 className="font-display font-bold text-base sm:text-lg text-white mt-0.5">
-                الكلمات المعكوسة
-              </h2>
+              {!isKbOpen && (
+                <h2 className="font-display font-bold text-sm sm:text-lg text-white leading-tight mt-0.5">
+                  الكلمات المعكوسة
+                </h2>
+              )}
             </div>
           </div>
 
           {game.phase === 'playing' ? (
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               {isRevealing ? (
-                <div className="px-3.5 py-2 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs sm:text-sm font-bold flex items-center gap-2">
-                  <Lock className="w-4 h-4 shrink-0" />
+                <div className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl sm:rounded-2xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[11px] sm:text-sm font-bold flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span>جاري العرض...</span>
                 </div>
               ) : hasTimer ? (
                 <div
-                  className={`px-3.5 py-2 rounded-2xl border text-xs sm:text-sm font-black flex items-center gap-2 tabular-nums ${
+                  className={`px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl sm:rounded-2xl border text-xs sm:text-sm font-black flex items-center gap-1.5 tabular-nums ${
                     remainingSec <= 5
                       ? 'bg-red-500/20 border-red-400/60 text-red-200 animate-pulse'
                       : 'bg-[#0F1117] border-white/10 text-white'
                   }`}
                 >
-                  <Clock className="w-4 h-4 text-red-400 shrink-0" />
+                  <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-red-400 shrink-0" />
                   <span>{remainingSec} ث</span>
                 </div>
               ) : (
-                <div className="px-3.5 py-2 rounded-2xl bg-[#0F1117] border border-white/10 text-slate-300 text-xs font-bold flex items-center gap-1.5">
+                <div className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl sm:rounded-2xl bg-[#0F1117] border border-white/10 text-slate-300 text-xs font-bold flex items-center gap-1.5">
                   <Zap className="w-3.5 h-3.5 text-amber-400" />
                   <span>وقت مفتوح</span>
                 </div>
@@ -602,7 +673,7 @@ export function ReversedWordsGame({
 
         {/* Countdown Progress Bar */}
         {game.phase === 'playing' && (isRevealing || hasTimer) && (
-          <div className="h-2 rounded-full bg-[#0F1117] overflow-hidden border border-white/[0.05]">
+          <div className="h-1.5 sm:h-2 rounded-full bg-[#0F1117] overflow-hidden border border-white/[0.05]">
             <div
               className={`h-full transition-all duration-100 ${
                 isRevealing
@@ -624,38 +695,60 @@ export function ReversedWordsGame({
       </div>
 
       {/* Main Arena Card */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-8 space-y-4">
+      <div
+        className={
+          isMobilePlaying
+            ? 'flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 lg:gap-5 lg:items-start'
+            : 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-start'
+        }
+      >
+        <div
+          className={
+            isMobilePlaying
+              ? 'flex-1 min-h-0 flex flex-col lg:col-span-8 lg:space-y-4'
+              : 'lg:col-span-8 space-y-4'
+          }
+        >
           {game.phase === 'playing' ? (
-            <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-7 space-y-6">
+            <div
+              className={`flex-1 min-h-0 rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/[0.08] flex flex-col justify-between ${
+                isKbOpen
+                  ? 'p-2.5 gap-2'
+                  : 'p-3 sm:p-6 gap-2.5 sm:gap-5'
+              }`}
+            >
               {/* Lock Status Banner (Letter count & word count intentionally hidden) */}
-              <div className="flex items-center justify-between gap-2.5 pb-4 border-b border-white/[0.07]">
+              <div className="shrink-0 flex items-center justify-between gap-2 pb-2 sm:pb-3 border-b border-white/[0.07]">
                 {!isTypingUnlocked ? (
-                  <div className="inline-flex items-center gap-2 text-xs font-bold text-slate-300">
-                    <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-slate-300">
+                    <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
                     <span>
-                      ركّز في الحروف... يُفتح صندوق الكتابة عند{' '}
+                      ركّز في الحروف... يُفتح الصندوق عند{' '}
                       {unlockLeadLetters === 1 ? 'آخر حرف' : 'آخر حرفين'}
                     </span>
                   </div>
                 ) : isRevealing ? (
-                  <div className="inline-flex items-center gap-2 text-xs font-bold text-amber-300">
-                    <Unlock className="w-4 h-4 shrink-0" />
+                  <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-amber-300">
+                    <Unlock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                     <span>
-                      انفتح صندوق الكتابة! اكتب إجابتك الآن — يُفتح الإرسال فور اختفاء الحرف الأخير
+                      انفتح الصندوق! اكتب إجابتك — الإرسال بعد آخر حرف
                     </span>
                   </div>
                 ) : (
-                  <div className="inline-flex items-center gap-2 text-xs font-bold text-emerald-300">
-                    <Unlock className="w-4 h-4 shrink-0" />
-                    <span>اختفت الحروف وانفتح الإرسال! اضغط إرسال الآن لخطف نقطة الجولة</span>
+                  <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-emerald-300">
+                    <Unlock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span>انفتح الإرسال! أرسل إجابتك الآن لخطف النقطة</span>
                   </div>
                 )}
               </div>
 
-              {/* Single-Letter Sequential Flash Stage -> Completely Hidden After Sequence */}
+              {/* Single-Letter Sequential Flash Stage -> Pinned Directly Above Keyboard & Input */}
               <div
-                className="py-6 px-4 rounded-2xl bg-[#0F1117] border border-white/[0.07] min-h-[224px] flex flex-col items-center justify-center gap-4 text-center"
+                className={`flex-1 min-h-0 rounded-2xl bg-[#0F1117] border border-white/[0.07] flex flex-col items-center justify-center text-center ${
+                  isKbOpen
+                    ? 'py-2 px-3 gap-1.5 min-h-[104px]'
+                    : 'py-3 sm:py-6 px-3 sm:px-4 gap-2 sm:gap-4 min-h-[132px] sm:min-h-[210px]'
+                }`}
                 aria-live="polite"
               >
                 <AnimatePresence mode="wait">
@@ -666,14 +759,24 @@ export function ReversedWordsGame({
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{ duration: 0.2, ease: 'easeInOut' }}
-                      className="w-full flex flex-col items-center justify-center gap-4"
+                      className={`w-full flex flex-col items-center justify-center ${
+                        isKbOpen ? 'gap-1.5' : 'gap-2.5 sm:gap-4'
+                      }`}
                     >
-                      <p className="text-[11px] sm:text-xs font-semibold text-slate-400">
-                        يظهر حرف واحد معكوس بهدوء ثم يختفي قبل الحرف التالي
-                      </p>
+                      {!isKbOpen && (
+                        <p className="text-[11px] sm:text-xs font-semibold text-slate-400">
+                          يظهر حرف واحد معكوس بهدوء ثم يختفي قبل الحرف التالي
+                        </p>
+                      )}
 
                       {/* Stationary Dashed Slot Frame holding the Smoothly Fading Letter */}
-                      <div className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-3xl border border-dashed border-white/10 bg-[#15171E]/40 flex items-center justify-center">
+                      <div
+                        className={`relative rounded-2xl sm:rounded-3xl border border-dashed border-white/10 bg-[#15171E]/40 flex items-center justify-center transition-[width,height] duration-150 ${
+                          isKbOpen
+                            ? 'w-20 h-20'
+                            : 'w-24 h-24 sm:w-32 sm:h-32'
+                        }`}
+                      >
                         <span
                           className="w-2.5 h-2.5 rounded-full bg-slate-700/60"
                           aria-hidden="true"
@@ -764,10 +867,10 @@ export function ReversedWordsGame({
                 onSubmit={handleSubmitForm}
                 onKeyDown={handleInputKeyDown}
                 autoComplete="off"
-                className="space-y-3"
+                className="shrink-0 space-y-2 sm:space-y-3"
               >
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <div className="relative flex-1">
+                <div className="flex flex-row gap-2">
+                  <div className="relative flex-1 min-w-0">
                     <input
                       ref={inputRef}
                       name={`reversed_${roundKey}`}
@@ -775,6 +878,11 @@ export function ReversedWordsGame({
                       dir="rtl"
                       value={guessText}
                       onKeyDown={handleInputKeyDown}
+                      onFocus={() => {
+                        if (typeof window !== 'undefined' && window.innerWidth < 640 && window.scrollY !== 0) {
+                          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+                        }
+                      }}
                       onChange={(e) => {
                         if (
                           game.phase !== 'playing' ||
@@ -787,7 +895,7 @@ export function ReversedWordsGame({
                         if (feedbackError) setFeedbackError(null);
                       }}
                       disabled={!isTypingUnlocked || isRoundSolvedByMe}
-                      readOnly={!isTypingUnlocked || isSubmitting || isRoundSolvedByMe}
+                      readOnly={!isTypingUnlocked || isRoundSolvedByMe}
                       maxLength={80}
                       autoComplete="off"
                       autoCorrect="off"
@@ -801,16 +909,16 @@ export function ReversedWordsGame({
                       placeholder={
                         !isTypingUnlocked
                           ? unlockLeadLetters === 1
-                            ? 'صندوق الكتابة مقفل حتى آخر حرف...'
-                            : 'صندوق الكتابة مقفل حتى آخر حرفين...'
+                            ? 'مقفل حتى آخر حرف...'
+                            : 'مقفل حتى آخر حرفين...'
                           : isRevealing
-                            ? 'انفتح الصندوق! اكتب إجابتك الآن... الإرسال بعد آخر حرف'
-                            : 'أرسل إجابتك الآن أو عدّلها واضغط إرسال...'
+                            ? 'اكتب إجابتك الآن... الإرسال بعد آخر حرف'
+                            : 'اكتب إجابتك واضغط إرسال...'
                       }
                       aria-label="إجابة الكلمة المعكوسة"
-                      className={`w-full min-h-[50px] px-4 py-3 rounded-2xl border text-base sm:text-lg font-bold transition-all focus:outline-none ${
+                      className={`w-full min-h-[46px] sm:min-h-[50px] px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl border text-base sm:text-lg font-bold transition-all focus:outline-none ${
                         !isTypingUnlocked
-                          ? 'bg-[#0B0D13] border-white/[0.08] text-slate-500 placeholder:text-slate-500/80 cursor-not-allowed opacity-75 pl-10'
+                          ? 'bg-[#0B0D13] border-white/[0.08] text-slate-500 placeholder:text-slate-500/80 cursor-not-allowed opacity-75 pl-9'
                           : isRevealing
                             ? 'bg-[#0F1117] border-amber-400/70 ring-1 ring-amber-400/25 text-white placeholder:text-amber-200/80 focus:border-amber-300'
                             : feedbackError
@@ -820,7 +928,7 @@ export function ReversedWordsGame({
                     />
                     {!isTypingUnlocked && (
                       <Lock
-                        className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                         aria-hidden="true"
                       />
                     )}
@@ -828,6 +936,8 @@ export function ReversedWordsGame({
 
                   <button
                     type="submit"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
                     disabled={
                       !isSubmitUnlocked ||
                       isSubmitting ||
@@ -835,7 +945,7 @@ export function ReversedWordsGame({
                       isRoundSolvedByMe ||
                       !guessText.trim()
                     }
-                    className={`min-h-[50px] px-6 rounded-2xl font-display font-bold text-base inline-flex items-center justify-center gap-2 transition-colors shrink-0 ${
+                    className={`min-h-[46px] sm:min-h-[50px] px-4 sm:px-6 rounded-xl sm:rounded-2xl font-display font-bold text-sm sm:text-base inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors shrink-0 ${
                       !isSubmitUnlocked ||
                       isSubmitting ||
                       isCooldownActive ||
@@ -1038,8 +1148,12 @@ export function ReversedWordsGame({
           )}
         </div>
 
-        {/* Live Match Standings Sidebar */}
-        <aside className="lg:col-span-4 rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+        {/* Live Match Standings Sidebar (hidden on mobile during active flash so 100dvh stays zero-scroll above keyboard) */}
+        <aside
+          className={`${
+            isMobilePlaying ? 'hidden lg:block' : 'block'
+          } lg:col-span-4 rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3`}
+        >
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
               <Trophy className="w-4 h-4 text-amber-400" />

@@ -641,6 +641,8 @@ export function RoyalRumbleGame({
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="submit"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
                     disabled={!answerInput.trim() || isSubmitting}
                     className="flex-1 sm:flex-initial h-11 sm:h-12 px-5 rounded-xl sm:rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                   >

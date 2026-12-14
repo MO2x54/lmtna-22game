@@ -20,6 +20,7 @@ import { getSharedQuizCategoryLabel } from '../../data/quizCategories';
 import { useAutoAdvance } from '../../hooks/useAutoAdvance';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
 import {
+  MAZAD_BID_COOLDOWN_SEC,
   MAZAD_FAIL_BIDDER_PENALTY,
   MAZAD_FAIL_OTHERS_BONUS,
   MAZAD_PROOF_DURATION_SEC,
@@ -86,6 +87,7 @@ export function MazadGame({
   } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [remainingSec, setRemainingSec] = useState(0);
+  const [bidCooldownMs, setBidCooldownMs] = useState(0);
 
   const answerInputRef = useRef<HTMLInputElement | null>(null);
   const autoActionKeyRef = useRef<string | null>(null);
@@ -100,6 +102,8 @@ export function MazadGame({
   const maxAllowedBid = game.currentPrompt.maxBid;
   const hasPassed = Boolean(game.passedPlayerIds[currentPlayerId]);
   const isHighestBidder = game.highestBidderId === currentPlayerId;
+  const isBidCooldownActive = game.phase === 'bidding' && bidCooldownMs > 0;
+  const bidCooldownSec = Math.ceil(bidCooldownMs / 1000);
   const canBid =
     game.phase === 'bidding' &&
     !hasPassed &&
@@ -118,9 +122,10 @@ export function MazadGame({
       ),
     [players, game.highestBidderId],
   );
+  // Host ALWAYS has full accept/deduct review control; non-bidder humans can also review
   const canReviewAnswers =
     game.phase === 'review' &&
-    (currentPlayerId !== game.highestBidderId || !hasOtherHumanReviewer);
+    (isHost || currentPlayerId !== game.highestBidderId || !hasOtherHumanReviewer);
 
   const activeEndsAt =
     game.phase === 'bidding'
@@ -191,6 +196,22 @@ export function MazadGame({
     const id = window.setInterval(tick, 200);
     return () => window.clearInterval(id);
   }, [activeEndsAt]);
+
+  // Inter-bid countdown ticker (between consecutive bids)
+  useEffect(() => {
+    const endsAt = game.phase === 'bidding' ? game.bidCooldownEndsAt : null;
+    if (!endsAt) {
+      setBidCooldownMs(0);
+      return;
+    }
+    const tick = () => {
+      const left = Math.max(0, endsAt - Date.now());
+      setBidCooldownMs(left);
+    };
+    tick();
+    const id = window.setInterval(tick, 100);
+    return () => window.clearInterval(id);
+  }, [game.phase, game.bidCooldownEndsAt]);
 
   const answerInputRefValue = useRef(answerInput);
   answerInputRefValue.current = answerInput;
@@ -273,7 +294,7 @@ export function MazadGame({
   }, [players, game.matchScores, game.successfulBidsByPlayer]);
 
   const handleQuickBid = async (amount: number) => {
-    if (!canBid || isSubmitting) return;
+    if (!canBid || isSubmitting || isBidCooldownActive) return;
     if (amount < minNextBid || amount > maxAllowedBid) return;
     setFeedback(null);
     setIsSubmitting(true);
@@ -286,7 +307,7 @@ export function MazadGame({
 
   const handleCustomBidSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canBid || isSubmitting) return;
+    if (!canBid || isSubmitting || isBidCooldownActive) return;
     const normalizedDigits = customBidInput
       .trim()
       .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
@@ -321,6 +342,12 @@ export function MazadGame({
 
   const handleAnswerSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Synchronously maintain focus inside user gesture so mobile keyboard stays open
+    try {
+      answerInputRef.current?.focus({ preventScroll: true });
+    } catch {
+      answerInputRef.current?.focus();
+    }
     if (game.phase !== 'proving' || !isHighestBidder || isSubmitting) return;
     const cleaned = answerInput.trim();
     if (!cleaned) return;
@@ -332,7 +359,13 @@ export function MazadGame({
       if (outcome === 'accepted') {
         setAnswerInput('');
         setFeedback({ type: 'success', text: 'تم تسجيل الإجابة!' });
-        window.setTimeout(() => answerInputRef.current?.focus(), 20);
+        window.setTimeout(() => {
+          try {
+            answerInputRef.current?.focus({ preventScroll: true });
+          } catch {
+            answerInputRef.current?.focus();
+          }
+        }, 16);
       } else if (outcome === 'duplicate') {
         setFeedback({
           type: 'error',
@@ -513,12 +546,43 @@ export function MazadGame({
                 </div>
               </div>
 
+              {/* Inter-bid countdown banner between consecutive bids */}
+              {isBidCooldownActive && (
+                <div className="rounded-2xl bg-amber-500/12 border border-amber-400/40 px-4 py-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs sm:text-sm font-bold text-amber-200 tabular-nums">
+                    <span className="inline-flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-amber-300 shrink-0 animate-pulse" />
+                      <span>عدّاد المزايدة التالية... استعد لرفع الرقم</span>
+                    </span>
+                    <span className="font-mono font-black text-base text-amber-300">
+                      {bidCooldownSec} ث
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-amber-950/60 overflow-hidden">
+                    <div
+                      className="h-full bg-amber-400 transition-[width] duration-100 ease-linear"
+                      style={{
+                        width: `${Math.max(
+                          0,
+                          Math.min(
+                            100,
+                            (bidCooldownMs / (MAZAD_BID_COOLDOWN_SEC * 1000)) * 100,
+                          ),
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
               {/* Bidding Action Zone */}
               {canBid ? (
                 <div className="space-y-4">
                   <div className="space-y-2">
                     <p className="text-xs font-semibold text-slate-300">
-                      مزايدة سريعة (ارفع الرقم وتحدَّ الجميع):
+                      {isBidCooldownActive
+                        ? `تُفتح المزايدة الجديدة بعد ${bidCooldownSec} ث...`
+                        : 'مزايدة سريعة (ارفع الرقم وتحدَّ الجميع):'}
                     </p>
                     <div className="grid grid-cols-3 gap-2.5">
                       {quickIncrements.map((amount, idx) => (
@@ -526,9 +590,9 @@ export function MazadGame({
                           key={amount}
                           type="button"
                           whileTap={{ scale: 0.97 }}
-                          disabled={isSubmitting}
+                          disabled={isSubmitting || isBidCooldownActive}
                           onClick={() => handleQuickBid(amount)}
-                          className={`min-h-[54px] px-3 rounded-2xl font-display font-extrabold text-sm sm:text-base transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                          className={`min-h-[54px] px-3 rounded-2xl font-display font-extrabold text-sm sm:text-base transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                             idx === 0
                               ? 'bg-[#C81E2B] hover:bg-[#DC2626] text-white shadow-lg shadow-[#C81E2B]/25'
                               : 'bg-[#0F1117] hover:bg-amber-400/15 border border-amber-400/35 text-amber-200'
@@ -549,7 +613,7 @@ export function MazadGame({
                       className="flex-1 flex items-center gap-2"
                     >
                       <input
-                        name={`mazad_bid_${game.roundNumber}_${game.highestBid}`}
+                        name={`mazad_bid_${game.roundNumber}`}
                         type="text"
                         inputMode="numeric"
                         dir="ltr"
@@ -571,8 +635,14 @@ export function MazadGame({
                       />
                       <button
                         type="submit"
-                        disabled={isSubmitting || !customBidInput.trim()}
-                        className="min-h-[46px] px-4 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-40 text-white font-display font-bold text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onPointerDown={(e) => e.preventDefault()}
+                        disabled={
+                          isSubmitting ||
+                          isBidCooldownActive ||
+                          !customBidInput.trim()
+                        }
+                        className="min-h-[46px] px-4 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-40 text-white font-display font-bold text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed"
                       >
                         تأكيد الرقم
                       </button>
@@ -828,7 +898,7 @@ export function MazadGame({
                   <div className="flex items-center gap-2.5">
                     <input
                       ref={answerInputRef}
-                      name={`mazad_answer_${game.roundNumber}_${game.answers?.length ?? 0}`}
+                      name={`mazad_answer_${game.roundNumber}`}
                       type="text"
                       value={answerInput}
                       onChange={(e) => setAnswerInput(e.target.value)}
@@ -841,10 +911,13 @@ export function MazadGame({
                       data-form-type="other"
                       data-lpignore="true"
                       data-1p-ignore="true"
+                      enterKeyHint="send"
                       className="flex-1 min-h-[52px] px-4 rounded-2xl bg-[#0F1117] border border-amber-400/40 text-white placeholder:text-slate-500 text-base focus:outline-none focus:border-amber-300"
                     />
                     <motion.button
                       type="submit"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onPointerDown={(e) => e.preventDefault()}
                       whileTap={{ scale: 0.97 }}
                       disabled={isSubmitting || !answerInput.trim()}
                       className="min-h-[52px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-45 text-white font-display font-extrabold text-sm inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
@@ -977,86 +1050,125 @@ export function MazadGame({
           </motion.section>
         )}
 
-        {/* ================= PHASE 3: QUICK FAIRNESS REVIEW ================= */}
+        {/* ================= PHASE 3: HOST & FAIRNESS REVIEW ================= */}
         {game.phase === 'review' && (
           <motion.section
             key={`review-${game.roundNumber}`}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-6"
+            className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-5"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
                   <ShieldCheck className="w-4 h-4" />
-                  <span>مراجعة سريعة للعدالة</span>
+                  <span>{isHost ? 'تحكيم الهوست — قبول أو خصم الإجابات' : 'مراجعة واعتماد الإجابات'}</span>
                 </div>
-                <h2 className="font-display font-extrabold text-2xl text-white">
-                  تأكد من صحة إجابات {bidderPlayer?.name ?? 'الفائز بالمزاد'} لفئة «{game.currentPrompt.title}»
+                <h2 className="font-display font-extrabold text-xl sm:text-2xl text-white">
+                  إجابات {bidderPlayer?.name ?? 'الفائز بالمزاد'} لفئة «{game.currentPrompt.title}»
                 </h2>
-                <p className="text-sm text-slate-400">
-                  الإجابات الموثقة تلقائياً مقبولة، ويمكنك النقر على أي إجابة مخصصة لرفضها إذا كانت خارج الفئة.
+                <p className="text-xs sm:text-sm text-slate-400">
+                  {canReviewAnswers
+                    ? 'اضغط على أي إجابة لقبولها أو خصمها مباشرة؛ تتحدث النتيجة المتوقعة فوراً قبل الاعتماد.'
+                    : 'يقوم الهوست بمراجعة الإجابات واعتماد المقبول منها أو خصم غير الصحيح.'}
                 </p>
               </div>
 
-              <div className="rounded-2xl bg-[#0F1117] border border-white/10 px-4 py-3 text-center shrink-0">
-                <p className="text-[11px] text-slate-400">المقبول حالياً</p>
-                <p
-                  className={`font-mono font-extrabold text-2xl tabular-nums ${
-                    acceptedNowCount >= targetBid ? 'text-emerald-300' : 'text-rose-300'
+              <div className="flex items-center gap-2.5 shrink-0">
+                <div className="rounded-2xl bg-[#0F1117] border border-white/10 px-4 py-2.5 text-center">
+                  <p className="text-[11px] text-slate-400">المقبول / المطلوب</p>
+                  <p
+                    className={`font-mono font-extrabold text-xl sm:text-2xl tabular-nums ${
+                      acceptedNowCount >= targetBid ? 'text-emerald-300' : 'text-rose-300'
+                    }`}
+                  >
+                    {acceptedNowCount} / {targetBid}
+                  </p>
+                </div>
+                <div
+                  className={`rounded-2xl border px-3.5 py-2.5 text-center ${
+                    acceptedNowCount >= targetBid
+                      ? 'bg-emerald-500/12 border-emerald-400/35 text-emerald-200'
+                      : 'bg-rose-500/12 border-rose-400/35 text-rose-200'
                   }`}
                 >
-                  {acceptedNowCount} / {targetBid}
-                </p>
+                  <p className="text-[10px] opacity-80">النتيجة المتوقعة</p>
+                  <p className="font-mono font-extrabold text-sm sm:text-base tabular-nums">
+                    {acceptedNowCount >= targetBid
+                      ? `+${potentialWinReward} ن`
+                      : `-${MAZAD_FAIL_BIDDER_PENALTY} ن`}
+                  </p>
+                </div>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {game.answers.map((ans, idx) => (
-                  <button
-                    key={ans.id}
-                    type="button"
-                    disabled={!canReviewAnswers}
-                    onClick={() => void onToggleAnswerRejection(ans.id)}
-                    className={`min-h-[56px] px-4 py-3 rounded-2xl border text-right flex items-center justify-between gap-3 transition-colors ${
-                      ans.rejected
-                        ? 'bg-rose-500/12 border-rose-400/40 text-rose-200'
-                        : ans.autoVerified
-                          ? 'bg-emerald-500/10 border-emerald-400/30 text-white'
-                          : 'bg-[#0F1117] border-amber-400/35 text-white hover:border-amber-300'
-                    } ${canReviewAnswers ? 'cursor-pointer' : 'cursor-default'}`}
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs text-slate-400 tabular-nums">
-                          {String(idx + 1).padStart(2, '0')}.
-                        </span>
-                        <span
-                          className={`text-sm font-bold truncate ${
-                            ans.rejected ? 'line-through opacity-80' : ''
-                          }`}
-                        >
-                          {ans.text}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400">
-                        {ans.rejected
-                          ? 'مرفوضة — اضغط لإلغاء الرفض'
-                          : ans.autoVerified
-                            ? 'تحقق تلقائي ذكي'
-                            : canReviewAnswers
-                              ? 'إجابة مخصصة — اضغط للرفض إن كانت خاطئة'
-                              : 'بانتظار مراجعة اللاعبين'}
-                      </p>
+                <button
+                  key={ans.id}
+                  type="button"
+                  disabled={!canReviewAnswers}
+                  onClick={() => {
+                    sound.click();
+                    void onToggleAnswerRejection(ans.id);
+                  }}
+                  className={`min-h-[60px] px-4 py-3 rounded-2xl border text-right flex items-center justify-between gap-3 transition-colors ${
+                    ans.rejected
+                      ? 'bg-rose-500/12 border-rose-400/45 text-rose-100'
+                      : ans.autoVerified
+                        ? 'bg-emerald-500/10 border-emerald-400/35 text-white hover:border-emerald-300'
+                        : 'bg-[#0F1117] border-amber-400/35 text-white hover:border-amber-300'
+                  } ${canReviewAnswers ? 'cursor-pointer' : 'cursor-default'}`}
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs text-slate-400 tabular-nums">
+                        {String(idx + 1).padStart(2, '0')}.
+                      </span>
+                      <span
+                        className={`text-sm font-bold truncate ${
+                          ans.rejected ? 'line-through opacity-75' : ''
+                        }`}
+                      >
+                        {ans.text}
+                      </span>
                     </div>
+                    <p className="text-[11px] text-slate-400">
+                      {ans.rejected
+                        ? canReviewAnswers
+                          ? 'مخصومة — اضغط لإعادة القبول'
+                          : 'تم خصم الإجابة'
+                        : ans.autoVerified
+                          ? canReviewAnswers
+                            ? 'موثّقة تلقائياً — اضغط للخصم إن أردت'
+                            : 'مقبولة (تحقق تلقائي)'
+                          : canReviewAnswers
+                            ? 'مقبولة — اضغط لخصمها إن كانت خاطئة'
+                            : 'بانتظار تحكيم الهوست'}
+                    </p>
+                  </div>
 
+                  <span
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 ${
+                      ans.rejected
+                        ? 'bg-rose-500/20 text-rose-200 border border-rose-400/40'
+                        : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35'
+                    }`}
+                  >
                     {ans.rejected ? (
-                      <XCircle className="w-5 h-5 text-rose-400 shrink-0" />
+                      <>
+                        <XCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>مخصومة</span>
+                      </>
                     ) : (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>مقبولة</span>
+                      </>
                     )}
-                  </button>
+                  </span>
+                </button>
               ))}
             </div>
 
@@ -1148,18 +1260,70 @@ export function MazadGame({
                 </div>
               </div>
 
-              {/* Submitted Answers Breakdown */}
+              {/* Submitted Answers Breakdown (Host can still tap to accept/deduct with instant score sync) */}
               <div className="space-y-3">
-                <h3 className="font-display font-bold text-sm text-white">
-                  الإجابات المُقدّمة في الجولة ({game.roundSummary.answers.length})
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-display font-bold text-sm text-white">
+                    الإجابات المُقدّمة في الجولة ({game.roundSummary.answers.length})
+                  </h3>
+                  {isHost && game.roundSummary.answers.length > 0 && (
+                    <span className="text-[11px] font-semibold text-amber-300">
+                      للهوست: اضغط على أي إجابة لتعديل القبول/الخصم فوراً
+                    </span>
+                  )}
+                </div>
                 {game.roundSummary.answers.length === 0 ? (
                   <p className="text-sm text-slate-400">
                     لم تُسجّل أي إجابة قبل انتهاء الوقت.
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {game.roundSummary.answers.map((ans, idx) => (
+                    {game.roundSummary.answers.map((ans, idx) =>
+                      isHost ? (
+                        <button
+                          key={ans.id}
+                          type="button"
+                          onClick={() => {
+                            sound.click();
+                            void onToggleAnswerRejection(ans.id);
+                          }}
+                          className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border text-sm text-right transition-colors cursor-pointer ${
+                            ans.rejected
+                              ? 'bg-rose-500/12 border-rose-400/40 text-rose-200 hover:border-rose-300'
+                              : 'bg-[#0F1117] border-white/[0.1] text-slate-100 hover:border-amber-400/50'
+                          }`}
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <span
+                              className={`block truncate ${
+                                ans.rejected ? 'line-through' : ''
+                              }`}
+                            >
+                              <span className="font-mono text-xs text-slate-400 ml-2 tabular-nums">
+                                {String(idx + 1).padStart(2, '0')}.
+                              </span>
+                              {ans.text}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[11px] font-bold inline-flex items-center gap-1 shrink-0 ${
+                              ans.rejected ? 'text-rose-300' : 'text-emerald-300'
+                            }`}
+                          >
+                            {ans.rejected ? (
+                              <>
+                                <XCircle className="w-4 h-4 shrink-0" />
+                                <span>مخصومة</span>
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                <span>مقبولة</span>
+                              </>
+                            )}
+                          </span>
+                        </button>
+                      ) : (
                         <div
                           key={ans.id}
                           className={`flex items-start justify-between gap-2 px-3.5 py-2.5 rounded-2xl border text-sm ${
@@ -1186,7 +1350,8 @@ export function MazadGame({
                             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                           )}
                         </div>
-                    ))}
+                      ),
+                    )}
                   </div>
                 )}
               </div>

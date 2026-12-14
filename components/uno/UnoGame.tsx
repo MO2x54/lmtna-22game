@@ -838,6 +838,12 @@ export function UnoGame({
     angle: number;
     timestamp: number;
   } | null>(null);
+  const optimisticSelfPlayRef = useRef<{
+    cardId: string;
+    flightId: string;
+    at: number;
+  } | null>(null);
+  const pendingPlaySafetyTimerRef = useRef<number | null>(null);
 
   const arenaRef = useRef<HTMLDivElement | null>(null);
   const discardPileRef = useRef<HTMLDivElement | null>(null);
@@ -1070,6 +1076,10 @@ export function UnoGame({
         window.clearTimeout(drawSettleTimerRef.current);
         drawSettleTimerRef.current = null;
       }
+      if (pendingPlaySafetyTimerRef.current !== null) {
+        window.clearTimeout(pendingPlaySafetyTimerRef.current);
+        pendingPlaySafetyTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -1234,12 +1244,29 @@ export function UnoGame({
   useEffect(() => {
     if (pendingPlayedCardId && !myHand.some((c) => c.id === pendingPlayedCardId)) {
       setPendingPlayedCardId(null);
+      if (pendingPlaySafetyTimerRef.current !== null) {
+        window.clearTimeout(pendingPlaySafetyTimerRef.current);
+        pendingPlaySafetyTimerRef.current = null;
+      }
     }
   }, [myHand, pendingPlayedCardId]);
 
   useEffect(() => {
     setPendingPlayedCardId(null);
+    optimisticSelfPlayRef.current = null;
+    if (pendingPlaySafetyTimerRef.current !== null) {
+      window.clearTimeout(pendingPlaySafetyTimerRef.current);
+      pendingPlaySafetyTimerRef.current = null;
+    }
   }, [roundSessionKey]);
+
+  // Combine in-flight drawn cards + optimistically played card so played cards vanish on frame 0
+  const combinedHiddenCardIds = useMemo(() => {
+    if (!pendingPlayedCardId) return inFlightDrawnCardIds;
+    const merged = new Set(inFlightDrawnCardIds);
+    merged.add(pendingPlayedCardId);
+    return merged;
+  }, [inFlightDrawnCardIds, pendingPlayedCardId]);
 
   // Synchronized Action-Card Overlays + Solid Spatial Card Flights + Sound (strictly once per unique action)
   useEffect(() => {
@@ -1279,19 +1306,33 @@ export function UnoGame({
       seenPlayKeysRef.current.add(playDedupKey);
     }
 
+    const optimisticMatch =
+      isCardPlayAction &&
+      action.card &&
+      action.actorId === currentPlayerId &&
+      optimisticSelfPlayRef.current &&
+      optimisticSelfPlayRef.current.cardId === action.card.id &&
+      Date.now() - optimisticSelfPlayRef.current.at < 5000;
+
+    if (optimisticMatch) {
+      optimisticSelfPlayRef.current = null;
+    }
+
     if (action.type === 'uno') {
       sound.buzz();
     } else if (action.type === 'uno-penalty' || action.type === 'timeout') {
       sound.wrong();
-    } else if (
-      action.type === 'draw2' ||
-      action.type === 'wild4' ||
-      action.type === 'skip' ||
-      action.type === 'reverse'
-    ) {
-      sound.reveal();
-    } else if (action.type === 'play' || action.type === 'wild' || action.type === 'draw') {
-      sound.click();
+    } else if (!optimisticMatch) {
+      if (
+        action.type === 'draw2' ||
+        action.type === 'wild4' ||
+        action.type === 'skip' ||
+        action.type === 'reverse'
+      ) {
+        sound.reveal();
+      } else if (action.type === 'play' || action.type === 'wild' || action.type === 'draw') {
+        sound.click();
+      }
     }
 
     if (action.type === 'reverse') {
@@ -1307,11 +1348,11 @@ export function UnoGame({
       sideByPlayerId[action.actorId] ??
       (action.actorId === currentPlayerId ? 'bottom' : 'top');
 
-    const playFlightDurationMs = 380;
+    const playFlightDurationMs = 260;
     let playFlightId: string | null = null;
     let flushedPlayFlightId: string | null = null;
 
-    if (isCardPlayAction && action.card) {
+    if (isCardPlayAction && action.card && !optimisticMatch) {
       const isSelfPlay = action.actorId === currentPlayerId;
       const cachedOrigin = lastPlayedOriginRef.current;
       const useExactHandOrigin =
@@ -1385,7 +1426,7 @@ export function UnoGame({
       // Defensive fallback only for backgrounded tabs where rAF pauses
       commitTopCardTimerRef.current = window.setTimeout(() => {
         commitPlayFlightLanding(flightIdToFinish);
-      }, playFlightDurationMs + 160);
+      }, playFlightDurationMs + 140);
     }
 
     const drawSourceEl = drawPileCardRef.current ?? drawPileRef.current;
@@ -1509,13 +1550,13 @@ export function UnoGame({
         overlayTimerRef.current = null;
       }
       const actionIdToClear = action.id;
-      const startDelayMs = isCardPlayAction ? 260 : 0;
+      const startDelayMs = isCardPlayAction ? (optimisticMatch ? 40 : 180) : 0;
       const triggerOverlay = () => {
         setActiveOverlayAction(action);
         overlayTimerRef.current = window.setTimeout(() => {
           setActiveOverlayAction((cur) => (cur?.id === actionIdToClear ? null : cur));
           overlayTimerRef.current = null;
-        }, 1050);
+        }, 950);
       };
       if (startDelayMs > 0) {
         overlayDelayTimerRef.current = window.setTimeout(() => {
@@ -1582,6 +1623,136 @@ export function UnoGame({
     }
   }, []);
 
+  // Zero-latency optimistic launch: card leaves hand & flies to discard pile on frame 0 before Firebase round-trip
+  const launchOptimisticSelfPlay = useCallback(
+    (card: UnoCard, chosenColor?: UnoColor) => {
+      const effectiveColor: UnoColor =
+        chosenColor ??
+        (card.color === 'wild' ? latestActiveColorRef.current : card.color);
+
+      if (
+        card.value === 'draw2' ||
+        card.value === 'wild4' ||
+        card.value === 'skip' ||
+        card.value === 'reverse'
+      ) {
+        sound.reveal();
+      } else {
+        sound.click();
+      }
+
+      const isCompactTable =
+        (typeof window !== 'undefined' ? window.innerWidth : 640) < 640;
+      const cachedOrigin = lastPlayedOriginRef.current;
+      const useExactHandOrigin =
+        cachedOrigin &&
+        cachedOrigin.cardId === card.id &&
+        Date.now() - cachedOrigin.timestamp < 5000;
+
+      const from = useExactHandOrigin
+        ? { x: cachedOrigin.x, y: cachedOrigin.y }
+        : measurePointInArena(myHandRef.current ?? seatRefs.current[currentPlayerId] ?? null, 'bottom');
+
+      if (useExactHandOrigin) {
+        lastPlayedOriginRef.current = null;
+      }
+
+      const to = measurePointInArena(discardPileRef.current, 'center');
+      const fromRotate = useExactHandOrigin ? cachedOrigin.angle : -8;
+      const flightDurationMs = 205;
+      const flightId = `fly-opt-${card.id}-${Date.now()}`;
+
+      let flushedFlightId: string | null = null;
+      if (pendingPlayFlightRef.current) {
+        const prevPending = pendingPlayFlightRef.current;
+        flushedFlightId = prevPending.flightId;
+        if (commitTopCardTimerRef.current !== null) {
+          window.clearTimeout(commitTopCardTimerRef.current);
+          commitTopCardTimerRef.current = null;
+        }
+        setDisplayedTopCard(prevPending.card);
+        setDisplayedActiveColor(prevPending.color);
+        pendingPlayFlightRef.current = null;
+      }
+
+      pendingTopCardIdRef.current = card.id;
+      pendingPlayFlightRef.current = {
+        flightId,
+        card,
+        color: effectiveColor,
+      };
+      optimisticSelfPlayRef.current = {
+        cardId: card.id,
+        flightId,
+        at: Date.now(),
+      };
+
+      const flight: UnoCardFlight = {
+        id: flightId,
+        kind: 'play',
+        fromX: from.x,
+        fromY: from.y,
+        toX: to.x,
+        toY: to.y,
+        card,
+        activeColor: effectiveColor,
+        fromRotate,
+        toRotate: -3,
+        fromScale: isCompactTable ? 0.86 : 1,
+        toScale: isCompactTable ? 0.82 : 1,
+        durationMs: flightDurationMs,
+        delayMs: 0,
+      };
+
+      setCardFlights((prev) => [
+        ...prev.filter((f) => f.id !== flushedFlightId).slice(-4),
+        flight,
+      ]);
+
+      commitTopCardTimerRef.current = window.setTimeout(() => {
+        commitPlayFlightLanding(flightId);
+      }, flightDurationMs + 130);
+
+      return flightId;
+    },
+    [currentPlayerId, measurePointInArena, commitPlayFlightLanding],
+  );
+
+  const rollbackOptimisticSelfPlay = useCallback((cardId: string, flightId: string) => {
+    if (optimisticSelfPlayRef.current?.flightId === flightId) {
+      optimisticSelfPlayRef.current = null;
+    }
+    if (pendingPlayFlightRef.current?.flightId === flightId) {
+      if (commitTopCardTimerRef.current !== null) {
+        window.clearTimeout(commitTopCardTimerRef.current);
+        commitTopCardTimerRef.current = null;
+      }
+      pendingTopCardIdRef.current = null;
+      pendingPlayFlightRef.current = null;
+    }
+    setCardFlights((prev) => prev.filter((f) => f.id !== flightId));
+    setDisplayedTopCard(latestTopCardRef.current);
+    setDisplayedActiveColor(latestActiveColorRef.current);
+    setPendingPlayedCardId((cur) => (cur === cardId ? null : cur));
+  }, []);
+
+  const schedulePendingPlaySafetyClear = useCallback((cardId: string) => {
+    if (pendingPlaySafetyTimerRef.current !== null) {
+      window.clearTimeout(pendingPlaySafetyTimerRef.current);
+    }
+    pendingPlaySafetyTimerRef.current = window.setTimeout(() => {
+      pendingPlaySafetyTimerRef.current = null;
+      setPendingPlayedCardId((cur) => (cur === cardId ? null : cur));
+      if (optimisticSelfPlayRef.current?.cardId === cardId) {
+        optimisticSelfPlayRef.current = null;
+        if (latestTopCardRef.current.id !== cardId) {
+          setDisplayedTopCard(latestTopCardRef.current);
+          setDisplayedActiveColor(latestActiveColorRef.current);
+        }
+      }
+    }, 1800);
+  }, []);
+
   const handleCardClick = useCallback(
     (card: UnoCard, origin?: UnoCardOriginInfo) => {
       if (
@@ -1610,13 +1781,17 @@ export function UnoGame({
         setPendingWildCard(card);
         return;
       }
+
       const declareUnoNow = myHand.length === 2 && isUnoArmed;
       setPendingPlayedCardId(card.id);
+      const flightId = launchOptimisticSelfPlay(card);
+      schedulePendingPlaySafetyClear(card.id);
+
       void runAction(async () => {
         try {
           await onPlayCard(card.id, undefined, declareUnoNow);
-        } finally {
-          setPendingPlayedCardId((cur) => (cur === card.id ? null : cur));
+        } catch {
+          rollbackOptimisticSelfPlay(card.id, flightId);
         }
       });
     },
@@ -1629,6 +1804,9 @@ export function UnoGame({
       onPlayCard,
       runAction,
       measurePointInArena,
+      launchOptimisticSelfPlay,
+      rollbackOptimisticSelfPlay,
+      schedulePendingPlaySafetyClear,
     ],
   );
 
@@ -1639,11 +1817,14 @@ export function UnoGame({
       setPendingWildCard(null);
       const declareUnoNow = myHand.length === 2 && isUnoArmed;
       setPendingPlayedCardId(cardToPlay.id);
+      const flightId = launchOptimisticSelfPlay(cardToPlay, color);
+      schedulePendingPlaySafetyClear(cardToPlay.id);
+
       void runAction(async () => {
         try {
           await onPlayCard(cardToPlay.id, color, declareUnoNow);
-        } finally {
-          setPendingPlayedCardId((cur) => (cur === cardToPlay.id ? null : cur));
+        } catch {
+          rollbackOptimisticSelfPlay(cardToPlay.id, flightId);
         }
       });
     },
@@ -1654,6 +1835,9 @@ export function UnoGame({
       isUnoArmed,
       onPlayCard,
       runAction,
+      launchOptimisticSelfPlay,
+      rollbackOptimisticSelfPlay,
+      schedulePendingPlaySafetyClear,
     ],
   );
 
@@ -2255,7 +2439,7 @@ export function UnoGame({
                   cards={myHand}
                   playableIds={playableIds}
                   pendingDrawnCardId={game.pendingDrawnCardId}
-                  hiddenCardIds={inFlightDrawnCardIds}
+                  hiddenCardIds={combinedHiddenCardIds}
                   arrivingCardIds={arrivingCardIds}
                   isMyTurn={isMyTurn}
                   disabled={isActionBusy || pendingPlayedCardId !== null}

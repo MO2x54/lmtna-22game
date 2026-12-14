@@ -1523,7 +1523,9 @@ export function GameStageScreen({
               room.withOrAgainstGame?.phase === 'reveal')) ||
           (room.selectedGameId === 'royal-rumble' &&
             (room.royalRumbleGame?.phase === 'writing' ||
-              room.royalRumbleGame?.phase === 'review'));
+              room.royalRumbleGame?.phase === 'review')) ||
+          (room.selectedGameId === 'reversed-words' &&
+            room.reversedWordsGame?.phase === 'playing');
         const isCompactStageBar =
           room.selectedGameId === 'billiards' ||
           room.selectedGameId === 'uno' ||
@@ -1532,6 +1534,7 @@ export function GameStageScreen({
           room.selectedGameId === 'chess' ||
           room.selectedGameId === 'with-or-against' ||
           room.selectedGameId === 'royal-rumble' ||
+          room.selectedGameId === 'reversed-words' ||
           room.selectedGameId === 'shayeb' ||
           room.selectedGameId === 'spades' ||
           room.selectedGameId === 'domino';
@@ -1727,7 +1730,9 @@ export function GameStageScreen({
           room.withOrAgainstGame?.phase === 'reveal')) ||
       (room.selectedGameId === 'royal-rumble' &&
         (room.royalRumbleGame?.phase === 'writing' ||
-          room.royalRumbleGame?.phase === 'review')) ? (
+          room.royalRumbleGame?.phase === 'review')) ||
+      (room.selectedGameId === 'reversed-words' &&
+        room.reversedWordsGame?.phase === 'playing') ? (
         <div className="flex-1 min-h-0 flex flex-col">{stageContent}</div>
       ) : (
         stageContent

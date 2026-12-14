@@ -346,7 +346,9 @@ export default function App() {
           room?.withOrAgainstGame?.phase === 'reveal')) ||
       (room?.selectedGameId === 'royal-rumble' &&
         (room?.royalRumbleGame?.phase === 'writing' ||
-          room?.royalRumbleGame?.phase === 'review')));
+          room?.royalRumbleGame?.phase === 'review')) ||
+      (room?.selectedGameId === 'reversed-words' &&
+        room?.reversedWordsGame?.phase === 'playing'));
 
   return (
     <div
