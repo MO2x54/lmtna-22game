@@ -25,7 +25,7 @@ import {
 } from './quizDedupe';
 
 export const ROYAL_RUMBLE_MAX_OBJECTIONS_PER_MATCH = 1;
-export const ROYAL_RUMBLE_VOTE_DURATION_SEC = 12;
+export const ROYAL_RUMBLE_VOTE_DURATION_SEC = 20;
 
 export function isRoyalRumblePlayerJudgeAction(
   action: RoyalRumbleJudgeAction,
@@ -902,7 +902,9 @@ export function applyRoyalRumbleHostJudge(
     const allVoted =
       existingVote.eligibleVoterIds.length > 0 &&
       existingVote.eligibleVoterIds.every((vid) => Boolean(votes[vid]));
-    if (!isHost && now < existingVote.endsAt && !allVoted) {
+    const forceHostResolve = isHost && action.force === true;
+    const timerExpired = now >= existingVote.endsAt - 250;
+    if (!forceHostResolve && !timerExpired && !allVoted) {
       return { royalRumbleGame: game, scores: room.scores ?? {} };
     }
     const summaryText = finalizeDisputeVoteOnMutable(mutable, existingVote);

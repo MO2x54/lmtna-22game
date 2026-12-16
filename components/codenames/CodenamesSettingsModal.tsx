@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
+  Clock,
   Crown,
   Eye,
   Image as ImageIcon,
   Lock,
   LogOut,
+  Minus,
+  Play,
+  Plus,
   RotateCcw,
   Shield,
   Shuffle,
@@ -21,7 +25,10 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { AVATARS, getAvatarById, getUsedAvatarIds } from '../../data/avatars';
 import { getCodenamesWordPackLabel } from '../../data/codenamesWords';
-import { normalizeCodenamesSettings } from '../../lib/codenamesEngine';
+import {
+  CODENAMES_TIMER_DURATION_OPTIONS,
+  normalizeCodenamesSettings,
+} from '../../lib/codenamesEngine';
 import { sound } from '../../lib/sound';
 import type {
   CodenamesGameState,
@@ -54,6 +61,7 @@ interface CodenamesSettingsModalProps {
   onShuffleTeams: () => void;
   onResetTeams: () => void;
   onResetTable: () => void;
+  onNewRound?: () => void;
   onUpdatePlayerAvatar?: (avatarId: string) => void;
   onUpdatePlayerName?: (name: string) => void;
   onReturnToLobby: () => void;
@@ -72,12 +80,12 @@ function getRoleShortBadge(
   }
   if (team === 'blue') {
     return {
-      label: role === 'spymaster' ? 'قائد أزرق' : 'عميل أزرق',
+      label: role === 'spymaster' ? 'قائد أزرق' : 'مخمّن أزرق',
       cls: 'bg-sky-500/20 text-sky-200 border-sky-400/35',
     };
   }
   return {
-    label: role === 'spymaster' ? 'قائد أحمر' : 'عميل أحمر',
+    label: role === 'spymaster' ? 'قائد أحمر' : 'مخمّن أحمر',
     cls: 'bg-rose-500/20 text-rose-200 border-rose-400/35',
   };
 }
@@ -99,6 +107,7 @@ export function CodenamesSettingsModal({
   onShuffleTeams,
   onResetTeams,
   onResetTable,
+  onNewRound,
   onUpdatePlayerAvatar,
   onUpdatePlayerName,
   onReturnToLobby,
@@ -347,7 +356,7 @@ export function CodenamesSettingsModal({
                           }
                           className="min-h-[34px] px-2 rounded-xl bg-sky-600/85 hover:bg-sky-500 text-white text-[11px] font-bold transition-colors cursor-pointer"
                         >
-                          عملاء الأزرق
+                          مخمّنو الأزرق
                         </button>
                         <button
                           type="button"
@@ -356,7 +365,7 @@ export function CodenamesSettingsModal({
                           }
                           className="min-h-[34px] px-2 rounded-xl bg-rose-600/85 hover:bg-rose-500 text-white text-[11px] font-bold transition-colors cursor-pointer"
                         >
-                          عملاء الأحمر
+                          مخمّنو الأحمر
                         </button>
                         <button
                           type="button"
@@ -390,56 +399,323 @@ export function CodenamesSettingsModal({
                   )}
                 </div>
 
-                {/* Lock teams switch */}
-                <div className="flex items-center justify-between gap-3 px-3.5 py-3 rounded-2xl bg-[#0F1117] border border-white/[0.08]">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {settings.teamsLocked ? (
-                      <Lock className="w-4 h-4 text-amber-400 shrink-0" />
-                    ) : (
-                      <Unlock className="w-4 h-4 text-slate-400 shrink-0" />
+                {/* Separate Clue Timer & Guessing Timer Controls */}
+                <div className="rounded-2xl bg-[#090A0E] border border-white/[0.08] p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display font-bold text-sm text-white flex items-center gap-1.5">
+                      <Clock className="w-4 h-4 text-amber-400" />
+                      <span>إعدادات الوقت (المؤقتات)</span>
+                    </h3>
+                    {!isHost && (
+                      <span className="text-[10px] text-slate-400">لصاحب الغرفة</span>
                     )}
-                    <div className="min-w-0">
-                      <p className="text-sm font-display font-bold text-white">
-                        قفل الفرق والأدوار
-                      </p>
-                      <p className="text-[11px] text-slate-400">
-                        يمنع اللاعبين من تبديل فرقهم أو أدوارهم أثناء اللعب
-                      </p>
-                    </div>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={settings.teamsLocked}
-                    disabled={!isHost}
-                    onClick={() => {
-                      if (!isHost) return;
-                      sound.click();
-                      onUpdateSettings({ teamsLocked: !settings.teamsLocked });
-                    }}
-                    className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
-                      settings.teamsLocked ? 'bg-emerald-500' : 'bg-slate-700'
-                    } ${isHost ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}
-                  >
-                    <span
-                      className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-all ${
-                        settings.teamsLocked ? 'left-1' : 'left-6'
-                      }`}
-                    />
-                  </button>
+
+                  {/* 1. Clue Timer */}
+                  <div className="rounded-xl bg-[#131620] border border-white/[0.07] p-2.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-display font-bold text-white">
+                          مؤقت كتابة التلميح (قائد الشفرة)
+                        </p>
+                        <p className="text-[10px] text-slate-400">
+                          {settings.clueTimerEnabled
+                            ? `${settings.clueDurationSec ?? 60} ثانية لكل تلميح`
+                            : 'معطّل — وقت مفتوح للتفكير'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(settings.clueTimerEnabled)}
+                        disabled={!isHost}
+                        onClick={() => {
+                          if (!isHost) return;
+                          sound.click();
+                          onUpdateSettings({
+                            clueTimerEnabled: !settings.clueTimerEnabled,
+                          });
+                        }}
+                        className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+                          settings.clueTimerEnabled ? 'bg-emerald-500' : 'bg-slate-700'
+                        } ${isHost ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}
+                      >
+                        <span
+                          className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                            settings.clueTimerEnabled ? 'left-0.5' : 'left-5'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {settings.clueTimerEnabled && (
+                      <div className="space-y-2 pt-1.5 border-t border-white/[0.06]">
+                        <div className="grid grid-cols-5 gap-1">
+                          {CODENAMES_TIMER_DURATION_OPTIONS.map((sec) => {
+                            const active = (settings.clueDurationSec ?? 60) === sec;
+                            return (
+                              <button
+                                key={`clue-${sec}`}
+                                type="button"
+                                disabled={!isHost}
+                                onClick={() => {
+                                  if (!isHost) return;
+                                  sound.click();
+                                  onUpdateSettings({ clueDurationSec: sec });
+                                }}
+                                className={`min-h-[30px] rounded-lg text-[11px] font-mono font-bold tabular-nums transition-colors ${
+                                  active
+                                    ? 'bg-amber-400 text-slate-950'
+                                    : 'bg-[#0B0D14] text-slate-300 border border-white/10 hover:border-white/25'
+                                } ${isHost ? 'cursor-pointer' : 'opacity-60'}`}
+                              >
+                                {sec}ث
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {isHost && (
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-slate-400">تخصيص الثواني:</span>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  sound.click();
+                                  onUpdateSettings({
+                                    clueDurationSec: Math.max(
+                                      15,
+                                      (settings.clueDurationSec ?? 60) - 5,
+                                    ),
+                                  });
+                                }}
+                                aria-label="إنقاص 5 ثوان"
+                                className="w-7 h-7 rounded-lg bg-[#0B0D14] border border-white/15 hover:border-amber-400 text-white flex items-center justify-center cursor-pointer"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="font-mono font-extrabold text-amber-300 w-11 text-center tabular-nums">
+                                {settings.clueDurationSec ?? 60}ث
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  sound.click();
+                                  onUpdateSettings({
+                                    clueDurationSec: Math.min(
+                                      300,
+                                      (settings.clueDurationSec ?? 60) + 5,
+                                    ),
+                                  });
+                                }}
+                                aria-label="زيادة 5 ثوان"
+                                className="w-7 h-7 rounded-lg bg-[#0B0D14] border border-white/15 hover:border-amber-400 text-white flex items-center justify-center cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Guessing Timer */}
+                  <div className="rounded-xl bg-[#131620] border border-white/[0.07] p-2.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-display font-bold text-white">
+                          مؤقت التخمين (المخمّنون)
+                        </p>
+                        <p className="text-[10px] text-slate-400">
+                          {settings.guessTimerEnabled
+                            ? `${settings.guessDurationSec ?? 90} ثانية لمرحلة التخمين`
+                            : 'معطّل — وقت مفتوح للنقاش والتخمين'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(settings.guessTimerEnabled)}
+                        disabled={!isHost}
+                        onClick={() => {
+                          if (!isHost) return;
+                          sound.click();
+                          onUpdateSettings({
+                            guessTimerEnabled: !settings.guessTimerEnabled,
+                          });
+                        }}
+                        className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+                          settings.guessTimerEnabled ? 'bg-emerald-500' : 'bg-slate-700'
+                        } ${isHost ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}
+                      >
+                        <span
+                          className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                            settings.guessTimerEnabled ? 'left-0.5' : 'left-5'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {settings.guessTimerEnabled && (
+                      <div className="space-y-2 pt-1.5 border-t border-white/[0.06]">
+                        <div className="grid grid-cols-5 gap-1">
+                          {CODENAMES_TIMER_DURATION_OPTIONS.map((sec) => {
+                            const active = (settings.guessDurationSec ?? 90) === sec;
+                            return (
+                              <button
+                                key={`guess-${sec}`}
+                                type="button"
+                                disabled={!isHost}
+                                onClick={() => {
+                                  if (!isHost) return;
+                                  sound.click();
+                                  onUpdateSettings({ guessDurationSec: sec });
+                                }}
+                                className={`min-h-[30px] rounded-lg text-[11px] font-mono font-bold tabular-nums transition-colors ${
+                                  active
+                                    ? 'bg-sky-400 text-slate-950'
+                                    : 'bg-[#0B0D14] text-slate-300 border border-white/10 hover:border-white/25'
+                                } ${isHost ? 'cursor-pointer' : 'opacity-60'}`}
+                              >
+                                {sec}ث
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {isHost && (
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-slate-400">تخصيص الثواني:</span>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  sound.click();
+                                  onUpdateSettings({
+                                    guessDurationSec: Math.max(
+                                      15,
+                                      (settings.guessDurationSec ?? 90) - 5,
+                                    ),
+                                  });
+                                }}
+                                aria-label="إنقاص 5 ثوان"
+                                className="w-7 h-7 rounded-lg bg-[#0B0D14] border border-white/15 hover:border-sky-400 text-white flex items-center justify-center cursor-pointer"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="font-mono font-extrabold text-sky-300 w-11 text-center tabular-nums">
+                                {settings.guessDurationSec ?? 90}ث
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  sound.click();
+                                  onUpdateSettings({
+                                    guessDurationSec: Math.min(
+                                      300,
+                                      (settings.guessDurationSec ?? 90) + 5,
+                                    ),
+                                  });
+                                }}
+                                aria-label="زيادة 5 ثوان"
+                                className="w-7 h-7 rounded-lg bg-[#0B0D14] border border-white/15 hover:border-sky-400 text-white flex items-center justify-center cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                {/* Reset Teams + Randomize Teams */}
+                {/* Bonus Guess (+1) & Lock Teams Switches */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-[#0F1117] border border-white/[0.08]">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-display font-bold text-white">
+                          التخمين الإضافي (+١)
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          السماح بتخمين كلمة إضافية بعد رقم التلميح
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.allowBonusGuess}
+                      disabled={!isHost}
+                      onClick={() => {
+                        if (!isHost) return;
+                        sound.click();
+                        onUpdateSettings({ allowBonusGuess: !settings.allowBonusGuess });
+                      }}
+                      className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                        settings.allowBonusGuess ? 'bg-emerald-500' : 'bg-slate-700'
+                      } ${isHost ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}
+                    >
+                      <span
+                        className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                          settings.allowBonusGuess ? 'left-1' : 'left-6'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-[#0F1117] border border-white/[0.08]">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {settings.teamsLocked ? (
+                        <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                      ) : (
+                        <Unlock className="w-4 h-4 text-slate-400 shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-display font-bold text-white">
+                          قفل الفرق والأدوار
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          عند الإلغاء يُسمح للاعبين بالانضمام السريع وتبديل الأدوار
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.teamsLocked}
+                      disabled={!isHost}
+                      onClick={() => {
+                        if (!isHost) return;
+                        sound.click();
+                        onUpdateSettings({ teamsLocked: !settings.teamsLocked });
+                      }}
+                      className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                        settings.teamsLocked ? 'bg-emerald-500' : 'bg-slate-700'
+                      } ${isHost ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}
+                    >
+                      <span
+                        className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                          settings.teamsLocked ? 'left-1' : 'left-6'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Host Round & Team Actions */}
                 {isHost ? (
-                  <>
-                    <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => {
                           sound.click();
                           onResetTeams();
                         }}
-                        className="min-h-[42px] px-3 rounded-2xl bg-[#0F1117] border border-white/20 hover:border-amber-400/50 text-white font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        className="min-h-[40px] px-3 rounded-2xl bg-[#0F1117] border border-white/20 hover:border-amber-400/50 text-white font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Eye className="w-3.5 h-3.5 text-slate-300" />
                         <span>تصفير الفرق</span>
@@ -451,12 +727,27 @@ export function CodenamesSettingsModal({
                           sound.click();
                           onShuffleTeams();
                         }}
-                        className="min-h-[42px] px-3 rounded-2xl bg-[#0F1117] border border-white/20 hover:border-amber-400/50 text-white font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        className="min-h-[40px] px-3 rounded-2xl bg-[#0F1117] border border-white/20 hover:border-amber-400/50 text-white font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Shuffle className="w-3.5 h-3.5 text-amber-400" />
                         <span>توزيع عشوائي</span>
                       </button>
                     </div>
+
+                    {onNewRound && game.phase === 'playing' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sound.click();
+                          onNewRound();
+                          onClose();
+                        }}
+                        className="w-full min-h-[42px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        <span>بدء جولة جديدة بكلمات جديدة</span>
+                      </button>
+                    )}
 
                     {/* Confirm Table Reset */}
                     {confirmResetTable ? (
@@ -493,16 +784,16 @@ export function CodenamesSettingsModal({
                           sound.click();
                           setConfirmResetTable(true);
                         }}
-                        className="w-full min-h-[44px] rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-rose-950/40 transition-colors cursor-pointer"
+                        className="w-full min-h-[42px] rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-rose-950/40 transition-colors cursor-pointer"
                       >
                         <RotateCcw className="w-4 h-4" />
                         <span>إعادة ضبط الطاولة</span>
                       </button>
                     )}
-                  </>
+                  </div>
                 ) : (
                   <p className="text-xs text-slate-400 text-center bg-[#0F1117] border border-white/[0.07] rounded-2xl py-3 px-4">
-                    إجراءات إدارة الطاولة وتوزيع الفرق متاحة لصاحب الغرفة فقط.
+                    إجراءات إدارة الطاولة وتعديل المؤقتات متاحة لصاحب الغرفة فقط.
                   </p>
                 )}
               </div>
@@ -670,7 +961,7 @@ export function CodenamesSettingsModal({
                       {myAssignment?.team === 'blue' && myAssignment.role === 'operative' && (
                         <Check className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      <span>عملاء الأزرق</span>
+                      <span>مخمّنو الأزرق</span>
                     </button>
 
                     <button
@@ -686,7 +977,7 @@ export function CodenamesSettingsModal({
                       {myAssignment?.team === 'red' && myAssignment.role === 'operative' && (
                         <Check className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      <span>عملاء الأحمر</span>
+                      <span>مخمّنو الأحمر</span>
                     </button>
 
                     <button
@@ -702,7 +993,7 @@ export function CodenamesSettingsModal({
                       {myAssignment?.team === 'blue' && myAssignment.role === 'spymaster' && (
                         <Check className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      <span>قادة الأزرق</span>
+                      <span>قائد الأزرق</span>
                     </button>
 
                     <button
@@ -718,7 +1009,7 @@ export function CodenamesSettingsModal({
                       {myAssignment?.team === 'red' && myAssignment.role === 'spymaster' && (
                         <Check className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      <span>قادة الأحمر</span>
+                      <span>قائد الأحمر</span>
                     </button>
                   </div>
 
@@ -880,15 +1171,25 @@ export function CodenamesSettingsModal({
                       </span>
                     </div>
                     <div className="rounded-xl bg-[#15171E] px-3 py-2 border border-white/[0.06]">
-                      <span className="block text-[10px] text-slate-400">مؤقت الدور</span>
-                      <span className="font-bold text-white">
-                        {settings.timerEnabled ? `${settings.turnDurationSec} ثانية` : 'مغلق'}
+                      <span className="block text-[10px] text-slate-400">مؤقت التلميح</span>
+                      <span className="font-bold text-white tabular-nums">
+                        {settings.clueTimerEnabled
+                          ? `${settings.clueDurationSec ?? 60} ثانية`
+                          : 'مغلق'}
                       </span>
                     </div>
                     <div className="rounded-xl bg-[#15171E] px-3 py-2 border border-white/[0.06]">
-                      <span className="block text-[10px] text-slate-400">التخمين الإضافي</span>
+                      <span className="block text-[10px] text-slate-400">مؤقت التخمين</span>
+                      <span className="font-bold text-white tabular-nums">
+                        {settings.guessTimerEnabled
+                          ? `${settings.guessDurationSec ?? 90} ثانية`
+                          : 'مغلق'}
+                      </span>
+                    </div>
+                    <div className="col-span-2 rounded-xl bg-[#15171E] px-3 py-2 border border-white/[0.06] flex items-center justify-between">
+                      <span className="text-[11px] text-slate-400">التخمين الإضافي (+١)</span>
                       <span className="font-bold text-white">
-                        {settings.allowBonusGuess ? 'مفعّل (+١)' : 'معطّل'}
+                        {settings.allowBonusGuess ? 'مفعّل' : 'معطّل'}
                       </span>
                     </div>
                   </div>

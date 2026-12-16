@@ -27,10 +27,10 @@ import {
   getActiveShayebTurnPlayerId,
   getEffectiveShayebTurnStage,
   getShayebDonorPlayerId,
+  getShayebPlacementPoints,
   SHAYEB_INITIAL_DISCARD_SEC,
   SHAYEB_LOSER_POINTS,
   SHAYEB_TOTAL_ROUNDS,
-  SHAYEB_WINNER_RANK_POINTS,
   sortShayebHand,
 } from '../../lib/shayebEngine';
 import { sound } from '../../lib/sound';
@@ -1049,6 +1049,8 @@ export function ShayebGame({
     ? `${game.lastDiscardedPair[0].id}-${game.lastDiscardedPair[1].id}`
     : 'none';
   const totalRounds = game.totalRounds || SHAYEB_TOTAL_ROUNDS;
+  const totalSeatedCount = Math.max(1, game.turnOrder.length);
+  const initialStarterCards = Math.ceil(49 / totalSeatedCount);
 
   // ---------- Phase 3: Round Results (Between Rounds 1..4) ----------
   if (game.phase === 'round-results') {
@@ -1057,20 +1059,21 @@ export function ShayebGame({
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -10 }}
-        className="max-w-3xl mx-auto px-3.5 sm:px-6 py-4 sm:py-6 space-y-4"
+        className="flex-1 min-h-0 flex flex-col max-w-3xl w-full mx-auto px-2.5 sm:px-5 py-2 sm:py-3.5 overflow-hidden"
+        dir="rtl"
       >
-        <section className="rounded-3xl bg-[#15171E] border border-white/[0.09] p-4 sm:p-6 shadow-2xl space-y-4">
-          {/* Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3.5">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
-                <Trophy className="w-5 h-5" />
+        <section className="flex-1 min-h-0 rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/[0.09] p-3 sm:p-5 shadow-2xl flex flex-col gap-3 overflow-hidden">
+          {/* Pinned Header */}
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
+                <Trophy className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <div>
-                <h2 className="font-display font-extrabold text-lg sm:text-xl text-white">
+              <div className="min-w-0">
+                <h2 className="font-display font-extrabold text-base sm:text-xl text-white truncate">
                   نتيجة الجولة {game.roundNumber} من {totalRounds}
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-400">
+                <p className="text-[11px] sm:text-sm text-slate-400 truncate">
                   بقي الشايب (K♥) مع:{' '}
                   <span className="font-bold text-rose-300">
                     {loserPlayer?.name ?? '—'}
@@ -1078,140 +1081,144 @@ export function ShayebGame({
                 </p>
               </div>
             </div>
-            <span className="px-3 py-1 rounded-xl bg-amber-400/12 border border-amber-400/30 text-amber-200 font-display font-bold text-xs tabular-nums">
+            <span className="px-2.5 py-1 rounded-xl bg-amber-400/12 border border-amber-400/30 text-amber-200 font-display font-bold text-[11px] sm:text-xs tabular-nums shrink-0">
               متبقي {totalRounds - game.roundNumber}{' '}
               {totalRounds - game.roundNumber === 1 ? 'جولة' : 'جولات'}
             </span>
           </div>
 
-          {/* Round Placement Breakdown (300 / 150 / 75 / 25) */}
-          <div className="space-y-2">
-            <h3 className="text-xs font-bold text-slate-400">
-              ترتيب هذه الجولة ونقاطها
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {game.winnersOrder.map((wid, idx) => {
-                const wp = playersMap[wid];
-                const av = getAvatarById(wp?.avatarId ?? 'fox');
-                const pts =
-                  game.roundPoints?.[wid] ??
-                  SHAYEB_WINNER_RANK_POINTS[idx] ??
-                  75;
-                return (
-                  <div
-                    key={wid}
-                    className={`rounded-2xl px-3 py-2.5 border flex items-center justify-between gap-2 ${
-                      idx === 0
-                        ? 'bg-amber-400/10 border-amber-400/45'
-                        : 'bg-emerald-500/8 border-emerald-400/25'
-                    }`}
-                  >
+          {/* Internally Scrollable Placements + Cumulative Standings */}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3.5 pl-0.5">
+            {/* Round Placement Breakdown */}
+            <div className="space-y-1.5">
+              <h3 className="text-[11px] sm:text-xs font-bold text-slate-400">
+                ترتيب هذه الجولة ونقاطها ({totalSeatedCount} لاعبين)
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2">
+                {game.winnersOrder.map((wid, idx) => {
+                  const wp = playersMap[wid];
+                  const av = getAvatarById(wp?.avatarId ?? 'fox');
+                  const pts =
+                    game.roundPoints?.[wid] ??
+                    getShayebPlacementPoints(idx, false);
+                  return (
+                    <div
+                      key={wid}
+                      className={`rounded-xl sm:rounded-2xl px-3 py-2 border flex items-center justify-between gap-2 ${
+                        idx === 0
+                          ? 'bg-amber-400/10 border-amber-400/45'
+                          : 'bg-emerald-500/8 border-emerald-400/25'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl ${av.bgClass} border border-white/10 flex items-center justify-center text-sm sm:text-base shrink-0`}
+                        >
+                          {av.emoji}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-bold text-white truncate">
+                            {wp?.name ?? 'لاعب'}
+                          </p>
+                          <p className="text-[10px] sm:text-[11px] text-slate-400">
+                            {RANK_LABELS_AR[idx] ?? `المركز #${idx + 1}`}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-mono font-black text-sm sm:text-base text-emerald-300 tabular-nums shrink-0">
+                        +{pts}
+                      </span>
+                    </div>
+                  );
+                })}
+
+                {game.loserId && (
+                  <div className="rounded-xl sm:rounded-2xl px-3 py-2 border bg-rose-500/10 border-rose-400/35 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <span
-                        className={`w-8 h-8 rounded-xl ${av.bgClass} border border-white/10 flex items-center justify-center text-base shrink-0`}
+                        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl ${
+                          getAvatarById(loserPlayer?.avatarId ?? 'fox').bgClass
+                        } border border-white/10 flex items-center justify-center text-sm sm:text-base shrink-0`}
                       >
-                        {av.emoji}
+                        {getAvatarById(loserPlayer?.avatarId ?? 'fox').emoji}
                       </span>
                       <div className="min-w-0">
                         <p className="text-xs sm:text-sm font-bold text-white truncate">
-                          {wp?.name ?? 'لاعب'}
+                          {loserPlayer?.name ?? 'لاعب'}
                         </p>
-                        <p className="text-[11px] text-slate-400">
-                          {RANK_LABELS_AR[idx] ?? `المركز #${idx + 1}`}
+                        <p className="text-[10px] sm:text-[11px] text-rose-300 flex items-center gap-1">
+                          <Skull className="w-3 h-3 shrink-0" />
+                          <span>
+                            حامل الشايب (المركز الأخير · #{totalSeatedCount})
+                          </span>
                         </p>
                       </div>
                     </div>
-                    <span className="font-mono font-black text-sm sm:text-base text-emerald-300 tabular-nums shrink-0">
-                      +{pts}
+                    <span className="font-mono font-black text-sm sm:text-base text-rose-300 tabular-nums shrink-0">
+                      +{game.roundPoints?.[game.loserId] ?? SHAYEB_LOSER_POINTS}
                     </span>
                   </div>
-                );
-              })}
-
-              {game.loserId && (
-                <div className="rounded-2xl px-3 py-2.5 border bg-rose-500/10 border-rose-400/35 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`w-8 h-8 rounded-xl ${
-                        getAvatarById(loserPlayer?.avatarId ?? 'fox').bgClass
-                      } border border-white/10 flex items-center justify-center text-base shrink-0`}
-                    >
-                      {getAvatarById(loserPlayer?.avatarId ?? 'fox').emoji}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-bold text-white truncate">
-                        {loserPlayer?.name ?? 'لاعب'}
-                      </p>
-                      <p className="text-[11px] text-rose-300 flex items-center gap-1">
-                        <Skull className="w-3 h-3 shrink-0" />
-                        <span>حامل الشايب (المركز الرابع)</span>
-                      </p>
-                    </div>
-                  </div>
-                  <span className="font-mono font-black text-sm sm:text-base text-rose-300 tabular-nums shrink-0">
-                    +{game.roundPoints?.[game.loserId] ?? SHAYEB_LOSER_POINTS}
-                  </span>
-                </div>
-              )}
+                )}
+              </div>
             </div>
-          </div>
 
-          {/* Cumulative Match Standings */}
-          <div className="space-y-2 pt-1">
-            <h3 className="text-xs font-bold text-slate-400">
-              الترتيب العام التراكمي ({game.roundNumber} / {totalRounds} جولات)
-            </h3>
+            {/* Cumulative Match Standings */}
             <div className="space-y-1.5">
-              {cumulativeStandings.map((row, idx) => {
-                const av = getAvatarById(row.player?.avatarId ?? 'fox');
-                return (
-                  <div
-                    key={row.id}
-                    className={`rounded-2xl px-3 py-2 border flex items-center justify-between gap-2 ${
-                      idx === 0
-                        ? 'bg-amber-400/10 border-amber-400/40'
-                        : 'bg-[#0F1118] border-white/[0.06]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className={`w-6 h-6 rounded-lg text-xs font-mono font-black flex items-center justify-center shrink-0 ${
-                          idx === 0
-                            ? 'bg-amber-400 text-[#0B0C10]'
-                            : 'bg-white/[0.06] text-slate-300'
-                        }`}
-                      >
-                        {idx + 1}
-                      </span>
-                      <span
-                        className={`w-7 h-7 rounded-xl ${av.bgClass} border border-white/10 flex items-center justify-center text-sm shrink-0`}
-                      >
-                        {av.emoji}
-                      </span>
-                      <span className="text-xs sm:text-sm font-bold text-white truncate">
-                        {row.player?.name ?? 'لاعب'}
-                        {row.id === currentPlayerId ? ' (أنت)' : ''}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[11px] font-mono font-bold text-emerald-300/90 tabular-nums">
-                        +{row.roundDelta}
-                      </span>
-                      <span className="font-mono font-black text-sm sm:text-base text-white tabular-nums">
-                        {row.totalScore}{' '}
-                        <span className="text-[11px] font-normal text-slate-400">
-                          نقطة
+              <h3 className="text-[11px] sm:text-xs font-bold text-slate-400">
+                الترتيب العام التراكمي ({game.roundNumber} / {totalRounds} جولات)
+              </h3>
+              <div className="space-y-1.5">
+                {cumulativeStandings.map((row, idx) => {
+                  const av = getAvatarById(row.player?.avatarId ?? 'fox');
+                  return (
+                    <div
+                      key={row.id}
+                      className={`rounded-xl sm:rounded-2xl px-3 py-2 border flex items-center justify-between gap-2 ${
+                        idx === 0
+                          ? 'bg-amber-400/10 border-amber-400/40'
+                          : 'bg-[#0F1118] border-white/[0.06]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`w-6 h-6 rounded-lg text-xs font-mono font-black flex items-center justify-center shrink-0 ${
+                            idx === 0
+                              ? 'bg-amber-400 text-[#0B0C10]'
+                              : 'bg-white/[0.06] text-slate-300'
+                          }`}
+                        >
+                          {idx + 1}
                         </span>
-                      </span>
+                        <span
+                          className={`w-7 h-7 rounded-xl ${av.bgClass} border border-white/10 flex items-center justify-center text-sm shrink-0`}
+                        >
+                          {av.emoji}
+                        </span>
+                        <span className="text-xs sm:text-sm font-bold text-white truncate">
+                          {row.player?.name ?? 'لاعب'}
+                          {row.id === currentPlayerId ? ' (أنت)' : ''}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] font-mono font-bold text-emerald-300/90 tabular-nums">
+                          +{row.roundDelta}
+                        </span>
+                        <span className="font-mono font-black text-sm sm:text-base text-white tabular-nums">
+                          {row.totalScore}{' '}
+                          <span className="text-[11px] font-normal text-slate-400">
+                            نقطة
+                          </span>
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* Next Round Host CTA */}
-          <div className="pt-2">
+          {/* Pinned Bottom Next Round Host CTA (Always Visible Without Scrolling) */}
+          <div className="shrink-0 sticky bottom-0 z-20 pt-2.5 border-t border-white/[0.08] bg-[#15171E]">
             {isHost ? (
               <button
                 type="button"
@@ -1224,15 +1231,15 @@ export function ShayebGame({
                     setIsBusy(false);
                   }
                 }}
-                className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-gradient-to-l from-[#E12D39] to-[#C81E2B] hover:from-[#F43F5E] hover:to-[#DC2626] disabled:opacity-50 text-white font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 shadow-lg shadow-rose-900/30 transition-all cursor-pointer"
+                className="w-full min-h-[44px] sm:min-h-[48px] px-5 py-2.5 rounded-2xl bg-gradient-to-l from-[#E12D39] to-[#C81E2B] hover:from-[#F43F5E] hover:to-[#DC2626] disabled:opacity-50 text-white font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 shadow-lg shadow-rose-900/30 transition-all cursor-pointer"
               >
-                <Play className="w-4 h-4 fill-current" />
+                <Play className="w-4 h-4 fill-current shrink-0" />
                 <span>
-                  بدء الجولة التالية ({game.roundNumber + 1} / {totalRounds})
+                  الجولة التالية ({game.roundNumber + 1} / {totalRounds})
                 </span>
               </button>
             ) : (
-              <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] py-3 px-4 text-center text-xs sm:text-sm text-slate-300 font-semibold">
+              <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] py-2.5 px-4 text-center text-xs sm:text-sm text-slate-300 font-semibold">
                 بانتظار صاحب الغرفة لبدء الجولة {game.roundNumber + 1} من{' '}
                 {totalRounds}...
               </div>
@@ -1327,7 +1334,11 @@ export function ShayebGame({
       </header>
 
       {/* Row 2: Compact Seated Opponents Strip */}
-      <section className="shrink-0 flex items-stretch justify-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+      <section
+        className={`shrink-0 flex items-stretch gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 ${
+          seatedOpponents.length <= 4 ? 'justify-center' : 'justify-start'
+        }`}
+      >
         {seatedOpponents.map((pid) => {
           const p = playersMap[pid];
           const avatar = getAvatarById(p?.avatarId ?? 'fox');
@@ -1346,7 +1357,11 @@ export function ShayebGame({
               ref={(el) => {
                 seatRefs.current[pid] = el;
               }}
-              className={`min-w-[96px] sm:min-w-[132px] flex-1 max-w-[190px] rounded-xl sm:rounded-2xl px-2 py-1.5 sm:px-2.5 sm:py-2 border transition-colors flex flex-col justify-between gap-1 shrink-0 ${
+              className={`${
+                seatedOpponents.length >= 5
+                  ? 'min-w-[88px] sm:min-w-[116px]'
+                  : 'min-w-[96px] sm:min-w-[132px]'
+              } flex-1 max-w-[190px] rounded-xl sm:rounded-2xl px-2 py-1.5 sm:px-2.5 sm:py-2 border transition-colors flex flex-col justify-between gap-1 shrink-0 ${
                 isTurn
                   ? 'bg-amber-400/12 border-amber-400/80'
                   : isDonor
@@ -1404,7 +1419,7 @@ export function ShayebGame({
                     : isDealer
                       ? 'الموزع'
                       : pid === game.starterId
-                        ? 'يبدأ أولاً (١٣)'
+                        ? `يبدأ أولاً (${initialStarterCards})`
                         : 'يرمي أزواجه...'}
                 </span>
               ) : isTurn ? (
@@ -1738,7 +1753,8 @@ export function ShayebGame({
             )}
             {currentPlayerId === game.starterId && isInitialDiscard && (
               <span className="text-[10px] font-bold text-amber-200 bg-amber-400/15 border border-amber-400/30 rounded-lg px-2 py-0.5 whitespace-nowrap">
-                تبدأ أولاً (١٣ ورقة)
+                تبدأ أولاً ({initialStarterCards}{' '}
+                {initialStarterCards <= 10 ? 'أوراق' : 'ورقة'})
               </span>
             )}
           </div>

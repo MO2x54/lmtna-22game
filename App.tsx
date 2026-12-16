@@ -84,6 +84,7 @@ export default function App() {
     resetCodenamesTable,
     launchCodenamesBoard,
     submitCodenamesClue,
+    toggleCodenamesSuggestion,
     guessCodenamesCard,
     endCodenamesTurn,
     openCodenamesTeamSetup,
@@ -333,36 +334,45 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleShortcut);
   }, [activeScreen]);
 
-  const isCompactBoardPlaying =
+  const isStrictFullViewport =
     activeScreen === 'game' &&
-    ((room?.selectedGameId === 'uno' && room?.unoGame?.phase === 'playing') ||
-      (room?.selectedGameId === 'shayeb' &&
-        (room?.shayebGame?.phase === 'initial-discard' ||
-          room?.shayebGame?.phase === 'playing')) ||
-      (room?.selectedGameId === 'spades' &&
-        (room?.spadesGame?.phase === 'bidding' ||
-          room?.spadesGame?.phase === 'playing')) ||
-      (room?.selectedGameId === 'connect4' &&
-        (room?.connect4Game?.phase === 'playing' ||
-          room?.connect4Game?.phase === 'round-end')) ||
-      (room?.selectedGameId === 'xo' &&
-        (room?.xoGame?.phase === 'playing' || room?.xoGame?.phase === 'round-end')) ||
-      (room?.selectedGameId === 'chess' && room?.chessGame?.phase === 'playing') ||
-      (room?.selectedGameId === 'with-or-against' &&
-        (room?.withOrAgainstGame?.phase === 'voting' ||
-          room?.withOrAgainstGame?.phase === 'reveal')) ||
+    ((room?.selectedGameId === 'shayeb' &&
+      (room?.shayebGame?.phase === 'initial-discard' ||
+        room?.shayebGame?.phase === 'playing' ||
+        room?.shayebGame?.phase === 'round-results')) ||
+      (room?.selectedGameId === 'codenames' &&
+        room?.codenamesGame?.phase === 'playing') ||
       (room?.selectedGameId === 'royal-rumble' &&
         (room?.royalRumbleGame?.phase === 'writing' ||
-          room?.royalRumbleGame?.phase === 'review')) ||
-      (room?.selectedGameId === 'reversed-words' &&
-        room?.reversedWordsGame?.phase === 'playing'));
+          room?.royalRumbleGame?.phase === 'review')));
+
+  const isCompactBoardPlaying =
+    isStrictFullViewport ||
+    (activeScreen === 'game' &&
+      ((room?.selectedGameId === 'uno' && room?.unoGame?.phase === 'playing') ||
+        (room?.selectedGameId === 'spades' &&
+          (room?.spadesGame?.phase === 'bidding' ||
+            room?.spadesGame?.phase === 'playing')) ||
+        (room?.selectedGameId === 'connect4' &&
+          (room?.connect4Game?.phase === 'playing' ||
+            room?.connect4Game?.phase === 'round-end')) ||
+        (room?.selectedGameId === 'xo' &&
+          (room?.xoGame?.phase === 'playing' || room?.xoGame?.phase === 'round-end')) ||
+        (room?.selectedGameId === 'chess' && room?.chessGame?.phase === 'playing') ||
+        (room?.selectedGameId === 'with-or-against' &&
+          (room?.withOrAgainstGame?.phase === 'voting' ||
+            room?.withOrAgainstGame?.phase === 'reveal')) ||
+        (room?.selectedGameId === 'reversed-words' &&
+          room?.reversedWordsGame?.phase === 'playing')));
 
   return (
     <div
       className={
-        isCompactBoardPlaying
-          ? 'h-dvh sm:min-h-dvh sm:h-auto max-sm:overflow-hidden flex flex-col overflow-x-clip'
-          : 'min-h-dvh flex flex-col overflow-x-clip'
+        isStrictFullViewport
+          ? 'h-dvh overflow-hidden flex flex-col overflow-x-clip'
+          : isCompactBoardPlaying
+            ? 'h-dvh sm:min-h-dvh sm:h-auto max-sm:overflow-hidden flex flex-col overflow-x-clip'
+            : 'min-h-dvh flex flex-col overflow-x-clip'
       }
     >
       <Header
@@ -464,9 +474,11 @@ export default function App() {
 
       <main
         className={
-          isCompactBoardPlaying
-            ? 'flex-1 min-h-0 flex flex-col pb-[env(safe-area-inset-bottom)]'
-            : 'flex-1 pb-[calc(1rem+env(safe-area-inset-bottom))]'
+          isStrictFullViewport
+            ? 'flex-1 min-h-0 overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)]'
+            : isCompactBoardPlaying
+              ? 'flex-1 min-h-0 flex flex-col pb-[env(safe-area-inset-bottom)]'
+              : 'flex-1 pb-[calc(1rem+env(safe-area-inset-bottom))]'
         }
       >
         <AnimatePresence mode="wait">
@@ -587,6 +599,7 @@ export default function App() {
                 onResetCodenamesTable={resetCodenamesTable}
                 onLaunchCodenamesBoard={launchCodenamesBoard}
                 onSubmitCodenamesClue={submitCodenamesClue}
+                onToggleCodenamesSuggestion={toggleCodenamesSuggestion}
                 onGuessCodenamesCard={guessCodenamesCard}
                 onEndCodenamesTurn={endCodenamesTurn}
                 onOpenCodenamesTeamSetup={openCodenamesTeamSetup}

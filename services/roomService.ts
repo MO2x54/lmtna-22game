@@ -118,13 +118,14 @@ import {
   applyCodenamesClue,
   applyCodenamesEndTurn,
   applyCodenamesGuess,
+  applyCodenamesToggleSuggestion,
   buildBalancedAssignments,
   createCodenamesPlayingPatch,
   createCodenamesTeamSetupState,
+  getActiveTurnDurationSec,
   isTeamSpymaster,
   normalizeCodenamesSettings,
   sanitizeAssignments,
-  teamHasRealOperative,
   updatePlayerAssignment,
 } from '../lib/codenamesEngine';
 import {
@@ -1286,6 +1287,18 @@ function normalizeCodenamesGame(
   players: Record<string, Player>,
 ): CodenamesGameState | null {
   if (!game) return null;
+  const rawSuggestions = game.cardSuggestions ?? {};
+  const cardSuggestions: Record<string, string[]> = {};
+  if (rawSuggestions && typeof rawSuggestions === 'object') {
+    for (const [key, val] of Object.entries(rawSuggestions)) {
+      if (Array.isArray(val)) {
+        const cleanIds = val.filter((id) => typeof id === 'string' && Boolean(players[id]));
+        if (cleanIds.length > 0) {
+          cardSuggestions[key] = cleanIds;
+        }
+      }
+    }
+  }
   return {
     ...game,
     assignments: sanitizeAssignments(players, game.assignments ?? {}),
@@ -1295,6 +1308,11 @@ function normalizeCodenamesGame(
     clueHistory: Array.isArray(game.clueHistory) ? game.clueHistory : [],
     gameLog: Array.isArray(game.gameLog) ? game.gameLog : [],
     currentClue: game.currentClue ?? null,
+    guessesMadeThisTurn: Number.isFinite(Number(game.guessesMadeThisTurn))
+      ? Number(game.guessesMadeThisTurn)
+      : 0,
+    cardSuggestions,
+    lastTurnBanner: game.lastTurnBanner ?? null,
     winnerTeam: game.winnerTeam ?? null,
     winReason: game.winReason ?? null,
     assassinWord: game.assassinWord ?? null,
@@ -4287,21 +4305,18 @@ function canActorGiveClue(_room: RoomState, game: CodenamesGameState, actorId: s
   return isTeamSpymaster(game.assignments, game.currentTeam, actorId);
 }
 
-function canActorGuessCard(room: RoomState, game: CodenamesGameState, actorId: string): boolean {
+function canActorGuessCard(
+  _room: RoomState,
+  game: CodenamesGameState,
+  actorId: string,
+): boolean {
   const assignment = game.assignments[actorId];
-  if (assignment?.team === game.currentTeam && assignment.role === 'operative') {
-    return true;
-  }
-  const hasRealOp = teamHasRealOperative(room.players, game.assignments, game.currentTeam);
-  if (!hasRealOp && assignment?.team === game.currentTeam) {
-    return true;
-  }
-  return false;
+  return assignment?.team === game.currentTeam && assignment.role === 'operative';
 }
 
 function canActorEndTurn(_room: RoomState, game: CodenamesGameState, actorId: string): boolean {
   const assignment = game.assignments[actorId];
-  return assignment?.team === game.currentTeam;
+  return assignment?.team === game.currentTeam && assignment.role === 'operative';
 }
 
 /**
@@ -6186,7 +6201,7 @@ class FirebaseRoomService implements RoomService {
     }
 
     if (room.selectedGameId === 'royal-rumble') {
-      const rrPatch = createRoyalRumbleGamePatch(room, Date.now());
+      const rrPatch = createRoyalRumbleGamePatch(room, this.getServerNow());
       await this.safeUpdate(code, {
         ...resetAllGames,
         status: 'playing',
@@ -6559,9 +6574,9 @@ class FirebaseRoomService implements RoomService {
       updatedAt: Date.now(),
     };
     if (game.phase === 'playing') {
-      patch['codenamesGame/turnStartedAt'] = nextSettings.timerEnabled
-        ? (game.turnStartedAt ?? Date.now())
-        : null;
+      const stageDuration = getActiveTurnDurationSec(nextSettings, game.turnStage);
+      patch['codenamesGame/turnStartedAt'] =
+        stageDuration !== null ? (game.turnStartedAt ?? Date.now()) : null;
     }
 
     await this.safeUpdate(code, patch);
@@ -6639,6 +6654,29 @@ class FirebaseRoomService implements RoomService {
     const nextGame = applyCodenamesClue(game, room.players, actorId, word, count);
     await this.safeUpdate(code, {
       codenamesGame: nextGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async toggleCodenamesSuggestion(
+    code: string,
+    actorId: string,
+    cardIndex: number,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    const game = room.codenamesGame;
+    if (!game || !canActorGuessCard(room, game, actorId)) return;
+
+    const nextGame = applyCodenamesToggleSuggestion(
+      game,
+      room.players,
+      actorId,
+      cardIndex,
+    );
+    await this.safeUpdate(code, {
+      'codenamesGame/cardSuggestions': nextGame.cardSuggestions ?? {},
       updatedAt: Date.now(),
     });
   }
@@ -9898,38 +9936,52 @@ class FirebaseRoomService implements RoomService {
     playerId: string,
     text: string,
   ): Promise<void> {
-    await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return;
-      const room = normalizeRoom(currentRaw as RoomState);
-      const game = room.royalRumbleGame;
-      if (!game || game.phase !== 'writing') return;
-      const resolved = applyRoyalRumbleAnswer(room, game, playerId, text);
-      if (resolved.royalRumbleGame === game) return;
-      return stripUndefined({
-        ...room,
-        royalRumbleGame: resolved.royalRumbleGame,
-        scores: resolved.scores ?? room.scores,
-        updatedAt: Date.now(),
-      });
-    });
+    await runTransaction(
+      this.roomRef(code),
+      (currentRaw) => {
+        if (!currentRaw) return;
+        const room = normalizeRoom(currentRaw as RoomState);
+        const game = room.royalRumbleGame;
+        if (!game || game.phase !== 'writing') return;
+        const resolved = applyRoyalRumbleAnswer(
+          room,
+          game,
+          playerId,
+          text,
+          this.getServerNow(),
+        );
+        if (resolved.royalRumbleGame === game) return;
+        return stripUndefined({
+          ...room,
+          royalRumbleGame: resolved.royalRumbleGame,
+          scores: resolved.scores ?? room.scores,
+          updatedAt: Date.now(),
+        });
+      },
+      { applyLocally: false },
+    );
   }
 
   async revealRoyalRumbleRound(code: string, hostId: string): Promise<void> {
-    await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return;
-      const room = normalizeRoom(currentRaw as RoomState);
-      const game = room.royalRumbleGame;
-      if (room.hostId !== hostId || !game || game.phase !== 'writing') {
-        return;
-      }
-      const resolved = resolveRoyalRumbleRound(room, game);
-      return stripUndefined({
-        ...room,
-        royalRumbleGame: resolved.royalRumbleGame,
-        scores: resolved.scores,
-        updatedAt: Date.now(),
-      });
-    });
+    await runTransaction(
+      this.roomRef(code),
+      (currentRaw) => {
+        if (!currentRaw) return;
+        const room = normalizeRoom(currentRaw as RoomState);
+        const game = room.royalRumbleGame;
+        if (room.hostId !== hostId || !game || game.phase !== 'writing') {
+          return;
+        }
+        const resolved = resolveRoyalRumbleRound(room, game);
+        return stripUndefined({
+          ...room,
+          royalRumbleGame: resolved.royalRumbleGame,
+          scores: resolved.scores,
+          updatedAt: Date.now(),
+        });
+      },
+      { applyLocally: false },
+    );
   }
 
   async judgeRoyalRumbleRound(
@@ -9937,47 +9989,65 @@ class FirebaseRoomService implements RoomService {
     actorId: string,
     action: RoyalRumbleJudgeAction,
   ): Promise<void> {
-    await runTransaction(this.roomRef(code), (currentRaw) => {
-      if (!currentRaw) return;
-      const room = normalizeRoom(currentRaw as RoomState);
-      const game = room.royalRumbleGame;
-      if (!game || game.phase !== 'review') {
-        return;
-      }
-      const isPlayerAction = isRoyalRumblePlayerJudgeAction(action);
-      if (isPlayerAction) {
-        if (!room.players?.[actorId]) return;
-      } else if (room.hostId !== actorId) {
-        return;
-      }
-      const resolved = applyRoyalRumbleHostJudge(room, game, actorId, action);
-      if (resolved.royalRumbleGame === game) return;
-      return stripUndefined({
-        ...room,
-        royalRumbleGame: resolved.royalRumbleGame,
-        scores: resolved.scores,
-        updatedAt: Date.now(),
-      });
-    });
+    await runTransaction(
+      this.roomRef(code),
+      (currentRaw) => {
+        if (!currentRaw) return;
+        const room = normalizeRoom(currentRaw as RoomState);
+        const game = room.royalRumbleGame;
+        if (!game || game.phase !== 'review') {
+          return;
+        }
+        const isPlayerAction = isRoyalRumblePlayerJudgeAction(action);
+        if (isPlayerAction) {
+          if (!room.players?.[actorId]) return;
+        } else if (room.hostId !== actorId) {
+          return;
+        }
+        const resolved = applyRoyalRumbleHostJudge(
+          room,
+          game,
+          actorId,
+          action,
+          this.getServerNow(),
+        );
+        if (resolved.royalRumbleGame === game) return;
+        return stripUndefined({
+          ...room,
+          royalRumbleGame: resolved.royalRumbleGame,
+          scores: resolved.scores,
+          updatedAt: Date.now(),
+        });
+      },
+      { applyLocally: false },
+    );
   }
 
   async nextRoyalRumbleRound(code: string, hostId: string): Promise<void> {
-    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
-      if (!currentRaw) return;
-      const room = normalizeRoom(currentRaw);
-      const game = room.royalRumbleGame;
-      if (room.hostId !== hostId || !game || game.phase !== 'review') {
-        return;
-      }
-      const nextPatch = buildRoyalRumbleNextRoundPatch(room, game, Date.now());
-      return stripUndefined({
-        ...room,
-        royalRumbleGame: nextPatch.royalRumbleGame,
-        usedRoyalRumblePromptIds: nextPatch.usedRoyalRumblePromptIds,
-        usedQuizPrompts: nextPatch.usedQuizPrompts,
-        updatedAt: Date.now(),
-      });
-    });
+    await runTransaction(
+      this.roomRef(code),
+      (currentRaw: RoomState | null) => {
+        if (!currentRaw) return;
+        const room = normalizeRoom(currentRaw);
+        const game = room.royalRumbleGame;
+        if (room.hostId !== hostId || !game || game.phase !== 'review') {
+          return;
+        }
+        const nextPatch = buildRoyalRumbleNextRoundPatch(
+          room,
+          game,
+          this.getServerNow(),
+        );
+        return stripUndefined({
+          ...room,
+          royalRumbleGame: nextPatch.royalRumbleGame,
+          usedRoyalRumblePromptIds: nextPatch.usedRoyalRumblePromptIds,
+          usedQuizPrompts: nextPatch.usedQuizPrompts,
+          updatedAt: Date.now(),
+        });
+      },
+      { applyLocally: false },
+    );
   }
 
   async restartRoyalRumbleGame(code: string, hostId: string): Promise<void> {
@@ -9986,7 +10056,7 @@ class FirebaseRoomService implements RoomService {
     const room = normalizeRoom(snap.val() as RoomState);
     if (room.hostId !== hostId) return;
 
-    const patch = createRoyalRumbleGamePatch(room, Date.now());
+    const patch = createRoyalRumbleGamePatch(room, this.getServerNow());
     await this.safeUpdate(code, {
       status: 'playing',
       royalRumbleSettings: patch.royalRumbleSettings,
@@ -13155,7 +13225,7 @@ class LocalRoomService implements RoomService {
         settings: nextSettings,
         turnStartedAt:
           game.phase === 'playing'
-            ? nextSettings.timerEnabled
+            ? getActiveTurnDurationSec(nextSettings, game.turnStage) !== null
               ? (game.turnStartedAt ?? Date.now())
               : null
             : game.turnStartedAt ?? null,
@@ -13252,6 +13322,32 @@ class LocalRoomService implements RoomService {
     if (!game || !canActorGiveClue(existing, game, actorId)) return;
 
     const nextGame = applyCodenamesClue(game, existing.players, actorId, word, count);
+    rooms[code] = {
+      ...existing,
+      codenamesGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async toggleCodenamesSuggestion(
+    code: string,
+    actorId: string,
+    cardIndex: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.codenamesGame;
+    if (!game || !canActorGuessCard(existing, game, actorId)) return;
+
+    const nextGame = applyCodenamesToggleSuggestion(
+      game,
+      existing.players,
+      actorId,
+      cardIndex,
+    );
     rooms[code] = {
       ...existing,
       codenamesGame: nextGame,

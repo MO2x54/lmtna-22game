@@ -104,6 +104,7 @@ interface GameStageScreenProps {
   onResetCodenamesTable: () => void;
   onLaunchCodenamesBoard: () => void;
   onSubmitCodenamesClue: (word: string, count: number) => void;
+  onToggleCodenamesSuggestion: (cardIndex: number) => void;
   onGuessCodenamesCard: (cardIndex: number) => void;
   onEndCodenamesTurn: (timedOut?: boolean) => void;
   onOpenCodenamesTeamSetup: () => void;
@@ -355,6 +356,7 @@ export function GameStageScreen({
   onResetCodenamesTable,
   onLaunchCodenamesBoard,
   onSubmitCodenamesClue,
+  onToggleCodenamesSuggestion,
   onGuessCodenamesCard,
   onEndCodenamesTurn,
   onOpenCodenamesTeamSetup,
@@ -903,6 +905,7 @@ export function GameStageScreen({
         onResetTable={onResetCodenamesTable}
         onLaunchBoard={onLaunchCodenamesBoard}
         onSubmitClue={onSubmitCodenamesClue}
+        onToggleSuggestion={onToggleCodenamesSuggestion}
         onGuessCard={onGuessCodenamesCard}
         onEndTurn={onEndCodenamesTurn}
         onEditTeams={onOpenCodenamesTeamSetup}
@@ -1525,7 +1528,8 @@ export function GameStageScreen({
           (room.selectedGameId === 'uno' && room.unoGame?.phase === 'playing') ||
           (room.selectedGameId === 'shayeb' &&
             (room.shayebGame?.phase === 'initial-discard' ||
-              room.shayebGame?.phase === 'playing')) ||
+              room.shayebGame?.phase === 'playing' ||
+              room.shayebGame?.phase === 'round-results')) ||
           (room.selectedGameId === 'spades' &&
             (room.spadesGame?.phase === 'bidding' ||
               room.spadesGame?.phase === 'playing')) ||
@@ -1737,7 +1741,8 @@ export function GameStageScreen({
           room.connect4Game?.phase === 'round-end')) ||
       (room.selectedGameId === 'shayeb' &&
         (room.shayebGame?.phase === 'initial-discard' ||
-          room.shayebGame?.phase === 'playing')) ||
+          room.shayebGame?.phase === 'playing' ||
+          room.shayebGame?.phase === 'round-results')) ||
       (room.selectedGameId === 'spades' &&
         (room.spadesGame?.phase === 'bidding' ||
           room.spadesGame?.phase === 'playing')) ||
@@ -1750,6 +1755,8 @@ export function GameStageScreen({
       (room.selectedGameId === 'royal-rumble' &&
         (room.royalRumbleGame?.phase === 'writing' ||
           room.royalRumbleGame?.phase === 'review')) ||
+      (room.selectedGameId === 'codenames' &&
+        room.codenamesGame?.phase === 'playing') ||
       (room.selectedGameId === 'reversed-words' &&
         room.reversedWordsGame?.phase === 'playing') ? (
         <div className="flex-1 min-h-0 flex flex-col">{stageContent}</div>

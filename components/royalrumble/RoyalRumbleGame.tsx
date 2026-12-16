@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -13,6 +20,7 @@ import {
   Eye,
   Flame,
   Gavel,
+  GripVertical,
   Hand,
   Infinity as InfinityIcon,
   Link2,
@@ -33,6 +41,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { getAvatarById } from '../../data/avatars';
 import { useCountdownSound } from '../../hooks/useCountdownSound';
+import { getSyncedServerNow } from '../../lib/playerPresence';
 import {
   checkRoyalRumbleAnswerReference,
   getRoyalRumbleEligibleVoterIds,
@@ -83,7 +92,7 @@ export function RoyalRumbleGame({
   onRestartGame,
   onReturnToLobby,
 }: RoyalRumbleGameProps) {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => getSyncedServerNow());
   const [answerInput, setAnswerInput] = useState('');
   const [isEditingAnswer, setIsEditingAnswer] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -91,11 +100,29 @@ export function RoyalRumbleGame({
   const [showReferencePanel, setShowReferencePanel] = useState(false);
   const [inspectedEntryPlayerId, setInspectedEntryPlayerId] = useState<string | null>(null);
   const [showAllStandings, setShowAllStandings] = useState(false);
+  const [pendingVoteChoice, setPendingVoteChoice] = useState<{
+    voteId: string;
+    choice: 'accept' | 'reject';
+  } | null>(null);
+  const [dragMerge, setDragMerge] = useState<{
+    sourcePlayerId: string;
+    sourceName: string;
+    sourceAnswer: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+    thresholdPx: number;
+    isDragging: boolean;
+    hoverTargetPlayerId: string | null;
+  } | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const autoRevealRoundRef = useRef<number | null>(null);
   const revealSoundRoundRef = useRef<number | null>(null);
   const autoResolvedVoteIdRef = useRef<string | null>(null);
+  const suppressNextCardClickRef = useRef(false);
 
   const playerMap = useMemo(() => {
     const map: Record<string, Player> = {};
@@ -121,6 +148,8 @@ export function RoyalRumbleGame({
     setShowReferencePanel(false);
     setInspectedEntryPlayerId(null);
     setShowAllStandings(false);
+    setPendingVoteChoice(null);
+    setDragMerge(null);
     if (
       game.phase === 'writing' &&
       typeof window !== 'undefined' &&
@@ -131,6 +160,14 @@ export function RoyalRumbleGame({
     }
     return undefined;
   }, [game.roundNumber, game.phase]);
+
+  // Reset optimistic vote confirmation & sync clock immediately whenever a new vote opens/closes
+  useEffect(() => {
+    setPendingVoteChoice(null);
+    if (activeVote) {
+      setNow(getSyncedServerNow());
+    }
+  }, [activeVote?.id]);
 
   // Play reveal sound when round enters review
   useEffect(() => {
@@ -147,21 +184,22 @@ export function RoyalRumbleGame({
     }
   }, [game.phase, game.roundNumber, game.roundSummary, currentPlayerId]);
 
-  // Live countdown ticker for writing timer OR active dispute vote timer
+  // Live synced server-time countdown ticker for writing timer OR active dispute vote timer
   const needsTicker =
     (game.phase === 'writing' && Boolean(game.writingEndsAt)) || Boolean(activeVote);
 
   useEffect(() => {
     if (!needsTicker) return;
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 200);
+    setNow(getSyncedServerNow());
+    const id = window.setInterval(() => setNow(getSyncedServerNow()), 200);
     return () => window.clearInterval(id);
-  }, [needsTicker]);
+  }, [needsTicker, activeVote?.id]);
 
+  const liveServerNow = needsTicker ? now : getSyncedServerNow();
   const hasTimer = Boolean(game.writingEndsAt);
   const remainingMs =
     game.phase === 'writing' && game.writingEndsAt
-      ? Math.max(0, game.writingEndsAt - now)
+      ? Math.max(0, game.writingEndsAt - liveServerNow)
       : 0;
   const remainingSec = Math.ceil(remainingMs / 1000);
   const totalMs = Math.max(1000, (game.roundDurationSec || 30) * 1000);
@@ -173,26 +211,124 @@ export function RoyalRumbleGame({
 
   useCountdownSound(remainingSec, game.phase === 'writing' && hasTimer);
 
-  // Active dispute vote countdown & auto-resolve on timeout
-  const voteRemainingMs = activeVote ? Math.max(0, activeVote.endsAt - now) : 0;
-  const voteRemainingSec = Math.ceil(voteRemainingMs / 1000);
+  // Active dispute vote countdown (uses synced server clock so client skew never closes votes early)
+  const effectiveVoteNow = activeVote ? Math.max(now, getSyncedServerNow()) : liveServerNow;
   const voteDurationMs = Math.max(
     1000,
     activeVote
       ? Math.max(1000, activeVote.endsAt - activeVote.startedAt)
       : ROYAL_RUMBLE_VOTE_DURATION_SEC * 1000,
   );
+  const voteRemainingMs = activeVote
+    ? Math.max(0, Math.min(voteDurationMs, activeVote.endsAt - effectiveVoteNow))
+    : 0;
+  const voteRemainingSec = Math.ceil(voteRemainingMs / 1000);
   const voteProgressRatio = activeVote
     ? Math.max(0, Math.min(1, voteRemainingMs / voteDurationMs))
     : 0;
 
+  // Auto-resolve ONLY after synced server clock genuinely reaches activeVote.endsAt (never force: true)
   useEffect(() => {
     if (!activeVote) return;
-    if (voteRemainingMs > 0) return;
+    const syncedNow = getSyncedServerNow();
+    if (syncedNow < activeVote.endsAt) return;
     if (autoResolvedVoteIdRef.current === activeVote.id) return;
     autoResolvedVoteIdRef.current = activeVote.id;
-    void onJudgeRound({ type: 'resolve-vote' });
-  }, [activeVote, voteRemainingMs, onJudgeRound]);
+    void onJudgeRound({ type: 'resolve-vote', force: false });
+  }, [activeVote, now, onJudgeRound]);
+
+  // Unified pointer-based drag-and-drop duplicate merging (works on desktop mouse AND mobile touch)
+  useEffect(() => {
+    if (!dragMerge) return;
+
+    const findHoverTargetPlayerId = (
+      clientX: number,
+      clientY: number,
+      sourceId: string,
+    ): string | null => {
+      if (typeof document === 'undefined' || !document.elementsFromPoint) return null;
+      const elements = document.elementsFromPoint(clientX, clientY);
+      for (const el of elements) {
+        const card = (el as HTMLElement).closest?.('[data-rr-entry-player-id]') as
+          | HTMLElement
+          | null;
+        if (!card) continue;
+        const targetId = card.dataset.rrEntryPlayerId;
+        const isEmptyCard = card.dataset.rrEntryEmpty === '1';
+        if (targetId && targetId !== sourceId && !isEmptyCard) {
+          return targetId;
+        }
+      }
+      return null;
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerId !== dragMerge.pointerId) return;
+      const dx = e.clientX - dragMerge.startX;
+      const dy = e.clientY - dragMerge.startY;
+      const movedEnough =
+        dragMerge.isDragging || Math.hypot(dx, dy) >= dragMerge.thresholdPx;
+      if (!movedEnough) return;
+
+      const hoverTarget = findHoverTargetPlayerId(
+        e.clientX,
+        e.clientY,
+        dragMerge.sourcePlayerId,
+      );
+      setDragMerge((prev) =>
+        prev && prev.pointerId === e.pointerId
+          ? {
+              ...prev,
+              isDragging: true,
+              x: e.clientX,
+              y: e.clientY,
+              hoverTargetPlayerId: hoverTarget,
+            }
+          : prev,
+      );
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      if (e.pointerId !== dragMerge.pointerId) return;
+      const wasDragging = dragMerge.isDragging;
+      const targetId = wasDragging
+        ? findHoverTargetPlayerId(e.clientX, e.clientY, dragMerge.sourcePlayerId)
+        : null;
+      const sourceId = dragMerge.sourcePlayerId;
+      setDragMerge(null);
+
+      if (wasDragging) {
+        suppressNextCardClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextCardClickRef.current = false;
+        }, 120);
+      }
+
+      if (wasDragging && targetId && targetId !== sourceId) {
+        setMergeSourcePlayerId(null);
+        sound.click();
+        void onJudgeRound({
+          type: 'merge',
+          sourcePlayerId: sourceId,
+          targetPlayerId: targetId,
+        });
+      }
+    };
+
+    const handlePointerCancel = (e: PointerEvent) => {
+      if (e.pointerId !== dragMerge.pointerId) return;
+      setDragMerge(null);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+    };
+  }, [dragMerge, onJudgeRound]);
 
   const answerInputRef = useRef(answerInput);
   answerInputRef.current = answerInput;
@@ -309,6 +445,36 @@ export function RoyalRumbleGame({
       type: 'merge',
       sourcePlayerId: sourceId,
       targetPlayerId: playerId,
+    });
+  };
+
+  const startDragMerge = (
+    e: ReactPointerEvent<HTMLElement>,
+    sourcePlayerId: string,
+    sourceName: string,
+    sourceAnswer: string,
+    fromHandle: boolean,
+  ) => {
+    if (!isHost || Boolean(activeVote)) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    // For card body (non-handle), only initiate mouse drag so mobile touch scrolling stays natural
+    if (!fromHandle && e.pointerType !== 'mouse') return;
+    if (!fromHandle && (e.target as HTMLElement).closest?.('button')) return;
+    if (fromHandle) {
+      e.preventDefault();
+    }
+    setDragMerge({
+      sourcePlayerId,
+      sourceName,
+      sourceAnswer,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      thresholdPx: fromHandle ? 4 : 9,
+      isDragging: false,
+      hoverTargetPlayerId: null,
     });
   };
 
@@ -799,7 +965,11 @@ export function RoyalRumbleGame({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="inline-flex items-center gap-1 text-xs font-black text-amber-300 tabular-nums">
+                    <span
+                      className={`inline-flex items-center gap-1 text-xs font-black tabular-nums ${
+                        voteRemainingSec <= 5 ? 'text-rose-300' : 'text-amber-300'
+                      }`}
+                    >
                       <Clock className="w-3.5 h-3.5" />
                       <span>{voteRemainingSec} ث</span>
                     </span>
@@ -807,7 +977,9 @@ export function RoyalRumbleGame({
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => void onJudgeRound({ type: 'resolve-vote' })}
+                          onClick={() =>
+                            void onJudgeRound({ type: 'resolve-vote', force: true })
+                          }
                           className="min-h-[26px] px-2 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-100 text-[10px] font-extrabold cursor-pointer whitespace-nowrap"
                         >
                           حسم الآن
@@ -825,78 +997,153 @@ export function RoyalRumbleGame({
                   </div>
                 </div>
 
-                {/* Short Vote Timer Bar */}
+                {/* Synced Vote Timer Bar */}
                 <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
                   <motion.div
-                    className="h-full rounded-full bg-amber-400"
+                    className={`h-full rounded-full ${
+                      voteRemainingSec <= 5 ? 'bg-rose-400' : 'bg-amber-400'
+                    }`}
                     initial={false}
                     animate={{ width: `${Math.round(voteProgressRatio * 100)}%` }}
                     transition={{ duration: 0.2, ease: 'linear' }}
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 text-[11px] font-bold tabular-nums">
-                    <span className="text-emerald-300">
-                      صحيحة: {voteStats.acceptCount}
-                    </span>
-                    <span className="text-slate-600" aria-hidden="true">·</span>
-                    <span className="text-rose-300">
-                      غير صحيحة: {voteStats.rejectCount}
-                    </span>
-                    <span className="text-slate-500">
-                      ({voteStats.votedCount}/{voteStats.totalEligible})
-                    </span>
-                  </div>
+                {(() => {
+                  const effectiveMyVote =
+                    voteStats.myVote ??
+                    (pendingVoteChoice?.voteId === activeVote.id
+                      ? pendingVoteChoice.choice
+                      : null);
+                  const remainingVoters = Math.max(
+                    0,
+                    voteStats.totalEligible - voteStats.votedCount,
+                  );
+                  return (
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 text-[11px] font-bold tabular-nums">
+                          <span className="text-emerald-300">
+                            صحيحة: {voteStats.acceptCount}
+                          </span>
+                          <span className="text-slate-600" aria-hidden="true">·</span>
+                          <span className="text-rose-300">
+                            غير صحيحة: {voteStats.rejectCount}
+                          </span>
+                          <span className="text-slate-400">
+                            ({voteStats.votedCount}/{voteStats.totalEligible} صوّتوا)
+                          </span>
+                        </div>
 
-                  {voteStats.canVote ? (
-                    <div className="flex items-center gap-2 w-full sm:w-auto">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          sound.vote();
-                          void onJudgeRound({ type: 'cast-vote', vote: 'accept' });
-                        }}
-                        className={`flex-1 sm:flex-initial min-h-[36px] px-3.5 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                          voteStats.myVote === 'accept'
-                            ? 'bg-emerald-500 text-[#071510] border border-emerald-300'
-                            : 'bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200'
-                        }`}
-                      >
-                        <ThumbsUp className="w-3.5 h-3.5 shrink-0" />
-                        <span>صحيحة (+1)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          sound.vote();
-                          void onJudgeRound({ type: 'cast-vote', vote: 'reject' });
-                        }}
-                        className={`flex-1 sm:flex-initial min-h-[36px] px-3.5 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                          voteStats.myVote === 'reject'
-                            ? 'bg-rose-500 text-white border border-rose-300'
-                            : 'bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/45 text-rose-200'
-                        }`}
-                      >
-                        <ThumbsDown className="w-3.5 h-3.5 shrink-0" />
-                        <span>غير صحيحة (0)</span>
-                      </button>
+                        {voteStats.canVote ? (
+                          <div className="flex items-center gap-2 w-full sm:w-auto">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                sound.vote();
+                                setPendingVoteChoice({
+                                  voteId: activeVote.id,
+                                  choice: 'accept',
+                                });
+                                void onJudgeRound({
+                                  type: 'cast-vote',
+                                  vote: 'accept',
+                                });
+                              }}
+                              className={`flex-1 sm:flex-initial min-h-[36px] px-3.5 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                                effectiveMyVote === 'accept'
+                                  ? 'bg-emerald-500 text-[#071510] border border-emerald-300 shadow-sm shadow-emerald-500/30'
+                                  : 'bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200'
+                              }`}
+                            >
+                              <ThumbsUp className="w-3.5 h-3.5 shrink-0" />
+                              <span>صحيحة (+1)</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                sound.vote();
+                                setPendingVoteChoice({
+                                  voteId: activeVote.id,
+                                  choice: 'reject',
+                                });
+                                void onJudgeRound({
+                                  type: 'cast-vote',
+                                  vote: 'reject',
+                                });
+                              }}
+                              className={`flex-1 sm:flex-initial min-h-[36px] px-3.5 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                                effectiveMyVote === 'reject'
+                                  ? 'bg-rose-500 text-white border border-rose-300 shadow-sm shadow-rose-500/30'
+                                  : 'bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/45 text-rose-200'
+                              }`}
+                            >
+                              <ThumbsDown className="w-3.5 h-3.5 shrink-0" />
+                              <span>غير صحيحة (0)</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] font-bold text-amber-200/90">
+                            {voteStats.isTarget
+                              ? 'بانتظار تصويت بقية اللاعبين على إجابتك...'
+                              : 'جارٍ جمع أصوات اللاعبين...'}
+                          </span>
+                        )}
+                      </div>
+
+                      {voteStats.canVote && effectiveMyVote && (
+                        <div
+                          className={`rounded-xl px-2.5 py-1 text-[11px] font-bold flex items-center justify-between gap-2 border ${
+                            effectiveMyVote === 'accept'
+                              ? 'bg-emerald-500/12 border-emerald-400/35 text-emerald-200'
+                              : 'bg-rose-500/12 border-rose-400/35 text-rose-200'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              تم تسجيل صوتك:{' '}
+                              {effectiveMyVote === 'accept'
+                                ? 'صحيحة (+1)'
+                                : 'غير صحيحة (0)'}
+                            </span>
+                          </span>
+                          <span className="text-[10px] text-slate-300 shrink-0">
+                            {remainingVoters > 0
+                              ? `بانتظار ${remainingVoters} ${
+                                  remainingVoters === 1 ? 'لاعب' : 'لاعبين'
+                                }`
+                              : 'جارٍ الحسم...'}
+                          </span>
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <span className="text-[11px] font-bold text-amber-200/90">
-                      {voteStats.isTarget
-                        ? 'بانتظار تصويت بقية اللاعبين على إجابتك...'
-                        : 'جارٍ جمع أصوات اللاعبين...'}
-                    </span>
-                  )}
-                </div>
+                  );
+                })()}
               </motion.div>
             )}
           </AnimatePresence>
 
-          {/* Compact Action Log / Merge Mode Notice */}
+          {/* Compact Action Log / Drag-and-Drop & Merge Mode Notice */}
           <AnimatePresence mode="wait">
-            {isHost && mergeSourcePlayerId ? (
+            {isHost && dragMerge?.isDragging ? (
+              <motion.div
+                key="drag-merge-banner"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                className="shrink-0 rounded-xl bg-amber-400/15 border border-amber-400/55 px-3 py-1.5 flex items-center gap-2 text-[11px] sm:text-xs font-bold text-amber-100"
+              >
+                <Link2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="truncate">
+                  {dragMerge.hoverTargetPlayerId
+                    ? `أفلت الآن لدمج «${dragMerge.sourceName}» مع «${
+                        playerMap[dragMerge.hoverTargetPlayerId]?.name ?? 'اللاعب'
+                      }» كمكررة (0 نقطة)`
+                    : `اسحب إجابة «${dragMerge.sourceName}» وأفلتها فوق أي إجابة مشابهة للدمج`}
+                </span>
+              </motion.div>
+            ) : isHost && mergeSourcePlayerId ? (
               <motion.div
                 key="merge-banner"
                 initial={{ opacity: 0, y: -4 }}
@@ -919,23 +1166,31 @@ export function RoyalRumbleGame({
                   <span>إلغاء</span>
                 </button>
               </motion.div>
-            ) : (
-              summary.lastHostAction && !activeVote && (
-                <motion.div
-                  key={summary.lastHostAction.id}
-                  initial={{ opacity: 0, y: -4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.16 }}
-                  className="shrink-0 rounded-xl bg-amber-400/10 border border-amber-400/30 px-3 py-1.5 flex items-center gap-2 text-[11px] sm:text-xs text-amber-100"
-                >
-                  <Gavel className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="font-semibold truncate">
-                    {summary.lastHostAction.summary}
-                  </span>
-                </motion.div>
-              )
-            )}
+            ) : summary.lastHostAction && !activeVote ? (
+              <motion.div
+                key={summary.lastHostAction.id}
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16 }}
+                className="shrink-0 rounded-xl bg-amber-400/10 border border-amber-400/30 px-3 py-1.5 flex items-center gap-2 text-[11px] sm:text-xs text-amber-100"
+              >
+                <Gavel className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="font-semibold truncate">
+                  {summary.lastHostAction.summary}
+                </span>
+              </motion.div>
+            ) : isHost && !activeVote ? (
+              <div
+                key="host-drag-hint"
+                className="shrink-0 rounded-xl bg-white/[0.03] border border-white/[0.07] px-3 py-1.5 flex items-center gap-2 text-[11px] text-slate-300"
+              >
+                <GripVertical className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+                <span className="truncate">
+                  تلميح للهوست: اسحب أي إجابة وأفلتها فوق إجابة مشابهة لدمجهما كمكررة (0 نقطة)
+                </span>
+              </div>
+            ) : null}
           </AnimatePresence>
 
           {/* Scrollable Player Answer Cards Area (No Outer Page Scroll) */}
@@ -955,6 +1210,15 @@ export function RoyalRumbleGame({
                 Boolean(mergeSourcePlayerId) &&
                 mergeSourcePlayerId !== p.id &&
                 !isEmpty;
+              const isDragSource =
+                Boolean(dragMerge?.isDragging) && dragMerge?.sourcePlayerId === p.id;
+              const isDragDropTarget =
+                Boolean(dragMerge?.isDragging) &&
+                dragMerge?.sourcePlayerId !== p.id &&
+                !isEmpty;
+              const isDragHoverTarget =
+                isDragDropTarget && dragMerge?.hoverTargetPlayerId === p.id;
+              const canDragCard = isHost && !isEmpty && !activeVote;
 
               const refCheck = referenceChecksByPlayer[p.id];
               const eligibleVotersForEntry = getRoyalRumbleEligibleVoterIds(room, p.id);
@@ -977,35 +1241,73 @@ export function RoyalRumbleGame({
                     .filter(Boolean)
                 : [];
 
-              const cardStyle = isVoteTarget
-                ? 'bg-amber-500/12 border-amber-400/70 ring-1 ring-amber-400/40'
-                : isMergeSource
-                  ? 'bg-indigo-500/15 border-indigo-400 ring-2 ring-indigo-400/40'
-                  : isEligibleMergeTarget
-                    ? 'bg-[#131B2E] border-amber-400/60 hover:bg-amber-400/10 cursor-pointer'
-                    : isUnique
-                      ? 'bg-emerald-500/[0.08] border-emerald-400/35'
-                      : isDuplicate
-                        ? 'bg-rose-500/[0.08] border-rose-400/35'
-                        : 'bg-[#131B2E] border-white/[0.08] opacity-90';
+              const cardStyle = isDragHoverTarget
+                ? 'bg-amber-400/18 border-amber-400 border-dashed ring-2 ring-amber-400/60 scale-[1.01]'
+                : isDragSource
+                  ? 'bg-indigo-500/15 border-indigo-400 border-dashed opacity-55'
+                  : isDragDropTarget
+                    ? 'bg-[#131B2E] border-indigo-400/55 border-dashed'
+                    : isVoteTarget
+                      ? 'bg-amber-500/12 border-amber-400/70 ring-1 ring-amber-400/40'
+                      : isMergeSource
+                        ? 'bg-indigo-500/15 border-indigo-400 ring-2 ring-indigo-400/40'
+                        : isEligibleMergeTarget
+                          ? 'bg-[#131B2E] border-amber-400/60 hover:bg-amber-400/10 cursor-pointer'
+                          : isUnique
+                            ? 'bg-emerald-500/[0.08] border-emerald-400/35'
+                            : isDuplicate
+                              ? 'bg-rose-500/[0.08] border-rose-400/35'
+                              : 'bg-[#131B2E] border-white/[0.08] opacity-90';
 
               return (
                 <motion.div
                   key={entry.playerId}
                   layout
+                  data-rr-entry-player-id={p.id}
+                  data-rr-entry-empty={isEmpty ? '1' : '0'}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.16, delay: Math.min(idx * 0.025, 0.15) }}
+                  onPointerDown={(e) => {
+                    if (canDragCard) {
+                      startDragMerge(e, p.id, p.name, entry.rawText, false);
+                    }
+                  }}
                   onClick={() => {
+                    if (suppressNextCardClickRef.current) return;
                     if (isEligibleMergeTarget) {
                       void handleMergeClick(p.id);
                     }
                   }}
-                  className={`rounded-2xl border p-2.5 sm:p-3 flex flex-col justify-between gap-2 transition-colors ${cardStyle}`}
+                  className={`relative rounded-2xl border p-2.5 sm:p-3 flex flex-col justify-between gap-2 transition-all select-none ${
+                    canDragCard ? 'sm:cursor-grab sm:active:cursor-grabbing' : ''
+                  } ${cardStyle}`}
                 >
-                  {/* Top Row: Player Identity & Status/Points */}
+                  {isDragHoverTarget && (
+                    <div className="pointer-events-none absolute inset-x-2.5 top-2 z-10 rounded-xl bg-amber-400 text-[#0B0C10] px-2.5 py-1 text-[11px] font-black flex items-center justify-center gap-1.5 shadow-lg">
+                      <Link2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>أفلت هنا للدمج كمكررة (0 نقطة)</span>
+                    </div>
+                  )}
+
+                  {/* Top Row: Drag Handle + Player Identity & Status/Points */}
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                      {canDragCard && (
+                        <span
+                          role="button"
+                          tabIndex={-1}
+                          aria-label={`سحب إجابة ${p.name} لدمجها`}
+                          title="اسحب فوق إجابة أخرى للدمج كمكررة"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            startDragMerge(e, p.id, p.name, entry.rawText, true);
+                          }}
+                          className="w-6 h-7 rounded-lg bg-white/[0.04] hover:bg-indigo-500/20 border border-white/[0.08] hover:border-indigo-400/50 flex items-center justify-center text-slate-400 hover:text-indigo-200 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                        >
+                          <GripVertical className="w-3.5 h-3.5" />
+                        </span>
+                      )}
                       <div
                         className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg ${avatar.bgClass} border border-white/10 flex items-center justify-center text-sm sm:text-base shrink-0 select-none`}
                         aria-hidden="true"
@@ -1231,7 +1533,7 @@ export function RoyalRumbleGame({
                                 });
                               }}
                               className="min-h-[32px] px-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-                              title="فتح تصويت سريع (12 ث) لبقية اللاعبين"
+                              title={`فتح تصويت سريع (${ROYAL_RUMBLE_VOTE_DURATION_SEC} ث) لبقية اللاعبين`}
                             >
                               <Vote className="w-3 h-3 shrink-0" />
                               <span>تصويت</span>
@@ -1329,8 +1631,8 @@ export function RoyalRumbleGame({
             )}
           </AnimatePresence>
 
-          {/* Compact Pinned Footer: Top Standings Strip + Next Round CTA */}
-          <div className="shrink-0 rounded-2xl bg-[#131B2E] border border-white/[0.08] px-3 py-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+          {/* Compact Pinned Footer: Top Standings Strip + Next Round CTA (Always Accessible Without Scrolling) */}
+          <div className="shrink-0 sticky bottom-0 z-20 rounded-2xl bg-[#131B2E]/95 backdrop-blur-md border border-white/[0.1] px-3 py-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 shadow-[0_-8px_24px_rgba(0,0,0,0.45)]">
             {/* Compact Top-3 Standings Toggle */}
             <button
               type="button"
@@ -1390,6 +1692,44 @@ export function RoyalRumbleGame({
               </span>
             )}
           </div>
+
+          {/* Floating Drag-to-Merge Ghost Preview Pill */}
+          {dragMerge?.isDragging && (
+            <div
+              className="fixed top-0 left-0 pointer-events-none z-50 will-change-transform"
+              style={{
+                transform: `translate3d(${dragMerge.x}px, ${dragMerge.y - 36}px, 0) translate(-50%, -50%)`,
+              }}
+            >
+              <div
+                className={`rounded-2xl px-3 py-2 border shadow-2xl flex items-center gap-2 max-w-[240px] ${
+                  dragMerge.hoverTargetPlayerId
+                    ? 'bg-amber-400 text-[#0B0C10] border-amber-200'
+                    : 'bg-[#161F36]/95 text-white border-indigo-400/75'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-black truncate">
+                    «{dragMerge.sourceAnswer}»
+                  </p>
+                  <p
+                    className={`text-[10px] font-bold truncate ${
+                      dragMerge.hoverTargetPlayerId
+                        ? 'text-[#0B0C10]/80'
+                        : 'text-indigo-200'
+                    }`}
+                  >
+                    {dragMerge.hoverTargetPlayerId
+                      ? `دمج مع ${
+                          playerMap[dragMerge.hoverTargetPlayerId]?.name ?? 'اللاعب'
+                        }`
+                      : dragMerge.sourceName}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

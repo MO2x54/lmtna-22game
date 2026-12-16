@@ -183,6 +183,10 @@ export interface CodenamesSettings {
   wordPack: CodenamesWordPackId;
   timerEnabled: boolean;
   turnDurationSec: number;
+  clueTimerEnabled?: boolean;
+  clueDurationSec?: number;
+  guessTimerEnabled?: boolean;
+  guessDurationSec?: number;
   teamsLocked: boolean;
   allowBonusGuess: boolean;
 }
@@ -221,6 +225,14 @@ export interface CodenamesLogEntry {
   createdAt: number;
 }
 
+export interface CodenamesTurnBanner {
+  id: string;
+  team: CodenamesTeam;
+  tone: 'blue' | 'red' | 'neutral' | 'assassin';
+  title: string;
+  subtitle: string;
+}
+
 export interface CodenamesGameState {
   roundNumber: number;
   phase: CodenamesPhase;
@@ -234,6 +246,9 @@ export interface CodenamesGameState {
   board: CodenamesCard[];
   currentClue: CodenamesClue | null;
   guessesRemaining: number;
+  guessesMadeThisTurn?: number;
+  cardSuggestions?: Record<string, string[]>;
+  lastTurnBanner?: CodenamesTurnBanner | null;
   clueHistory: CodenamesClue[];
   gameLog?: CodenamesLogEntry[];
   redTotal: number;
@@ -2221,7 +2236,7 @@ export type RoyalRumbleJudgeAction =
   | { type: 'start-vote'; targetPlayerId: string }
   | { type: 'object'; targetPlayerId: string }
   | { type: 'cast-vote'; vote: RoyalRumbleVoteChoice }
-  | { type: 'resolve-vote' }
+  | { type: 'resolve-vote'; force?: boolean }
   | { type: 'cancel-vote' };
 
 export type RoyalRumblePhase = 'writing' | 'review' | 'finished';
@@ -2887,6 +2902,11 @@ export interface RoomService {
     actorId: string,
     word: string,
     count: number,
+  ): Promise<void>;
+  toggleCodenamesSuggestion?(
+    code: string,
+    actorId: string,
+    cardIndex: number,
   ): Promise<void>;
   guessCodenamesCard(code: string, actorId: string, cardIndex: number): Promise<void>;
   endCodenamesTurn(code: string, actorId: string, timedOut?: boolean): Promise<void>;

@@ -25,9 +25,9 @@ function getCardLabel(color: CodenamesCard['color']): string {
     case 'blue':
       return 'أزرق';
     case 'neutral':
-      return 'محايد';
+      return 'مارة أبرياء';
     case 'assassin':
-      return 'قاتلة';
+      return 'قاتل';
   }
 }
 
@@ -59,7 +59,7 @@ export function CodenamesResults({
         score: (isWinnerTeam ? 1000 : 0) + found,
         scoreText: isWinnerTeam ? 'الفريق الفائز' : `${found} / ${total}`,
         subtitle: `${getTeamLabel(assignment.team)} · ${
-          assignment.role === 'spymaster' ? 'قائد الفريق' : 'مخمّن'
+          assignment.role === 'spymaster' ? 'قائد الشفرة' : 'مخمّن'
         }`,
       };
     });
@@ -138,33 +138,47 @@ export function CodenamesResults({
 
         <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
           {game.board.map((card) => {
-            let style = 'bg-stone-600/60 border border-stone-400/35 text-stone-100';
+            let outer = 'bg-[#F3D1AA] border-[#FBE5C8]';
+            let top = 'bg-[#EBC396] text-[#5C412A]';
+            let bar = 'bg-[#86684C] text-[#FFFDF9]';
             if (card.color === 'red') {
-              style = 'bg-rose-600/80 border border-rose-300/60 text-white';
+              outer = 'bg-[#FF6347] border-[#FFA07A]';
+              top = 'bg-[#E54534] text-white';
+              bar = 'bg-[#7F1D1D] text-white';
             } else if (card.color === 'blue') {
-              style = 'bg-sky-600/80 border border-sky-300/60 text-white';
+              outer = 'bg-[#19B5FE] border-[#67D5FF]';
+              top = 'bg-[#0298DB] text-white';
+              bar = 'bg-[#0A5380] text-white';
             } else if (card.color === 'assassin') {
-              style = 'bg-zinc-950 border-2 border-zinc-400 text-white';
+              outer = 'bg-[#7B7B84] border-[#E4E4E7]';
+              top = 'bg-[#3F3F46] text-zinc-100';
+              bar = 'bg-[#121215] text-white';
             }
 
             return (
               <div
                 key={card.index}
-                className={`min-h-[58px] sm:min-h-[72px] p-1.5 sm:p-2.5 rounded-xl flex flex-col items-center justify-center text-center ${style} ${
-                  card.revealed ? '' : 'opacity-65'
+                className={`min-h-[60px] sm:min-h-[76px] p-1 rounded-xl border-2 flex flex-col gap-0.5 text-center ${outer} ${
+                  card.revealed ? '' : 'opacity-70'
                 }`}
               >
-                <span className="font-display font-bold text-[11px] sm:text-sm leading-tight">
-                  {card.word}
-                </span>
-                <span className="mt-0.5 inline-flex items-center gap-0.5 text-[9px] sm:text-[10px] opacity-90">
+                <div
+                  className={`flex-1 rounded-t-md px-1 flex items-center justify-center gap-0.5 text-[9px] sm:text-[10px] font-bold ${top}`}
+                >
                   {card.color === 'assassin' ? (
-                    <Skull className="w-3 h-3" />
+                    <Skull className="w-3 h-3 shrink-0" />
                   ) : card.revealed ? (
-                    <Check className="w-3 h-3" />
+                    <Check className="w-3 h-3 shrink-0" />
                   ) : null}
-                  <span>{getCardLabel(card.color)}</span>
-                </span>
+                  <span className="truncate">{getCardLabel(card.color)}</span>
+                </div>
+                <div
+                  className={`h-[52%] rounded-b-md px-1 flex items-center justify-center ${bar}`}
+                >
+                  <span className="font-display font-extrabold text-[11px] sm:text-sm leading-tight truncate">
+                    {card.word}
+                  </span>
+                </div>
               </div>
             );
           })}

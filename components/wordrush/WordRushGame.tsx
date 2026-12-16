@@ -1533,7 +1533,7 @@ export function WordRushGame({
                 </div>
               )}
 
-              <div className="sticky bottom-2 z-30 -mx-1 px-2 py-2 rounded-2xl bg-[#131B2E]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] sm:static sm:mx-0 sm:px-0 sm:py-0 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:shadow-none">
+              <div className="sticky bottom-2 z-30 -mx-1 px-2.5 py-2 rounded-2xl bg-[#131B2E]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)]">
                 <button
                   type="button"
                   onClick={() =>

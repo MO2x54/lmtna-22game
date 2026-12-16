@@ -1128,7 +1128,7 @@ export function LetterChallengeGame({
               <div
                 className={
                   isHost
-                    ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#15171E]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:static sm:mx-0 sm:px-0 sm:py-0 sm:pt-2 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:shadow-none sm:flex-row items-center justify-center gap-3'
+                    ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#15171E]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:flex-row items-center justify-center gap-3'
                     : 'pt-2 flex flex-col sm:flex-row items-center justify-center gap-3'
                 }
               >

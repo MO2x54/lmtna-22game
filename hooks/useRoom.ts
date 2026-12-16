@@ -1718,6 +1718,15 @@ export function useRoom() {
     [activeRoomCode, profile.id, service],
   );
 
+  const toggleCodenamesSuggestion = useCallback(
+    async (cardIndex: number) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.toggleCodenamesSuggestion?.(activeRoomCode, profile.id, cardIndex);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
   const guessCodenamesCard = useCallback(
     async (cardIndex: number) => {
       if (!activeRoomCode) return;
@@ -3940,6 +3949,7 @@ export function useRoom() {
     resetCodenamesTable,
     launchCodenamesBoard,
     submitCodenamesClue,
+    toggleCodenamesSuggestion,
     guessCodenamesCard,
     endCodenamesTurn,
     openCodenamesTeamSetup,

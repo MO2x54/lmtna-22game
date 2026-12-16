@@ -151,7 +151,7 @@ export function CodenamesTeamSetup({
               ) : (
                 <Users className="w-3.5 h-3.5 text-white/90 shrink-0" />
               )}
-              <span>{isSpymaster ? 'قادة التجسس' : 'العملاء'}</span>
+              <span>{isSpymaster ? 'قائد الشفرة' : 'المخمّنون'}</span>
             </span>
             <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-black/25 text-white/95 tabular-nums">
               {members.length}
@@ -160,7 +160,7 @@ export function CodenamesTeamSetup({
 
           {members.length === 0 ? (
             <p className="text-xs text-white/75 py-2 text-center">
-              {isSpymaster ? 'بانتظار قائد تجسس...' : 'بانتظار انضمام عملاء...'}
+              {isSpymaster ? 'بانتظار قائد الشفرة...' : 'بانتظار انضمام مخمّنين...'}
             </p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
@@ -206,7 +206,7 @@ export function CodenamesTeamSetup({
               onClick={() => handleJoin(team, role)}
               className="w-full min-h-[38px] px-3 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 disabled:from-slate-700 disabled:to-slate-800 disabled:text-slate-400 text-white font-display font-extrabold text-xs shadow-md shadow-black/30 inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:cursor-not-allowed"
             >
-              <span>{isSpymaster ? 'انضم كقائد تجسس' : 'انضم كعميل'}</span>
+              <span>{isSpymaster ? 'انضم كقائد الشفرة' : 'انضم كمخمّن'}</span>
             </button>
           )}
         </div>
@@ -368,7 +368,12 @@ export function CodenamesTeamSetup({
                 onClick={() => {
                   if (!isHost) return;
                   sound.click();
-                  onUpdateSettings({ mode: 'classic', timerEnabled: false });
+                  onUpdateSettings({
+                    mode: 'classic',
+                    timerEnabled: false,
+                    clueTimerEnabled: false,
+                    guessTimerEnabled: false,
+                  });
                 }}
                 className={`p-3 rounded-2xl border text-right transition-all ${
                   settings.mode === 'classic'
@@ -399,6 +404,10 @@ export function CodenamesTeamSetup({
                   onUpdateSettings({
                     mode: 'blitz',
                     timerEnabled: true,
+                    clueTimerEnabled: true,
+                    clueDurationSec: 45,
+                    guessTimerEnabled: true,
+                    guessDurationSec: 60,
                     turnDurationSec: 60,
                   });
                 }}
@@ -484,73 +493,141 @@ export function CodenamesTeamSetup({
             </div>
           </div>
 
-          {/* 3. Optional Timer */}
-          <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center shrink-0">
-                  <Clock className="w-4 h-4 text-amber-300" />
+          {/* 3. Separate Clue Timer & Guessing Timer */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {/* Clue Timer */}
+            <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center shrink-0">
+                    <Clock className="w-4 h-4 text-amber-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-display font-bold text-xs sm:text-sm text-white truncate">
+                      مؤقت التلميح
+                    </p>
+                    <p className="text-[10px] text-slate-400 truncate">
+                      {settings.clueTimerEnabled
+                        ? `${settings.clueDurationSec ?? 60} ثانية للقائد`
+                        : 'معطّل (مفتوح)'}
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="font-display font-bold text-sm text-white">
-                    مؤقت الدور
-                  </p>
-                  <p className="text-[11px] text-slate-400">
-                    {settings.timerEnabled
-                      ? `مفعّل — ${settings.turnDurationSec} ثانية لكل دور`
-                      : 'معطّل — وقت مفتوح للتفكير والنقاش'}
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(settings.clueTimerEnabled)}
+                  disabled={!isHost}
+                  onClick={() => {
+                    if (!isHost) return;
+                    sound.click();
+                    onUpdateSettings({ clueTimerEnabled: !settings.clueTimerEnabled });
+                  }}
+                  className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+                    settings.clueTimerEnabled ? 'bg-emerald-500' : 'bg-slate-700'
+                  } ${isHost ? 'cursor-pointer' : 'opacity-55 cursor-not-allowed'}`}
+                >
+                  <span
+                    className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                      settings.clueTimerEnabled ? 'left-0.5' : 'left-5'
+                    }`}
+                  />
+                </button>
               </div>
-
-              <button
-                type="button"
-                role="switch"
-                aria-checked={settings.timerEnabled}
-                disabled={!isHost}
-                onClick={() => {
-                  if (!isHost) return;
-                  sound.click();
-                  onUpdateSettings({ timerEnabled: !settings.timerEnabled });
-                }}
-                className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
-                  settings.timerEnabled ? 'bg-emerald-500' : 'bg-slate-700'
-                } ${isHost ? 'cursor-pointer' : 'opacity-55 cursor-not-allowed'}`}
-              >
-                <span
-                  className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-all ${
-                    settings.timerEnabled ? 'left-1' : 'left-6'
-                  }`}
-                />
-              </button>
+              {settings.clueTimerEnabled && (
+                <div className="grid grid-cols-5 gap-1 pt-2 border-t border-white/[0.06]">
+                  {CODENAMES_TIMER_DURATION_OPTIONS.map((sec) => {
+                    const active = (settings.clueDurationSec ?? 60) === sec;
+                    return (
+                      <button
+                        key={`setup-clue-${sec}`}
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => {
+                          if (!isHost) return;
+                          sound.click();
+                          onUpdateSettings({ clueDurationSec: sec });
+                        }}
+                        className={`min-h-[30px] rounded-lg text-[11px] font-mono font-bold tabular-nums transition-all ${
+                          active
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-[#15171E] text-slate-300 border border-white/[0.08] hover:border-white/25'
+                        } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-80'}`}
+                      >
+                        {sec}ث
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            {settings.timerEnabled && (
-              <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-white/[0.06]">
-                {CODENAMES_TIMER_DURATION_OPTIONS.map((sec) => {
-                  const active = settings.turnDurationSec === sec;
-                  return (
-                    <button
-                      key={sec}
-                      type="button"
-                      disabled={!isHost}
-                      onClick={() => {
-                        if (!isHost) return;
-                        sound.click();
-                        onUpdateSettings({ turnDurationSec: sec });
-                      }}
-                      className={`min-h-[34px] rounded-xl text-xs font-mono font-bold tabular-nums transition-all ${
-                        active
-                          ? 'bg-[#C81E2B] text-white'
-                          : 'bg-[#15171E] text-slate-300 border border-white/[0.08] hover:border-white/25'
-                      } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-80'}`}
-                    >
-                      {sec} ث
-                    </button>
-                  );
-                })}
+            {/* Guessing Timer */}
+            <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-sky-400/15 border border-sky-400/30 flex items-center justify-center shrink-0">
+                    <Clock className="w-4 h-4 text-sky-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-display font-bold text-xs sm:text-sm text-white truncate">
+                      مؤقت التخمين
+                    </p>
+                    <p className="text-[10px] text-slate-400 truncate">
+                      {settings.guessTimerEnabled
+                        ? `${settings.guessDurationSec ?? 90} ثانية للفريق`
+                        : 'معطّل (مفتوح)'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(settings.guessTimerEnabled)}
+                  disabled={!isHost}
+                  onClick={() => {
+                    if (!isHost) return;
+                    sound.click();
+                    onUpdateSettings({ guessTimerEnabled: !settings.guessTimerEnabled });
+                  }}
+                  className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+                    settings.guessTimerEnabled ? 'bg-emerald-500' : 'bg-slate-700'
+                  } ${isHost ? 'cursor-pointer' : 'opacity-55 cursor-not-allowed'}`}
+                >
+                  <span
+                    className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                      settings.guessTimerEnabled ? 'left-0.5' : 'left-5'
+                    }`}
+                  />
+                </button>
               </div>
-            )}
+              {settings.guessTimerEnabled && (
+                <div className="grid grid-cols-5 gap-1 pt-2 border-t border-white/[0.06]">
+                  {CODENAMES_TIMER_DURATION_OPTIONS.map((sec) => {
+                    const active = (settings.guessDurationSec ?? 90) === sec;
+                    return (
+                      <button
+                        key={`setup-guess-${sec}`}
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => {
+                          if (!isHost) return;
+                          sound.click();
+                          onUpdateSettings({ guessDurationSec: sec });
+                        }}
+                        className={`min-h-[30px] rounded-lg text-[11px] font-mono font-bold tabular-nums transition-all ${
+                          active
+                            ? 'bg-sky-400 text-slate-950'
+                            : 'bg-[#15171E] text-slate-300 border border-white/[0.08] hover:border-white/25'
+                        } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-80'}`}
+                      >
+                        {sec}ث
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* 4. Extra Flexible Options */}
@@ -618,13 +695,13 @@ export function CodenamesTeamSetup({
             </button>
           </div>
 
-          {/* Compact Dismissible Quick Guide */}
+          {/* Compact Dismissible Quick Guide + 4 Card Types Strip */}
           {showQuickGuide && (
-            <div className="rounded-2xl bg-emerald-950/35 border border-emerald-400/35 p-3.5 space-y-2">
+            <div className="rounded-2xl bg-[#0F1117] border border-white/[0.09] p-3.5 space-y-3">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-emerald-300 font-display font-bold text-xs">
+                <div className="flex items-center gap-1.5 text-amber-300 font-display font-bold text-xs">
                   <HelpCircle className="w-4 h-4 shrink-0" />
-                  <span>دليل سريع للتحضير</span>
+                  <span>أنواع البطاقات الأربع وطريقة التحضير</span>
                 </div>
                 <button
                   type="button"
@@ -635,17 +712,47 @@ export function CodenamesTeamSetup({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <p className="text-xs text-slate-200 leading-relaxed">
-                ينضم كل لاعب إلى <strong className="text-white">العملاء</strong> أو{' '}
-                <strong className="text-white">قادة التجسس</strong> في أحد الفريقين بأي عدد (لا
-                يُشترط تساوي الفريقين)، أو يبقى كمشاهد. إذا لم يختر أحد فريقه، سيتم توزيع اللاعبين
-                تلقائياً عند الضغط على «ابدأ اللعبة».
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                <div className="rounded-xl p-1 bg-[#19B5FE] border border-[#67D5FF]">
+                  <div className="h-3 rounded-t bg-[#0298DB]" />
+                  <div className="rounded-b bg-[#0A5380] py-1 px-1 text-[10px] font-display font-extrabold text-white">
+                    بطاقات الأزرق
+                  </div>
+                </div>
+                <div className="rounded-xl p-1 bg-[#FF6347] border border-[#FFA07A]">
+                  <div className="h-3 rounded-t bg-[#E54534]" />
+                  <div className="rounded-b bg-[#7F1D1D] py-1 px-1 text-[10px] font-display font-extrabold text-white">
+                    بطاقات الأحمر
+                  </div>
+                </div>
+                <div className="rounded-xl p-1 bg-[#F3D1AA] border border-[#FBE5C8]">
+                  <div className="h-3 rounded-t bg-[#EBC396]" />
+                  <div className="rounded-b bg-[#86684C] py-1 px-1 text-[10px] font-display font-extrabold text-[#FFFDF9]">
+                    مارة أبرياء
+                  </div>
+                </div>
+                <div className="rounded-xl p-1 bg-[#7B7B84] border border-[#D4D4D8]">
+                  <div className="h-3 rounded-t bg-[#3F3F46]" />
+                  <div className="rounded-b bg-[#121215] py-1 px-1 text-[10px] font-display font-extrabold text-white">
+                    القاتل (خسارة)
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-300 leading-relaxed">
+                ينضم كل لاعب إلى <strong className="text-white">المخمّنين</strong> أو{' '}
+                <strong className="text-white">قائد الشفرة</strong> في الفريق الأزرق أو الأحمر.
+                يعطي القائد تلميحاً من كلمة واحدة ورقم (بما فيها{' '}
+                <strong className="text-amber-300">0</strong> و{' '}
+                <strong className="text-sky-300">∞</strong>)، ويكون قائد الشفرة المنافس هو المرجع
+                عند الخلاف.
               </p>
               <div className="flex items-center gap-2 pt-0.5">
                 <button
                   type="button"
                   onClick={() => setShowQuickGuide(false)}
-                  className="min-h-[30px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-display font-bold cursor-pointer transition-colors"
+                  className="min-h-[34px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-display font-bold cursor-pointer transition-colors"
                 >
                   فهمت
                 </button>
@@ -656,9 +763,9 @@ export function CodenamesTeamSetup({
                       sound.click();
                       onOpenRules();
                     }}
-                    className="min-h-[30px] px-3 rounded-lg border border-white/20 hover:bg-white/[0.06] text-slate-200 text-[11px] font-display font-bold cursor-pointer transition-colors"
+                    className="min-h-[34px] px-3 rounded-xl border border-amber-400/40 bg-amber-400/10 hover:bg-amber-400/20 text-amber-200 text-[11px] font-display font-bold cursor-pointer transition-colors"
                   >
-                    القوانين الكاملة
+                    عرض القوانين الكاملة
                   </button>
                 )}
               </div>

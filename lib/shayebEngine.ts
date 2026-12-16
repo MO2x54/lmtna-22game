@@ -11,16 +11,29 @@ import type {
 } from '../types/game';
 
 export const SHAYEB_MIN_PLAYERS = 2;
-export const SHAYEB_MAX_PLAYERS = 4;
+export const SHAYEB_MAX_PLAYERS = 12;
 export const SHAYEB_TOTAL_ROUNDS = 5;
 export const SHAYEB_INITIAL_DISCARD_SEC = 20;
 
 /**
- * Exact points per placement for each round:
- * 1st place: 300, 2nd place: 150, 3rd place: 75, 4th place (شيخ الكبة): 25.
+ * Dynamic points per placement for each round:
+ * 1st place: 300, 2nd place: 150, 3rd place: 75,
+ * additional safe winners (4th..(N-1)th when >4 players): stepping down smoothly above loser (65, 60, ..., min 35),
+ * last place (حامل الشايب K♥): always 25.
  */
 export const SHAYEB_WINNER_RANK_POINTS = [300, 150, 75] as const;
 export const SHAYEB_LOSER_POINTS = 25;
+
+export function getShayebPlacementPoints(
+  rankIndex: number,
+  isLoser = false,
+): number {
+  if (isLoser) return SHAYEB_LOSER_POINTS;
+  if (rankIndex < SHAYEB_WINNER_RANK_POINTS.length) {
+    return SHAYEB_WINNER_RANK_POINTS[rankIndex];
+  }
+  return Math.max(35, 65 - (rankIndex - SHAYEB_WINNER_RANK_POINTS.length) * 5);
+}
 
 const SUITS: ShayebSuit[] = ['spades', 'hearts', 'diamonds', 'clubs'];
 const NON_KING_RANKS: ShayebRank[] = [
@@ -353,10 +366,13 @@ export function finalizeShayebRound(params: {
 
   const roundPoints: Record<string, number> = {};
   finalWinnersOrder.forEach((wid, idx) => {
-    roundPoints[wid] = SHAYEB_WINNER_RANK_POINTS[idx] ?? 75;
+    roundPoints[wid] = getShayebPlacementPoints(idx, false);
   });
   if (finalized.loserId) {
-    roundPoints[finalized.loserId] = SHAYEB_LOSER_POINTS;
+    roundPoints[finalized.loserId] = getShayebPlacementPoints(
+      finalWinnersOrder.length,
+      true,
+    );
   }
 
   const nextMatchScores: Record<string, number> = { ...(game.matchScores ?? {}) };
@@ -497,7 +513,7 @@ export function createShayebGamePatch(
   }
 
   const dealerId = turnOrder[dealerIdx] ?? turnOrder[0] ?? '';
-  // Player to the right of the dealer receives 13 cards (in 4-player play) and starts first
+  // Player to the right of the dealer starts first and receives the extra card when 49 is not evenly divisible
   const starterIdx = turnOrder.length > 0 ? (dealerIdx + 1) % turnOrder.length : 0;
   const starterId = turnOrder[starterIdx] ?? turnOrder[0] ?? '';
 
@@ -508,7 +524,7 @@ export function createShayebGamePatch(
   }
 
   // Deal all 49 cards round-robin starting with starterIdx (right of dealer):
-  // For 4 players: starter gets 13 cards, the other 3 players each get 12 cards (13 + 12 + 12 + 12 = 49).
+  // Works dynamically for any player count (e.g. 4 players: 13/12/12/12; 5 players: 10/10/10/10/9; 6 players: 9/8/8/8/8/8).
   // No pairs are auto-stripped; players discard initial pairs during the initial-discard grace period.
   if (turnOrder.length > 0) {
     deck.forEach((card, idx) => {
