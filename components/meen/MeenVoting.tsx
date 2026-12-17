@@ -122,7 +122,7 @@ export function MeenVoting({
       className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start"
     >
       {/* Main Question & Player Ballot (Right column in RTL on desktop) */}
-      <section className="lg:col-span-7 rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+      <section className="lg:col-span-7 rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-4">
         {/* Timer & Vote Progress */}
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs sm:text-sm tabular-nums">
@@ -146,7 +146,7 @@ export function MeenVoting({
             )}
           </div>
           {hasTimer && (
-            <div className="h-2 rounded-full bg-[#0F1117] overflow-hidden">
+            <div className="h-2 rounded-full bg-[#16191F] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-transform duration-200 origin-right ${
                   isUrgent ? 'bg-rose-500' : 'bg-amber-400'
@@ -158,7 +158,7 @@ export function MeenVoting({
         </div>
 
         {/* Question Display Showcase */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-[#0F1117] border border-white/[0.07] text-center space-y-1.5">
+        <div className="p-4 sm:p-5 rounded-2xl bg-[#16191F] border border-white/[0.07] text-center space-y-1.5">
           <h2 className="font-display font-extrabold text-xl sm:text-2xl text-white leading-snug [text-wrap:balance]">
             {game.currentQuestion.text}
           </h2>
@@ -192,12 +192,12 @@ export function MeenVoting({
                 onClick={() => onCastVote(player.id)}
                 className={`relative min-h-[96px] p-3.5 rounded-2xl flex flex-col items-center justify-center gap-2 text-center border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
                   isSelected
-                    ? 'bg-[#C81E2B]/18 border-[#E12D39] text-white'
-                    : 'bg-[#0F1117] border-white/[0.08] text-slate-200 hover:border-amber-400/50 hover:bg-[#171A23]'
+                    ? 'bg-[#B83842]/18 border-[#C9444F] text-white'
+                    : 'bg-[#16191F] border-white/[0.08] text-slate-200 hover:border-amber-400/50 hover:bg-[#171A23]'
                 }`}
               >
                 {isSelected && (
-                  <div className="absolute top-2 left-2 w-5 h-5 rounded-full bg-[#C81E2B] text-white flex items-center justify-center">
+                  <div className="absolute top-2 left-2 w-5 h-5 rounded-full bg-[#B83842] text-white flex items-center justify-center">
                     <Check className="w-3 h-3 stroke-[3]" />
                   </div>
                 )}
@@ -230,12 +230,12 @@ export function MeenVoting({
             onClick={() => onCastVote(MEEN_SKIP_VOTE_VALUE)}
             className={`relative min-h-[96px] p-3.5 rounded-2xl flex flex-col items-center justify-center gap-2 text-center border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
               isMyVoteSkipped
-                ? 'bg-[#C81E2B]/18 border-[#E12D39] text-white'
-                : 'bg-[#0F1117]/90 border-dashed border-white/20 text-slate-300 hover:border-amber-400/45 hover:bg-[#171A23]'
+                ? 'bg-[#B83842]/18 border-[#C9444F] text-white'
+                : 'bg-[#16191F]/90 border-dashed border-white/20 text-slate-300 hover:border-amber-400/45 hover:bg-[#171A23]'
             }`}
           >
             {isMyVoteSkipped && (
-              <div className="absolute top-2 left-2 w-5 h-5 rounded-full bg-[#C81E2B] text-white flex items-center justify-center">
+              <div className="absolute top-2 left-2 w-5 h-5 rounded-full bg-[#B83842] text-white flex items-center justify-center">
                 <Check className="w-3 h-3 stroke-[3]" />
               </div>
             )}
@@ -267,7 +267,7 @@ export function MeenVoting({
               <button
                 type="button"
                 onClick={() => void onSkipRound()}
-                className="min-h-[38px] px-3.5 rounded-xl bg-[#0F1117] border border-white/10 hover:border-amber-400/40 text-xs font-bold text-slate-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[38px] px-3.5 rounded-xl bg-[#16191F] border border-white/10 hover:border-amber-400/40 text-xs font-bold text-slate-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <SkipForward className="w-3.5 h-3.5 text-amber-400" />
                 <span>تخطي السؤال</span>
@@ -287,7 +287,7 @@ export function MeenVoting({
       </section>
 
       {/* Live Leaderboard & Secret Voting Status (Left column in RTL on desktop) */}
-      <aside className="lg:col-span-5 rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+      <aside className="lg:col-span-5 rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
             <Trophy className="w-4 h-4 text-amber-400" />
@@ -313,7 +313,7 @@ export function MeenVoting({
                 className={`flex items-center justify-between gap-2 p-2.5 rounded-2xl border ${
                   isMe
                     ? 'bg-amber-400/10 border-amber-400/35'
-                    : 'bg-[#0F1117] border-white/[0.06]'
+                    : 'bg-[#16191F] border-white/[0.06]'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">

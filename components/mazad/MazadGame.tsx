@@ -408,7 +408,7 @@ export function MazadGame({
       className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6"
     >
       {/* Top Game HUD */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-3xl bg-[#15171E] border border-white/[0.08] px-5 py-4">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-3xl bg-[#1B1E26] border border-white/[0.08] px-5 py-4">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
             <Gavel className="w-5 h-5" />
@@ -453,14 +453,14 @@ export function MazadGame({
                 className={`min-h-[40px] px-3.5 rounded-xl border flex items-center gap-1.5 font-mono font-bold text-sm tabular-nums whitespace-nowrap shrink-0 ${
                   remainingSec <= 5
                     ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
-                    : 'bg-[#0F1117] border-white/10 text-amber-300'
+                    : 'bg-[#16191F] border-white/10 text-amber-300'
                 }`}
               >
                 <Clock className="w-4 h-4" />
                 <span dir="ltr">{formatClock(remainingSec)}</span>
               </div>
             ) : (
-              <div className="min-h-[40px] px-3.5 rounded-xl border bg-[#0F1117] border-white/10 text-slate-300 flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0">
+              <div className="min-h-[40px] px-3.5 rounded-xl border bg-[#16191F] border-white/10 text-slate-300 flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0">
                 <Clock className="w-4 h-4 text-slate-400" />
                 <span>بدون مؤقت</span>
               </div>
@@ -479,7 +479,7 @@ export function MazadGame({
             className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
           >
             {/* Primary Auction Stage */}
-            <div className="lg:col-span-7 rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-6">
+            <div className="lg:col-span-7 rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 sm:p-6 space-y-6">
               {/* Challenge Title */}
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
@@ -500,7 +500,7 @@ export function MazadGame({
               </div>
 
               {/* Current Highest Bid Focal Card */}
-              <div className="rounded-2xl bg-[#0F1117] border border-amber-400/25 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="rounded-2xl bg-[#16191F] border border-amber-400/25 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <span className="text-xs font-semibold text-slate-400">
                     أعلى مزايدة حالية
@@ -594,8 +594,8 @@ export function MazadGame({
                           onClick={() => handleQuickBid(amount)}
                           className={`min-h-[54px] px-3 rounded-2xl font-display font-extrabold text-sm sm:text-base transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                             idx === 0
-                              ? 'bg-[#C81E2B] hover:bg-[#DC2626] text-white shadow-lg shadow-[#C81E2B]/25'
-                              : 'bg-[#0F1117] hover:bg-amber-400/15 border border-amber-400/35 text-amber-200'
+                              ? 'bg-[#B83842] hover:bg-[#DC2626] text-white shadow-sm shadow-black/25'
+                              : 'bg-[#16191F] hover:bg-amber-400/15 border border-amber-400/35 text-amber-200'
                           }`}
                         >
                           <Plus className="w-4 h-4 shrink-0" />
@@ -631,7 +631,7 @@ export function MazadGame({
                           setCustomBidInput(e.target.value.replace(/[^\d٠-٩]/g, ''))
                         }
                         placeholder={`رقم مخصص (${minNextBid}–${maxAllowedBid})`}
-                        className="flex-1 min-h-[46px] px-4 rounded-2xl bg-[#0F1117] border border-white/10 text-white placeholder:text-slate-500 text-base font-mono tabular-nums focus:outline-none focus:border-red-500"
+                        className="flex-1 min-h-[46px] px-4 rounded-2xl bg-[#16191F] border border-white/10 text-white placeholder:text-slate-500 text-base font-mono tabular-nums focus:outline-none focus:border-red-500"
                       />
                       <button
                         type="submit"
@@ -667,7 +667,7 @@ export function MazadGame({
                   </span>
                 </div>
               ) : hasPassed ? (
-                <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 flex items-center gap-3 text-sm text-slate-300">
+                <div className="rounded-2xl bg-[#16191F] border border-white/[0.08] p-4 flex items-center gap-3 text-sm text-slate-300">
                   <LogOut className="w-5 h-5 text-slate-400 shrink-0" />
                   <span>
                     انسحبت من مزاد هذه الجولة. انتظر رسو المزاد ومحاولة الإثبات!
@@ -705,7 +705,7 @@ export function MazadGame({
             {/* Right Sidebar: Participants & Bid Feed */}
             <aside className="lg:col-span-5 space-y-5">
               {/* Players Auction Status */}
-              <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 space-y-3.5">
+              <div className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 space-y-3.5">
                 <div className="flex items-center justify-between text-sm">
                   <h3 className="font-display font-bold text-white">
                     المتنافسون في المزاد
@@ -728,8 +728,8 @@ export function MazadGame({
                           leading
                             ? 'bg-amber-400/12 border-amber-400/40'
                             : passed
-                              ? 'bg-[#0F1117]/50 border-white/[0.04] opacity-60'
-                              : 'bg-[#0F1117] border-white/[0.06]'
+                              ? 'bg-[#16191F]/50 border-white/[0.04] opacity-60'
+                              : 'bg-[#16191F] border-white/[0.06]'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -774,7 +774,7 @@ export function MazadGame({
               </div>
 
               {/* Recent Bid Log */}
-              <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 space-y-3">
+              <div className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 space-y-3">
                 <h3 className="font-display font-bold text-sm text-white">
                   سجل المزايدات
                 </h3>
@@ -789,7 +789,7 @@ export function MazadGame({
                       return (
                         <div
                           key={entry.id}
-                          className="flex items-center justify-between text-xs px-3 py-2 rounded-xl bg-[#0F1117] border border-white/[0.06]"
+                          className="flex items-center justify-between text-xs px-3 py-2 rounded-xl bg-[#16191F] border border-white/[0.06]"
                         >
                           <span className="text-slate-200 font-semibold truncate">
                             {bp?.name ?? 'لاعب'}
@@ -816,7 +816,7 @@ export function MazadGame({
             exit={{ opacity: 0, y: -8 }}
             className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
           >
-            <div className="lg:col-span-8 rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-6">
+            <div className="lg:col-span-8 rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 sm:p-6 space-y-6">
               {/* Proving Header */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
@@ -838,7 +838,7 @@ export function MazadGame({
                     className={`rounded-2xl px-5 py-3 border text-center shrink-0 ${
                       remainingSec <= 7
                         ? 'bg-rose-500/15 border-rose-400/50 text-rose-200'
-                        : 'bg-[#0F1117] border-amber-400/35 text-amber-300'
+                        : 'bg-[#16191F] border-amber-400/35 text-amber-300'
                     }`}
                   >
                     <p className="text-[11px] font-semibold opacity-80">الوقت المتبقي</p>
@@ -850,7 +850,7 @@ export function MazadGame({
                     </p>
                   </div>
                 ) : (
-                  <div className="rounded-2xl px-5 py-3 border text-center shrink-0 bg-[#0F1117] border-white/10 text-slate-300">
+                  <div className="rounded-2xl px-5 py-3 border text-center shrink-0 bg-[#16191F] border-white/10 text-slate-300">
                     <p className="text-[11px] font-semibold opacity-80">المؤقت</p>
                     <p className="font-display font-bold text-sm mt-1">بدون مؤقت</p>
                   </div>
@@ -858,7 +858,7 @@ export function MazadGame({
               </div>
 
               {/* Target Progress Meter */}
-              <div className="rounded-2xl bg-[#0F1117] border border-white/[0.07] p-4 space-y-2.5">
+              <div className="rounded-2xl bg-[#16191F] border border-white/[0.07] p-4 space-y-2.5">
                 <div className="flex items-center justify-between text-sm">
                   <div className="flex items-center gap-2 min-w-0">
                     {bidderPlayer && (
@@ -912,7 +912,7 @@ export function MazadGame({
                       data-lpignore="true"
                       data-1p-ignore="true"
                       enterKeyHint="send"
-                      className="flex-1 min-h-[52px] px-4 rounded-2xl bg-[#0F1117] border border-amber-400/40 text-white placeholder:text-slate-500 text-base focus:outline-none focus:border-amber-300"
+                      className="flex-1 min-h-[52px] px-4 rounded-2xl bg-[#16191F] border border-amber-400/40 text-white placeholder:text-slate-500 text-base focus:outline-none focus:border-amber-300"
                     />
                     <motion.button
                       type="submit"
@@ -920,7 +920,7 @@ export function MazadGame({
                       onPointerDown={(e) => e.preventDefault()}
                       whileTap={{ scale: 0.97 }}
                       disabled={isSubmitting || !answerInput.trim()}
-                      className="min-h-[52px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-45 text-white font-display font-extrabold text-sm inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                      className="min-h-[52px] px-5 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] disabled:opacity-45 text-white font-display font-extrabold text-sm inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                     >
                       <Send className="w-4 h-4" />
                       <span>إضافة</span>
@@ -957,7 +957,7 @@ export function MazadGame({
                   </div>
                 </form>
               ) : (
-                <div className="rounded-2xl bg-[#0F1117]/70 border border-white/[0.06] p-4 text-sm text-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="rounded-2xl bg-[#16191F]/70 border border-white/[0.06] p-4 text-sm text-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <span>
                     راقب إجابات <strong className="text-white">{bidderPlayer?.name}</strong> لحظة بلحظة! مطلوب منه{' '}
                     <strong className="text-amber-300 font-mono tabular-nums">{targetBid}</strong>{' '}
@@ -971,7 +971,7 @@ export function MazadGame({
                       <button
                         type="button"
                         onClick={() => void onFinishProving()}
-                        className="min-h-[38px] px-3.5 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-xs transition-colors cursor-pointer"
+                        className="min-h-[38px] px-3.5 rounded-xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-bold text-xs transition-colors cursor-pointer"
                       >
                         إنهاء المحاولة الآن
                       </button>
@@ -990,7 +990,7 @@ export function MazadGame({
                 </div>
 
                 {game.answers.length === 0 ? (
-                  <div className="rounded-2xl bg-[#0F1117]/60 border border-dashed border-white/10 p-6 text-center text-sm text-slate-400">
+                  <div className="rounded-2xl bg-[#16191F]/60 border border-dashed border-white/10 p-6 text-center text-sm text-slate-400">
                     بانتظار الإجابة الأولى...
                   </div>
                 ) : (
@@ -998,7 +998,7 @@ export function MazadGame({
                     {game.answers.map((ans, index) => (
                       <div
                         key={ans.id}
-                        className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[#0F1117] border border-white/[0.08]"
+                        className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[#16191F] border border-white/[0.08]"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span className="font-mono text-xs font-bold text-amber-400 tabular-nums shrink-0">
@@ -1022,7 +1022,7 @@ export function MazadGame({
             </div>
 
             {/* Right Stakes Summary */}
-            <aside className="lg:col-span-4 rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 space-y-4">
+            <aside className="lg:col-span-4 rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 space-y-4">
               <h3 className="font-display font-bold text-base text-white">
                 رهان هذه الجولة
               </h3>
@@ -1057,7 +1057,7 @@ export function MazadGame({
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+            className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 sm:p-6 space-y-5"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
@@ -1076,7 +1076,7 @@ export function MazadGame({
               </div>
 
               <div className="flex items-center gap-2.5 shrink-0">
-                <div className="rounded-2xl bg-[#0F1117] border border-white/10 px-4 py-2.5 text-center">
+                <div className="rounded-2xl bg-[#16191F] border border-white/10 px-4 py-2.5 text-center">
                   <p className="text-[11px] text-slate-400">المقبول / المطلوب</p>
                   <p
                     className={`font-mono font-extrabold text-xl sm:text-2xl tabular-nums ${
@@ -1118,7 +1118,7 @@ export function MazadGame({
                       ? 'bg-rose-500/12 border-rose-400/45 text-rose-100'
                       : ans.autoVerified
                         ? 'bg-emerald-500/10 border-emerald-400/35 text-white hover:border-emerald-300'
-                        : 'bg-[#0F1117] border-amber-400/35 text-white hover:border-amber-300'
+                        : 'bg-[#16191F] border-amber-400/35 text-white hover:border-amber-300'
                   } ${canReviewAnswers ? 'cursor-pointer' : 'cursor-default'}`}
                 >
                   <div className="min-w-0 space-y-0.5">
@@ -1183,7 +1183,7 @@ export function MazadGame({
                   type="button"
                   whileTap={{ scale: 0.97 }}
                   onClick={() => void onFinalizeReview()}
-                  className="min-h-[48px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  className="min-h-[48px] px-6 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 >
                   <Check className="w-4 h-4" />
                   <span>اعتماد النتيجة الآن</span>
@@ -1202,7 +1202,7 @@ export function MazadGame({
             exit={{ opacity: 0, y: -8 }}
             className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
           >
-            <div className="lg:col-span-7 rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-6">
+            <div className="lg:col-span-7 rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 sm:p-6 space-y-6">
               {/* Verdict Banner */}
               <div
                 className={`rounded-2xl p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
@@ -1290,7 +1290,7 @@ export function MazadGame({
                           className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border text-sm text-right transition-colors cursor-pointer ${
                             ans.rejected
                               ? 'bg-rose-500/12 border-rose-400/40 text-rose-200 hover:border-rose-300'
-                              : 'bg-[#0F1117] border-white/[0.1] text-slate-100 hover:border-amber-400/50'
+                              : 'bg-[#16191F] border-white/[0.1] text-slate-100 hover:border-amber-400/50'
                           }`}
                         >
                           <div className="min-w-0 space-y-0.5">
@@ -1329,7 +1329,7 @@ export function MazadGame({
                           className={`flex items-start justify-between gap-2 px-3.5 py-2.5 rounded-2xl border text-sm ${
                             ans.rejected
                               ? 'bg-rose-500/10 border-rose-400/30 text-rose-200'
-                              : 'bg-[#0F1117] border-white/[0.08] text-slate-100'
+                              : 'bg-[#16191F] border-white/[0.08] text-slate-100'
                           }`}
                         >
                           <div className="min-w-0 space-y-0.5">
@@ -1360,7 +1360,7 @@ export function MazadGame({
               <div
                 className={
                   isHost
-                    ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#15171E]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:static sm:mx-0 sm:px-0 sm:py-0 sm:pt-4 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-white/[0.07] sm:shadow-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5'
+                    ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#1B1E26]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:static sm:mx-0 sm:px-0 sm:py-0 sm:pt-4 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-white/[0.07] sm:shadow-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5'
                     : 'pt-4 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-3'
                 }
               >
@@ -1385,7 +1385,7 @@ export function MazadGame({
                       cancelAutoAdvance();
                       void onNextRound();
                     }}
-                    className="w-full sm:w-auto min-h-[48px] sm:min-h-[50px] px-7 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors shadow-lg shadow-[#C81E2B]/25"
+                    className="w-full sm:w-auto min-h-[48px] sm:min-h-[50px] px-7 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors shadow-sm shadow-black/25"
                   >
                     <span>
                       {game.roundNumber >= game.totalRounds
@@ -1405,7 +1405,7 @@ export function MazadGame({
             </div>
 
             {/* Live Standings Sidebar */}
-            <aside className="lg:col-span-5 rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 space-y-4">
+            <aside className="lg:col-span-5 rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
                   <Trophy className="w-4 h-4 text-amber-400" />
@@ -1423,7 +1423,7 @@ export function MazadGame({
                   return (
                     <div
                       key={p.id}
-                      className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#0F1117] border border-white/[0.06]"
+                      className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#16191F] border border-white/[0.06]"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="font-mono text-xs font-bold text-slate-400 w-5 text-center tabular-nums">

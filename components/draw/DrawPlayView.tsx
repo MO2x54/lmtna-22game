@@ -329,13 +329,13 @@ export function DrawPlayView({
       }
       className={
         isMobileKeyboardDock
-          ? 'fixed inset-x-0 z-50 bg-[#0B0C10] flex flex-col px-2.5 pt-2 pb-2 gap-2 overflow-hidden'
+          ? 'fixed inset-x-0 z-50 bg-[#121418] flex flex-col px-2.5 pt-2 pb-2 gap-2 overflow-hidden'
           : 'space-y-3 sm:space-y-5'
       }
     >
       {/* Top Turn HUD: compacts seamlessly into a single tight bar when mobile keyboard is open */}
       {isMobileKeyboardDock ? (
-        <section className="shrink-0 rounded-2xl bg-[#15171E] border border-white/[0.08] px-3 py-1.5 flex items-center justify-between gap-2">
+        <section className="shrink-0 rounded-2xl bg-[#1B1E26] border border-white/[0.08] px-3 py-1.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             {hasGuessedCorrectly ? (
               <span className="font-display font-extrabold text-sm text-amber-300 truncate">
@@ -368,7 +368,7 @@ export function DrawPlayView({
                 className={`flex items-center gap-1 px-2 py-1 rounded-xl border tabular-nums ${
                   isUrgent
                     ? 'bg-rose-500/15 border-rose-400/50 text-rose-200'
-                    : 'bg-[#0F1117] border-white/10 text-amber-300'
+                    : 'bg-[#16191F] border-white/10 text-amber-300'
                 }`}
               >
                 <Clock className="w-3 h-3 shrink-0" />
@@ -383,14 +383,14 @@ export function DrawPlayView({
               onClick={handleDismissKeyboard}
               aria-label="إغلاق لوحة المفاتيح"
               title="إغلاق لوحة المفاتيح"
-              className="w-7 h-7 rounded-xl bg-[#0F1117] border border-white/10 hover:border-white/25 text-slate-300 flex items-center justify-center cursor-pointer"
+              className="w-7 h-7 rounded-xl bg-[#16191F] border border-white/10 hover:border-white/25 text-slate-300 flex items-center justify-center cursor-pointer"
             >
               <ChevronDown className="w-4 h-4" />
             </button>
           </div>
         </section>
       ) : (
-        <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] px-3.5 py-3 sm:px-6 sm:py-4 flex flex-col md:flex-row items-center justify-between gap-2.5 sm:gap-4">
+        <section className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] px-3.5 py-3 sm:px-6 sm:py-4 flex flex-col md:flex-row items-center justify-between gap-2.5 sm:gap-4">
           {/* Mobile Row 1: Drawer + Timer side-by-side on narrow screens */}
           <div className="w-full md:w-auto flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -419,7 +419,7 @@ export function DrawPlayView({
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-2xl border tabular-nums ${
                     isUrgent
                       ? 'bg-rose-500/15 border-rose-400/50 text-rose-200'
-                      : 'bg-[#0F1117] border-white/10 text-amber-300'
+                      : 'bg-[#16191F] border-white/10 text-amber-300'
                   }`}
                   aria-live="off"
                 >
@@ -429,7 +429,7 @@ export function DrawPlayView({
                   </span>
                 </div>
               ) : (
-                <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl border bg-[#0F1117] border-white/10 text-slate-300">
+                <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl border bg-[#16191F] border-white/10 text-slate-300">
                   <Clock className="w-3.5 h-3.5 shrink-0 text-slate-400" />
                   <span className="font-display font-bold text-xs">بدون مؤقت</span>
                 </div>
@@ -491,7 +491,7 @@ export function DrawPlayView({
                 className={`flex items-center gap-2 px-4 py-2 rounded-2xl border tabular-nums ${
                   isUrgent
                     ? 'bg-rose-500/15 border-rose-400/50 text-rose-200'
-                    : 'bg-[#0F1117] border-white/10 text-amber-300'
+                    : 'bg-[#16191F] border-white/10 text-amber-300'
                 }`}
                 aria-live="off"
               >
@@ -501,7 +501,7 @@ export function DrawPlayView({
                 </span>
               </div>
             ) : (
-              <div className="flex items-center gap-2 px-4 py-2 rounded-2xl border bg-[#0F1117] border-white/10 text-slate-300">
+              <div className="flex items-center gap-2 px-4 py-2 rounded-2xl border bg-[#16191F] border-white/10 text-slate-300">
                 <Clock className="w-4 h-4 shrink-0 text-slate-400" />
                 <span className="font-display font-bold text-xs">بدون مؤقت</span>
               </div>
@@ -573,7 +573,7 @@ export function DrawPlayView({
                   <button
                     type="button"
                     onClick={onEndTurn}
-                    className="min-h-[42px] px-3.5 rounded-xl bg-[#15171E] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[42px] px-3.5 rounded-xl bg-[#1B1E26] border border-white/10 hover:border-white/25 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <SkipForward className="w-4 h-4 text-amber-400" />
                     <span>إنهاء الدور الآن</span>
@@ -597,8 +597,8 @@ export function DrawPlayView({
             aria-label="شات التخمين المباشر"
             className={
               isMobileKeyboardDock
-                ? 'rounded-2xl bg-[#15171E] border border-white/[0.08] flex-1 min-h-0 flex flex-col overflow-hidden'
-                : 'rounded-3xl bg-[#15171E] border border-white/[0.08] flex flex-col h-[280px] sm:h-[360px] lg:h-[450px] overflow-hidden'
+                ? 'rounded-2xl bg-[#1B1E26] border border-white/[0.08] flex-1 min-h-0 flex flex-col overflow-hidden'
+                : 'rounded-3xl bg-[#1B1E26] border border-white/[0.08] flex flex-col h-[280px] sm:h-[360px] lg:h-[450px] overflow-hidden'
             }
           >
             {!isMobileKeyboardDock && (
@@ -687,7 +687,7 @@ export function DrawPlayView({
                   return (
                     <div
                       key={msg.id}
-                      className={`rounded-2xl bg-[#0F1117] text-xs leading-relaxed ${
+                      className={`rounded-2xl bg-[#16191F] text-xs leading-relaxed ${
                         isMobileKeyboardDock ? 'px-2.5 py-1.5' : 'px-3 py-2'
                       }`}
                     >
@@ -703,7 +703,7 @@ export function DrawPlayView({
 
             {/* Guess Input Form */}
             <div
-              className={`border-t border-white/[0.07] bg-[#0F1117]/70 shrink-0 ${
+              className={`border-t border-white/[0.07] bg-[#16191F]/70 shrink-0 ${
                 isMobileKeyboardDock ? 'p-2' : 'p-3'
               }`}
             >
@@ -735,7 +735,7 @@ export function DrawPlayView({
                         ? 'أحسنت! يمكنك الدردشة بدون كشف الكلمة...'
                         : 'اكتب تخمينك هنا...'
                     }
-                    className={`flex-1 min-w-0 px-3.5 rounded-xl bg-[#15171E] border border-white/10 focus:border-red-500 focus:outline-none text-base text-white placeholder:text-slate-500 ${
+                    className={`flex-1 min-w-0 px-3.5 rounded-xl bg-[#1B1E26] border border-white/10 focus:border-red-500 focus:outline-none text-base text-white placeholder:text-slate-500 ${
                       isMobileKeyboardDock ? 'min-h-[42px]' : 'min-h-[44px]'
                     }`}
                   />
@@ -746,7 +746,7 @@ export function DrawPlayView({
                     onPointerDown={(e) => e.preventDefault()}
                     disabled={!guessInput.trim()}
                     aria-label="إرسال التخمين"
-                    className={`rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-500 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed ${
+                    className={`rounded-xl bg-[#B83842] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-500 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed ${
                       isMobileKeyboardDock
                         ? 'min-h-[42px] min-w-[42px]'
                         : 'min-h-[44px] min-w-[44px]'
@@ -763,7 +763,7 @@ export function DrawPlayView({
           {!isMobileKeyboardDock && (
             <section
               aria-label="نقاط اللاعبين الحالية"
-              className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 space-y-2.5"
+              className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 space-y-2.5"
             >
               <div className="flex items-center justify-between">
                 <h3 className="font-display font-bold text-sm text-white">الترتيب المباشر</h3>

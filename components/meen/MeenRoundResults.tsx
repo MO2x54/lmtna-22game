@@ -105,9 +105,9 @@ export function MeenRoundResults({
       className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start"
     >
       {/* Main Question, Winner & Distribution Showcase (Right column in RTL on desktop) */}
-      <section className="lg:col-span-6 rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+      <section className="lg:col-span-6 rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-4">
         {/* Question + Winner Spotlight */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-[#0F1117] border border-white/[0.07] text-center space-y-3">
+        <div className="p-4 sm:p-5 rounded-2xl bg-[#16191F] border border-white/[0.07] text-center space-y-3">
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
             «{game.currentQuestion.text}»
           </p>
@@ -187,7 +187,7 @@ export function MeenRoundResults({
                   className={`p-3 rounded-2xl border space-y-2 ${
                     isTop
                       ? 'bg-amber-400/10 border-amber-400/35'
-                      : 'bg-[#0F1117] border-white/[0.06]'
+                      : 'bg-[#16191F] border-white/[0.06]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2.5">
@@ -236,7 +236,7 @@ export function MeenRoundResults({
                     </div>
                   </div>
 
-                  <div className="h-2 w-full rounded-full bg-[#15171E] overflow-hidden">
+                  <div className="h-2 w-full rounded-full bg-[#1B1E26] overflow-hidden">
                     <motion.div
                       initial={{ scaleX: 0 }}
                       animate={{ scaleX: percent / 100 }}
@@ -262,13 +262,13 @@ export function MeenRoundResults({
       {/* Left Column in RTL on desktop: Round Results Card + Live Leaderboard */}
       <div className="lg:col-span-6 space-y-4">
         {/* Round Results Card */}
-        <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
+        <section className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
           {/* Personal Outcome Banner */}
           <div
             className={`p-3 sm:p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 ${
               amIWinner
                 ? 'bg-emerald-500/10 border-emerald-400/35'
-                : 'bg-[#0F1117] border-white/[0.08]'
+                : 'bg-[#16191F] border-white/[0.08]'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -310,7 +310,7 @@ export function MeenRoundResults({
                 return (
                   <div
                     key={p.id}
-                    className="p-2.5 rounded-xl bg-[#0F1117] border border-white/[0.06] flex items-center justify-between gap-2"
+                    className="p-2.5 rounded-xl bg-[#16191F] border border-white/[0.06] flex items-center justify-between gap-2"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <div
@@ -350,7 +350,7 @@ export function MeenRoundResults({
           <div
             className={
               isHost
-                ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#15171E]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:static sm:mx-0 sm:px-0 sm:py-0 sm:pt-2.5 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-white/[0.06] sm:shadow-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2'
+                ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#1B1E26]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:static sm:mx-0 sm:px-0 sm:py-0 sm:pt-2.5 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-white/[0.06] sm:shadow-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2'
                 : 'pt-2.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5'
             }
           >
@@ -375,7 +375,7 @@ export function MeenRoundResults({
                   cancelAutoAdvance();
                   onNextRound();
                 }}
-                className="w-full sm:w-auto min-h-[46px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-lg shadow-[#C81E2B]/25"
+                className="w-full sm:w-auto min-h-[46px] px-5 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm shadow-black/25"
               >
                 <span>
                   {isLastRound
@@ -395,7 +395,7 @@ export function MeenRoundResults({
         </section>
 
         {/* Live Leaderboard Sidebar */}
-        <aside className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+        <aside className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
               <Trophy className="w-4 h-4 text-amber-400" />
@@ -418,7 +418,7 @@ export function MeenRoundResults({
                   className={`flex items-center justify-between gap-2 p-2.5 rounded-2xl border ${
                     isMe
                       ? 'bg-amber-400/10 border-amber-400/35'
-                      : 'bg-[#0F1117] border-white/[0.06]'
+                      : 'bg-[#16191F] border-white/[0.06]'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">

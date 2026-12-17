@@ -111,19 +111,19 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
         <div
           role="dialog"
           aria-label="دردشة الغرفة"
-          className="w-full sm:w-[min(370px,calc(100vw-32px))] h-[min(calc(100dvh-76px),460px)] rounded-2xl border border-white/15 bg-[#15171E]/95 backdrop-blur-xl shadow-2xl shadow-black/60 flex flex-col overflow-hidden"
+          className="w-full sm:w-[min(370px,calc(100vw-32px))] h-[min(calc(100dvh-76px),460px)] rounded-2xl border border-white/[0.11] bg-[#1B1E26]/98 backdrop-blur-xl shadow-2xl shadow-black/50 flex flex-col overflow-hidden"
         >
           {/* Header */}
-          <div className="px-4 py-3 border-b border-white/10 bg-[#1B1E28] flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 py-3 border-b border-white/[0.08] bg-[#222630] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 shrink-0">
+              <div className="w-8 h-8 rounded-xl bg-[#B83842]/16 border border-[#B83842]/30 flex items-center justify-center text-[#E07A82] shrink-0">
                 <MessageCircle className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-sm font-black text-white leading-tight truncate">
+                <h3 className="text-sm font-black text-[#ECEEF2] leading-tight truncate">
                   دردشة الغرفة
                 </h3>
-                <p className="text-[11px] font-semibold text-slate-400 truncate">
+                <p className="text-[11px] font-semibold text-[#8B93A2] truncate">
                   {messages.length > 0
                     ? `${messages.length} رسالة في الجلسة`
                     : 'تواصل سريع مع لاعبي الغرفة'}
@@ -134,7 +134,7 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
               type="button"
               onClick={() => onOpenChange(false)}
               aria-label="إغلاق الدردشة"
-              className="w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              className="w-8 h-8 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.09] text-[#B4BAC6] hover:text-[#ECEEF2] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -146,10 +146,10 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
             className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2.5 scroll-smooth"
           >
             {messages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center px-4 text-slate-400">
-                <MessageCircle className="w-9 h-9 text-slate-600 mb-2" />
-                <p className="text-sm font-bold text-slate-300">لا توجد رسائل بعد</p>
-                <p className="text-xs text-slate-500 mt-1">
+              <div className="h-full flex flex-col items-center justify-center text-center px-4 text-[#8B93A2]">
+                <MessageCircle className="w-9 h-9 text-[#4A5160] mb-2" />
+                <p className="text-sm font-bold text-[#D7DBE4]">لا توجد رسائل بعد</p>
+                <p className="text-xs text-[#8B93A2] mt-1">
                   ابدأ المحادثة مع باقي اللاعبين هنا!
                 </p>
               </div>
@@ -165,7 +165,7 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
                     }`}
                   >
                     <div
-                      className={`w-7 h-7 rounded-lg bg-gradient-to-br ${avatar.bgClass} border border-white/15 flex items-center justify-center text-sm shrink-0`}
+                      className={`w-7 h-7 rounded-lg bg-gradient-to-br ${avatar.bgClass} border border-white/12 flex items-center justify-center text-sm shrink-0`}
                       title={msg.senderName}
                     >
                       {avatar.emoji}
@@ -173,21 +173,21 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
                     <div
                       className={`max-w-[78%] rounded-2xl px-3 py-2 border ${
                         isMine
-                          ? 'bg-indigo-600/90 border-indigo-400/40 text-white rounded-br-md'
-                          : 'bg-white/[0.06] border-white/10 text-slate-100 rounded-bl-md'
+                          ? 'bg-[#B83842]/88 border-[#C9444F]/40 text-white rounded-br-md'
+                          : 'bg-[#222630] border-white/[0.08] text-[#ECEEF2] rounded-bl-md'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 mb-0.5">
                         <span
                           className={`text-[11px] font-black truncate ${
-                            isMine ? 'text-indigo-100' : 'text-indigo-300'
+                            isMine ? 'text-[#F6DADE]' : 'text-[#E07A82]'
                           }`}
                         >
                           {isMine ? 'أنت' : msg.senderName}
                         </span>
                         <span
                           className={`text-[10px] font-semibold tabular-nums shrink-0 ${
-                            isMine ? 'text-indigo-200/80' : 'text-slate-400'
+                            isMine ? 'text-white/75' : 'text-[#8B93A2]'
                           }`}
                         >
                           {formatShortTime(msg.createdAt)}
@@ -207,7 +207,7 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
           <form
             onSubmit={handleSubmit}
             autoComplete="off"
-            className="p-2.5 border-t border-white/10 bg-[#1B1E28] shrink-0"
+            className="p-2.5 border-t border-white/[0.08] bg-[#222630] shrink-0"
           >
             <div className="flex items-center gap-2">
               <input
@@ -225,7 +225,7 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
                 onChange={(e) => setDraft(e.target.value.slice(0, MAX_CHAT_LENGTH))}
                 maxLength={MAX_CHAT_LENGTH}
                 placeholder="اكتب رسالة للغرفة..."
-                className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-black/30 border border-white/10 focus:border-indigo-400/60 focus:outline-none text-xs sm:text-sm text-white placeholder:text-slate-500"
+                className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#16191F] border border-white/[0.1] focus:border-[#C9444F]/65 focus:outline-none text-xs sm:text-sm text-[#ECEEF2] placeholder:text-[#7E8696]"
               />
               <button
                 type="submit"
@@ -233,7 +233,7 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
                 onPointerDown={(e) => e.preventDefault()}
                 disabled={!canSend}
                 aria-label="إرسال الرسالة"
-                className="w-10 h-10 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                className="w-10 h-10 rounded-xl bg-[#B83842] hover:bg-[#C9444F] disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
               >
                 <Send className="w-4 h-4" />
               </button>
@@ -242,7 +242,7 @@ export const RoomChatDrawer: React.FC<RoomChatDrawerProps> = ({
               <div className="mt-1 flex justify-end">
                 <span
                   className={`text-[10px] font-bold tabular-nums ${
-                    draft.length >= MAX_CHAT_LENGTH ? 'text-rose-400' : 'text-slate-400'
+                    draft.length >= MAX_CHAT_LENGTH ? 'text-[#E07A82]' : 'text-[#8B93A2]'
                   }`}
                 >
                   {draft.length}/{MAX_CHAT_LENGTH}

@@ -293,7 +293,7 @@ export function MeenElaqrabGame({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
         {/* Main Question & Estimation Showcase (Right column in RTL on desktop) */}
         <section
-          className={`rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-4 ${
+          className={`rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-4 ${
             isResults ? 'lg:col-span-6' : 'lg:col-span-7'
           }`}
         >
@@ -321,7 +321,7 @@ export function MeenElaqrabGame({
                 )}
               </div>
               {hasTimer && (
-                <div className="h-2 rounded-full bg-[#0F1117] overflow-hidden">
+                <div className="h-2 rounded-full bg-[#16191F] overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-transform duration-200 origin-right ${
                       isUrgent ? 'bg-rose-500' : 'bg-amber-400'
@@ -334,7 +334,7 @@ export function MeenElaqrabGame({
           )}
 
           {/* Question Display Showcase */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#0F1117] border border-white/[0.07] text-center space-y-3">
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#16191F] border border-white/[0.07] text-center space-y-3">
             <div className="text-[11px] sm:text-xs font-semibold text-amber-300">
               {game.currentQuestion.category} · الوحدة: {game.currentQuestion.unit}
             </div>
@@ -397,13 +397,13 @@ export function MeenElaqrabGame({
                       }, 240);
                     }}
                     placeholder="0"
-                    className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#0F1117] border border-white/15 focus:border-red-500 text-white placeholder:text-slate-500 text-xl font-mono font-bold text-center outline-none"
+                    className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#16191F] border border-white/15 focus:border-red-500 text-white placeholder:text-slate-500 text-xl font-mono font-bold text-center outline-none"
                   />
                   <motion.button
                     type="submit"
                     disabled={isSubmitting}
                     whileTap={{ scale: 0.97 }}
-                    className="min-h-[50px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                    className="min-h-[50px] px-6 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                   >
                     <Send className="w-4 h-4" />
                     <span>{hasSubmitted ? 'تحديث التخمين' : 'تأكيد التخمين'}</span>
@@ -447,7 +447,7 @@ export function MeenElaqrabGame({
               </div>
             </form>
           ) : (
-            <div className="p-3 sm:p-3.5 rounded-2xl bg-[#0F1117] border border-white/[0.07] flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+            <div className="p-3 sm:p-3.5 rounded-2xl bg-[#16191F] border border-white/[0.07] flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
               <span className="text-slate-400">تخمينك في هذه الجولة:</span>
               {myEntry ? (
                 <div className="flex items-center gap-2.5 tabular-nums">
@@ -478,7 +478,7 @@ export function MeenElaqrabGame({
         >
           {/* Round Results Card */}
           {isResults && summary && (
-            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
+            <section className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
               {/* Personal Outcome Banner */}
               <div
                 className={`p-3 sm:p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 ${
@@ -510,7 +510,7 @@ export function MeenElaqrabGame({
 
               {/* Brief Fact */}
               {summary.fact && (
-                <div className="p-3 sm:p-3.5 rounded-2xl bg-[#0F1117] border border-white/[0.07] flex items-start gap-2.5">
+                <div className="p-3 sm:p-3.5 rounded-2xl bg-[#16191F] border border-white/[0.07] flex items-start gap-2.5">
                   <Lightbulb className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
                     <div className="text-xs font-bold text-amber-300">معلومة سريعة</div>
@@ -531,7 +531,7 @@ export function MeenElaqrabGame({
                 </div>
 
                 {summary.entries.length === 0 ? (
-                  <div className="p-4 rounded-2xl bg-[#0F1117] border border-white/[0.06] text-xs text-slate-400 text-center">
+                  <div className="p-4 rounded-2xl bg-[#16191F] border border-white/[0.06] text-xs text-slate-400 text-center">
                     لم يُرسل أي لاعب تخميناً في هذه الجولة.
                   </div>
                 ) : (
@@ -548,7 +548,7 @@ export function MeenElaqrabGame({
                           className={`p-2.5 rounded-xl border space-y-2 ${
                             isWinner
                               ? 'bg-emerald-500/10 border-emerald-400/30'
-                              : 'bg-[#0F1117] border-white/[0.06]'
+                              : 'bg-[#16191F] border-white/[0.06]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -593,7 +593,7 @@ export function MeenElaqrabGame({
                             className={`rounded-lg px-2.5 py-1 text-xs flex items-center justify-between gap-2 border tabular-nums ${
                               isWinner
                                 ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-200'
-                                : 'bg-[#15171E] border-white/[0.06] text-slate-200'
+                                : 'bg-[#1B1E26] border-white/[0.06] text-slate-200'
                             }`}
                           >
                             <span className="text-[11px] text-slate-400">التخمين</span>
@@ -637,7 +637,7 @@ export function MeenElaqrabGame({
                       cancelAutoAdvance();
                       void onNextRound();
                     }}
-                    className="w-full sm:w-auto min-h-[46px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-lg shadow-[#C81E2B]/25 cursor-pointer"
+                    className="w-full sm:w-auto min-h-[46px] px-5 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm shadow-black/25 cursor-pointer"
                   >
                     <span>
                       {game.roundNumber >= game.totalRounds
@@ -658,7 +658,7 @@ export function MeenElaqrabGame({
           )}
 
           {/* Live Leaderboard Sidebar */}
-          <aside className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+          <aside className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
                 <Trophy className="w-4 h-4 text-amber-400" />
@@ -688,7 +688,7 @@ export function MeenElaqrabGame({
                     className={`flex items-center justify-between gap-2 p-2.5 rounded-2xl border ${
                       isMe
                         ? 'bg-amber-400/10 border-amber-400/35'
-                        : 'bg-[#0F1117] border-white/[0.06]'
+                        : 'bg-[#16191F] border-white/[0.06]'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">

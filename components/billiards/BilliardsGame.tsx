@@ -2030,7 +2030,7 @@ export function BilliardsGame({
         } ${
           isTurn
             ? 'bg-[#172126] border-emerald-400/45 shadow-[0_0_16px_rgba(16,185,129,0.12)]'
-            : 'bg-[#15171E] border-white/[0.08]'
+            : 'bg-[#1B1E26] border-white/[0.08]'
         }`}
       >
         <AvatarWithTimerRing
@@ -2102,7 +2102,7 @@ export function BilliardsGame({
                       key={i}
                       className={`${
                         compactMobile ? 'w-[11px] h-[11px]' : 'w-[15px] h-[15px]'
-                      } rounded-full bg-[#0B0C10] border border-white/10 inline-block`}
+                      } rounded-full bg-[#121418] border border-white/10 inline-block`}
                       aria-hidden="true"
                     />
                   ))}
@@ -2166,8 +2166,8 @@ export function BilliardsGame({
     const accentBorder = isTeamTurn
       ? 'border-emerald-400/50 bg-[#172126] shadow-[0_0_16px_rgba(16,185,129,0.12)]'
       : teamId === 'A'
-        ? 'border-rose-500/25 bg-[#15171E]'
-        : 'border-sky-500/25 bg-[#15171E]';
+        ? 'border-rose-500/25 bg-[#1B1E26]'
+        : 'border-sky-500/25 bg-[#1B1E26]';
 
     return (
       <div
@@ -2228,7 +2228,7 @@ export function BilliardsGame({
                     key={i}
                     className={`${
                       compactMobile ? 'w-[10px] h-[10px]' : 'w-[14px] h-[14px]'
-                    } rounded-full bg-[#0B0C10] border border-white/10 inline-block`}
+                    } rounded-full bg-[#121418] border border-white/10 inline-block`}
                     aria-hidden="true"
                   />
                 ))
@@ -2249,7 +2249,7 @@ export function BilliardsGame({
                 } border min-w-0 ${
                   isMemberTurn
                     ? 'bg-emerald-500/12 border-emerald-400/50'
-                    : 'bg-[#0F1117]/80 border-white/[0.06]'
+                    : 'bg-[#16191F]/80 border-white/[0.06]'
                 }`}
               >
                 <AvatarWithTimerRing
@@ -2335,7 +2335,7 @@ export function BilliardsGame({
             <div className="hidden lg:grid grid-cols-[1fr_auto_1fr] items-center gap-3">
               {renderTeamCard('A', teamAPlayers, false)}
 
-              <div className="flex flex-col items-center justify-center gap-1 px-3.5 py-2 rounded-2xl bg-[#0B0C10] border border-amber-400/25 shrink-0">
+              <div className="flex flex-col items-center justify-center gap-1 px-3.5 py-2 rounded-2xl bg-[#121418] border border-amber-400/25 shrink-0">
                 <div className="flex items-center gap-1.5">
                   <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
                   <span className="font-mono text-lg font-extrabold text-amber-300 tabular-nums leading-none">
@@ -2422,7 +2422,7 @@ export function BilliardsGame({
             <div className="hidden md:grid grid-cols-[1fr_auto_1fr] items-center gap-3">
               {renderPlayerCard(orderedPlayers[0], false)}
 
-              <div className="flex flex-col items-center justify-center gap-1 px-3.5 py-2 rounded-2xl bg-[#0B0C10] border border-amber-400/25 shrink-0">
+              <div className="flex flex-col items-center justify-center gap-1 px-3.5 py-2 rounded-2xl bg-[#121418] border border-amber-400/25 shrink-0">
                 <div className="flex items-center gap-1.5">
                   <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
                   <span className="font-mono text-lg font-extrabold text-amber-300 tabular-nums leading-none">
@@ -2485,7 +2485,7 @@ export function BilliardsGame({
               </div>
 
               <div className="flex items-center gap-2">
-                <div className="px-2.5 py-0.5 sm:py-1 rounded-xl bg-[#0B0C10] border border-amber-400/25 inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-amber-300 tabular-nums">
+                <div className="px-2.5 py-0.5 sm:py-1 rounded-xl bg-[#121418] border border-amber-400/25 inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-amber-300 tabular-nums">
                   <Trophy className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400" />
                   <span>+{game.matchPointsReward} نقطة</span>
                 </div>
@@ -2495,7 +2495,7 @@ export function BilliardsGame({
                     className={`px-2.5 py-0.5 sm:py-1 rounded-xl border font-mono text-xs sm:text-sm font-bold tabular-nums inline-flex items-center gap-1 ${
                       remainingSpeedTimeMs <= 15000
                         ? 'bg-rose-950/50 border-rose-500/50 text-rose-200'
-                        : 'bg-[#0B0C10] border-white/10 text-amber-300'
+                        : 'bg-[#121418] border-white/10 text-amber-300'
                     }`}
                   >
                     <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -2519,7 +2519,7 @@ export function BilliardsGame({
       </section>
 
       {/* 3) Main Arena: [Left Vertical Power Bar] — [Maximized Table Canvas] — [Right Spin & Ball Tray] */}
-      <section className="rounded-2xl sm:rounded-3xl bg-[#0F1117] border border-white/[0.08] p-1 sm:p-4 space-y-1.5 sm:space-y-2.5 shadow-2xl touch-manipulation">
+      <section className="rounded-2xl sm:rounded-3xl bg-[#16191F] border border-white/[0.08] p-1 sm:p-4 space-y-1.5 sm:space-y-2.5 shadow-2xl touch-manipulation">
         <div
           dir="ltr"
           className="flex flex-row items-stretch justify-center gap-1.5 sm:gap-3.5"
@@ -2534,7 +2534,7 @@ export function BilliardsGame({
                     ? 'bg-rose-950/60 border-rose-500/60 text-rose-200'
                     : isDraggingSlider
                       ? 'bg-gradient-to-r from-emerald-500/20 via-amber-500/20 to-rose-500/20 border-amber-400/70 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.25)]'
-                      : 'bg-[#15171E] border-white/10 text-slate-300'
+                      : 'bg-[#1B1E26] border-white/10 text-slate-300'
                 }`}
               >
                 {isCancelPull ? 'إلغاء' : `${powerPct}%`}
@@ -2606,7 +2606,7 @@ export function BilliardsGame({
                     }}
                   >
                     <div className="w-full h-[2px] bg-white/80 shadow-[0_0_8px_rgba(255,255,255,0.9)]" />
-                    <span className="absolute px-1 sm:px-1.5 py-[1px] rounded-md bg-[#0B0C10]/90 border border-white/40 text-[9px] sm:text-[10px] font-mono font-extrabold text-white tabular-nums shadow">
+                    <span className="absolute px-1 sm:px-1.5 py-[1px] rounded-md bg-[#121418]/90 border border-white/40 text-[9px] sm:text-[10px] font-mono font-extrabold text-white tabular-nums shadow">
                       {powerPct}%
                     </span>
                   </div>
@@ -2681,7 +2681,7 @@ export function BilliardsGame({
               className="w-11 sm:w-[86px] shrink-0 flex flex-col items-center gap-1.5 sm:gap-2 select-none touch-none"
             >
               {/* Cue Ball Spin / English Pad */}
-              <div className="w-full rounded-xl sm:rounded-2xl bg-[#15171E] border border-white/[0.08] p-1 sm:p-2 flex flex-col items-center gap-1 sm:gap-1.5">
+              <div className="w-full rounded-xl sm:rounded-2xl bg-[#1B1E26] border border-white/[0.08] p-1 sm:p-2 flex flex-col items-center gap-1 sm:gap-1.5">
                 <div
                   ref={spinPadRef}
                   role="application"
@@ -2724,7 +2724,7 @@ export function BilliardsGame({
                       setSpinX(0);
                       setSpinY(0);
                     }}
-                    className="w-full py-0.5 rounded-md sm:rounded-lg bg-[#0B0C10] hover:bg-white/10 border border-white/10 text-[8.5px] sm:text-[9px] font-bold text-slate-300 cursor-pointer transition-colors"
+                    className="w-full py-0.5 rounded-md sm:rounded-lg bg-[#121418] hover:bg-white/10 border border-white/10 text-[8.5px] sm:text-[9px] font-bold text-slate-300 cursor-pointer transition-colors"
                   >
                     تصفير
                   </button>
@@ -2734,7 +2734,7 @@ export function BilliardsGame({
               {/* Vertical Ball Return Tray (8-Ball-Pool Pocketed Balls Channel) */}
               <div
                 aria-label="مجرى الكرات المسقطة"
-                className="flex-1 w-full min-h-[140px] sm:min-h-[170px] rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#171A23] via-[#101219] to-[#0B0C10] border border-white/[0.1] p-1 sm:p-1.5 flex flex-col items-center justify-between shadow-inner"
+                className="flex-1 w-full min-h-[140px] sm:min-h-[170px] rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#171A23] via-[#101219] to-[#121418] border border-white/[0.1] p-1 sm:p-1.5 flex flex-col items-center justify-between shadow-inner"
               >
                 <span className="text-[8.5px] sm:text-[10px] font-bold text-slate-400 border-b border-white/[0.06] w-full text-center pb-0.5 sm:pb-1">
                   {isPortraitMobile ? `(${trayBalls.length})` : `المسقطة (${trayBalls.length})`}
@@ -2762,7 +2762,7 @@ export function BilliardsGame({
 
         {/* Bottom Aim & Precision Fine-Tune Strip */}
         {game.phase === 'playing' && (
-          <div className="rounded-xl sm:rounded-2xl bg-[#15171E] border border-white/[0.08] px-2 sm:px-3 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+          <div className="rounded-xl sm:rounded-2xl bg-[#1B1E26] border border-white/[0.08] px-2 sm:px-3 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
             {isMyTurn ? (
               <>
                 <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-200 min-w-0 flex-1">
@@ -2796,7 +2796,7 @@ export function BilliardsGame({
                         className={`min-h-[28px] sm:min-h-[32px] px-2 rounded-lg border text-[10px] sm:text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
                           ballInHandTool === 'move'
                             ? 'bg-emerald-500 text-[#0B0C10] border-emerald-400'
-                            : 'bg-[#0F1117] text-slate-200 border-white/10 hover:border-white/25'
+                            : 'bg-[#16191F] text-slate-200 border-white/10 hover:border-white/25'
                         }`}
                       >
                         <Hand className="w-3 h-3" />
@@ -2808,7 +2808,7 @@ export function BilliardsGame({
                         className={`min-h-[28px] sm:min-h-[32px] px-2 rounded-lg border text-[10px] sm:text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
                           ballInHandTool === 'aim'
                             ? 'bg-amber-400 text-[#0B0C10] border-amber-300'
-                            : 'bg-[#0F1117] text-slate-200 border-white/10 hover:border-white/25'
+                            : 'bg-[#16191F] text-slate-200 border-white/10 hover:border-white/25'
                         }`}
                       >
                         <Crosshair className="w-3 h-3" />
@@ -2822,7 +2822,7 @@ export function BilliardsGame({
                     type="button"
                     disabled={isAimLocked}
                     onClick={() => setAimAngle((a) => a - 0.035)}
-                    className="min-h-[30px] sm:min-h-[32px] min-w-[32px] sm:min-w-[36px] px-1.5 sm:px-2 rounded-lg bg-[#0F1117] border border-white/10 hover:border-white/30 disabled:opacity-40 text-[10px] sm:text-[11px] font-bold text-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                    className="min-h-[30px] sm:min-h-[32px] min-w-[32px] sm:min-w-[36px] px-1.5 sm:px-2 rounded-lg bg-[#16191F] border border-white/10 hover:border-white/30 disabled:opacity-40 text-[10px] sm:text-[11px] font-bold text-slate-200 cursor-pointer disabled:cursor-not-allowed"
                     aria-label="تدوير لليسار"
                   >
                     -2°
@@ -2831,7 +2831,7 @@ export function BilliardsGame({
                     type="button"
                     disabled={isAimLocked}
                     onClick={() => setAimAngle((a) => a - 0.007)}
-                    className="min-h-[30px] sm:min-h-[32px] min-w-[30px] sm:min-w-[34px] px-1.5 sm:px-2 rounded-lg bg-[#0F1117] border border-white/10 hover:border-white/30 disabled:opacity-40 text-[10px] sm:text-[11px] font-bold text-slate-300 cursor-pointer disabled:cursor-not-allowed"
+                    className="min-h-[30px] sm:min-h-[32px] min-w-[30px] sm:min-w-[34px] px-1.5 sm:px-2 rounded-lg bg-[#16191F] border border-white/10 hover:border-white/30 disabled:opacity-40 text-[10px] sm:text-[11px] font-bold text-slate-300 cursor-pointer disabled:cursor-not-allowed"
                     aria-label="تعديل دقيق لليسار"
                   >
                     -.4°
@@ -2840,7 +2840,7 @@ export function BilliardsGame({
                     type="button"
                     disabled={isAimLocked}
                     onClick={() => setAimAngle((a) => a + 0.007)}
-                    className="min-h-[30px] sm:min-h-[32px] min-w-[30px] sm:min-w-[34px] px-1.5 sm:px-2 rounded-lg bg-[#0F1117] border border-white/10 hover:border-white/30 disabled:opacity-40 text-[10px] sm:text-[11px] font-bold text-slate-300 cursor-pointer disabled:cursor-not-allowed"
+                    className="min-h-[30px] sm:min-h-[32px] min-w-[30px] sm:min-w-[34px] px-1.5 sm:px-2 rounded-lg bg-[#16191F] border border-white/10 hover:border-white/30 disabled:opacity-40 text-[10px] sm:text-[11px] font-bold text-slate-300 cursor-pointer disabled:cursor-not-allowed"
                     aria-label="تعديل دقيق لليمين"
                   >
                     +.4°
@@ -2849,7 +2849,7 @@ export function BilliardsGame({
                     type="button"
                     disabled={isAimLocked}
                     onClick={() => setAimAngle((a) => a + 0.035)}
-                    className="min-h-[30px] sm:min-h-[32px] min-w-[32px] sm:min-w-[36px] px-1.5 sm:px-2 rounded-lg bg-[#0F1117] border border-white/10 hover:border-white/30 disabled:opacity-40 text-[10px] sm:text-[11px] font-bold text-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                    className="min-h-[30px] sm:min-h-[32px] min-w-[32px] sm:min-w-[36px] px-1.5 sm:px-2 rounded-lg bg-[#16191F] border border-white/10 hover:border-white/30 disabled:opacity-40 text-[10px] sm:text-[11px] font-bold text-slate-200 cursor-pointer disabled:cursor-not-allowed"
                     aria-label="تدوير لليمين"
                   >
                     +2°
@@ -2872,7 +2872,7 @@ export function BilliardsGame({
 
       {/* 4) Finished Match Results Podium */}
       {game.phase === 'finished' && (
-        <section className="rounded-3xl bg-[#15171E] border border-amber-400/35 p-5 sm:p-7 space-y-5 shadow-2xl">
+        <section className="rounded-3xl bg-[#1B1E26] border border-amber-400/35 p-5 sm:p-7 space-y-5 shadow-2xl">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <div className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
@@ -2899,7 +2899,7 @@ export function BilliardsGame({
                 <button
                   type="button"
                   onClick={() => void onRestartGame()}
-                  className="min-h-[44px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
+                  className="min-h-[44px] px-5 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>العب مرة أخرى</span>
@@ -2907,7 +2907,7 @@ export function BilliardsGame({
                 <button
                   type="button"
                   onClick={() => void onReturnToLobby()}
-                  className="min-h-[44px] px-4 rounded-2xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 text-slate-200 font-semibold text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
+                  className="min-h-[44px] px-4 rounded-2xl bg-[#16191F] hover:bg-white/[0.08] border border-white/12 text-slate-200 font-semibold text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
                 >
                   <Undo2 className="w-4 h-4" />
                   <span>رجوع للوبي</span>
@@ -2934,7 +2934,7 @@ export function BilliardsGame({
                   className={`rounded-2xl border p-3 flex items-center justify-between gap-2.5 ${
                     isWinnerCard
                       ? 'bg-amber-400/10 border-amber-400/45'
-                      : 'bg-[#0F1117] border-white/[0.07]'
+                      : 'bg-[#16191F] border-white/[0.07]'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">

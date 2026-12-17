@@ -261,7 +261,7 @@ export function TriviaGame({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
         {/* Main Question & Choices Showcase (Right column in RTL on desktop) */}
         <section
-          className={`rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-4 ${
+          className={`rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-4 ${
             isResults ? 'lg:col-span-6' : 'lg:col-span-7'
           }`}
         >
@@ -289,7 +289,7 @@ export function TriviaGame({
                 )}
               </div>
               {hasTimer && (
-                <div className="h-2 rounded-full bg-[#0F1117] overflow-hidden">
+                <div className="h-2 rounded-full bg-[#16191F] overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-transform duration-200 origin-right ${
                       isUrgent ? 'bg-rose-500' : 'bg-amber-400'
@@ -314,7 +314,7 @@ export function TriviaGame({
               </div>
             </div>
 
-            <div className="p-4 sm:p-6 rounded-2xl bg-[#0F1117] border border-white/[0.07]">
+            <div className="p-4 sm:p-6 rounded-2xl bg-[#16191F] border border-white/[0.07]">
               <h2 className="font-display font-extrabold text-lg sm:text-2xl text-white leading-relaxed text-balance">
                 {question.question}
               </h2>
@@ -340,7 +340,7 @@ export function TriviaGame({
               const isMyWrongPick = isResults && isSelectedByMe && !isCorrectOption;
 
               let cardStyle =
-                'bg-[#0F1117] border-white/[0.09] hover:border-amber-400/50 hover:bg-[#171A23] text-white';
+                'bg-[#16191F] border-white/[0.09] hover:border-amber-400/50 hover:bg-[#171A23] text-white';
 
               if (isResults) {
                 if (isCorrectOption) {
@@ -348,12 +348,12 @@ export function TriviaGame({
                 } else if (isMyWrongPick) {
                   cardStyle = 'bg-rose-500/15 border-rose-400 text-rose-100';
                 } else {
-                  cardStyle = 'bg-[#0F1117]/70 border-white/[0.05] text-slate-400';
+                  cardStyle = 'bg-[#16191F]/70 border-white/[0.05] text-slate-400';
                 }
               } else if (isSelectedByMe) {
-                cardStyle = 'bg-[#C81E2B]/18 border-[#E12D39] text-white';
+                cardStyle = 'bg-[#B83842]/18 border-[#C9444F] text-white';
               } else if (hasAnswered) {
-                cardStyle = 'bg-[#0F1117]/60 border-white/[0.05] text-slate-400';
+                cardStyle = 'bg-[#16191F]/60 border-white/[0.05] text-slate-400';
               }
 
               const voters = votersByOption[idx] ?? [];
@@ -379,7 +379,7 @@ export function TriviaGame({
                             : isMyWrongPick
                               ? 'bg-rose-400 text-[#0B0C10]'
                               : isSelectedByMe
-                                ? 'bg-[#C81E2B] text-white'
+                                ? 'bg-[#B83842] text-white'
                                 : 'bg-white/[0.07] text-slate-300'
                         }`}
                       >
@@ -438,7 +438,7 @@ export function TriviaGame({
         >
           {/* Round Results Side Panel */}
           {isResults && summary && (
-            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
+            <section className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
               {/* Personal Outcome Banner */}
               <div
                 className={`p-3 sm:p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 ${
@@ -468,7 +468,7 @@ export function TriviaGame({
 
               {/* Brief Educational Explanation */}
               {summary.explanation && (
-                <div className="p-3 sm:p-3.5 rounded-2xl bg-[#0F1117] border border-white/[0.07] flex items-start gap-2.5">
+                <div className="p-3 sm:p-3.5 rounded-2xl bg-[#16191F] border border-white/[0.07] flex items-start gap-2.5">
                   <Lightbulb className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
                     <div className="text-xs font-bold text-amber-300">معلومة سريعة</div>
@@ -506,7 +506,7 @@ export function TriviaGame({
                     return (
                       <div
                         key={entry.playerId}
-                        className="p-2.5 rounded-xl bg-[#0F1117] border border-white/[0.06] space-y-2"
+                        className="p-2.5 rounded-xl bg-[#16191F] border border-white/[0.06] space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
@@ -547,7 +547,7 @@ export function TriviaGame({
                               ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-200'
                               : chosenOptionText
                                 ? 'bg-rose-500/10 border-rose-400/20 text-rose-200'
-                                : 'bg-[#15171E] border-white/[0.06] text-slate-400'
+                                : 'bg-[#1B1E26] border-white/[0.06] text-slate-400'
                           }`}
                         >
                           {optionLetter && (
@@ -594,7 +594,7 @@ export function TriviaGame({
                       cancelAutoAdvance();
                       void onNextRound();
                     }}
-                    className="w-full sm:w-auto min-h-[46px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-lg shadow-[#C81E2B]/25 cursor-pointer"
+                    className="w-full sm:w-auto min-h-[46px] px-5 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm shadow-black/25 cursor-pointer"
                   >
                     <span>
                       {game.roundNumber >= game.totalRounds
@@ -615,7 +615,7 @@ export function TriviaGame({
           )}
 
           {/* Live Leaderboard Sidebar */}
-          <aside className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+          <aside className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
                 <Trophy className="w-4 h-4 text-amber-400" />
@@ -646,7 +646,7 @@ export function TriviaGame({
                     className={`flex items-center justify-between gap-2 p-2.5 rounded-2xl border ${
                       isMe
                         ? 'bg-amber-400/10 border-amber-400/35'
-                        : 'bg-[#0F1117] border-white/[0.06]'
+                        : 'bg-[#16191F] border-white/[0.06]'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">

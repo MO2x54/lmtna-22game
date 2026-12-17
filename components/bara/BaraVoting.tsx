@@ -97,7 +97,7 @@ export function BaraVoting({
       className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start"
     >
       {/* Secret Ballot Column */}
-      <section className="lg:col-span-7 rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 sm:p-8 space-y-6">
+      <section className="lg:col-span-7 rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-6 sm:p-8 space-y-6">
         <div className="space-y-1.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
             <Vote className="w-4 h-4" />
@@ -152,8 +152,8 @@ export function BaraVoting({
                     }}
                     className={`min-h-[64px] p-3.5 rounded-2xl flex items-center justify-between gap-3 text-right transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
                       selected
-                        ? 'bg-[#C81E2B]/18 border-2 border-[#E12D39] text-white'
-                        : 'bg-[#0F1117] border border-white/[0.08] text-slate-200 hover:border-white/25'
+                        ? 'bg-[#B83842]/18 border-2 border-[#C9444F] text-white'
+                        : 'bg-[#16191F] border border-white/[0.08] text-slate-200 hover:border-white/25'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -169,7 +169,7 @@ export function BaraVoting({
                     </div>
 
                     {selected && (
-                      <div className="w-7 h-7 rounded-full bg-[#C81E2B] text-white flex items-center justify-center shrink-0">
+                      <div className="w-7 h-7 rounded-full bg-[#B83842] text-white flex items-center justify-center shrink-0">
                         <Check className="w-4 h-4 stroke-[2.75]" />
                       </div>
                     )}
@@ -183,7 +183,7 @@ export function BaraVoting({
               whileTap={{ scale: 0.97 }}
               disabled={!draftTargetId}
               onClick={handleConfirmVote}
-              className="w-full min-h-[54px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#C81E2B]/25 cursor-pointer disabled:cursor-not-allowed"
+              className="w-full min-h-[54px] px-6 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors shadow-sm shadow-black/25 cursor-pointer disabled:cursor-not-allowed"
             >
               <Check className="w-5 h-5" />
               <span>تأكيد التصويت</span>
@@ -193,7 +193,7 @@ export function BaraVoting({
       </section>
 
       {/* Live Voting Status Column (No Vote Leakage!) */}
-      <section className="lg:col-span-5 rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-5">
+      <section className="lg:col-span-5 rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 sm:p-6 space-y-5">
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-display font-bold text-lg text-white">حالة التصويت</h3>
           <span className="text-sm text-amber-300 font-semibold tabular-nums">

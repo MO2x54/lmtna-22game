@@ -119,16 +119,16 @@ export function CodenamesTeamSetup({
 
     const cardSurface = isBlue
       ? isSpymaster
-        ? 'bg-gradient-to-b from-sky-600/85 to-sky-800/90 border-sky-300/35'
-        : 'bg-gradient-to-b from-sky-500/85 to-sky-700/90 border-sky-300/40'
+        ? 'bg-gradient-to-b from-[#2A87C0] to-[#1B6496] border-[#78BCE0]/45'
+        : 'bg-gradient-to-b from-[#2377AD] to-[#175580] border-[#6BB7DF]/45'
       : isSpymaster
-        ? 'bg-gradient-to-b from-rose-600/85 to-rose-800/90 border-rose-300/35'
-        : 'bg-gradient-to-b from-rose-500/85 to-rose-700/90 border-rose-300/40';
+        ? 'bg-gradient-to-b from-[#B44B3D] to-[#8A3429] border-[#E5A399]/45'
+        : 'bg-gradient-to-b from-[#A84639] to-[#803026] border-[#E09B91]/45';
 
     return (
       <div
-        className={`relative rounded-2xl border p-3.5 sm:p-4 flex flex-col justify-between gap-3 min-h-[158px] shadow-lg overflow-hidden ${cardSurface} ${
-          isMyRole ? 'ring-2 ring-amber-300/90 ring-offset-2 ring-offset-[#0D1321]' : ''
+        className={`relative rounded-2xl border p-3.5 sm:p-4 flex flex-col justify-between gap-3 min-h-[158px] shadow-md shadow-black/25 overflow-hidden ${cardSurface} ${
+          isMyRole ? 'ring-2 ring-amber-300/90 ring-offset-2 ring-offset-[#121418]' : ''
         }`}
       >
         {/* Decorative subtle silhouette icon */}
@@ -225,15 +225,15 @@ export function CodenamesTeamSetup({
       {/* Top Spectators Strip */}
       <section
         aria-label="المشاهدون"
-        className="rounded-2xl bg-[#15171E]/85 border border-white/[0.08] px-4 py-3 flex flex-col items-center gap-2.5"
+        className="rounded-2xl bg-[#1B1E26] border border-white/[0.08] px-4 py-3 flex flex-col items-center gap-2.5"
       >
         <div className="w-full flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Eye className="w-4 h-4 text-amber-400 shrink-0" />
-            <h2 className="font-display font-bold text-sm text-white">
+            <h2 className="font-display font-bold text-sm text-[#ECEEF2]">
               المشاهدون
             </h2>
-            <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#0F1117] border border-white/10 text-slate-300 tabular-nums">
+            <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#16191F] border border-white/[0.09] text-[#B4BAC6] tabular-nums">
               {spectators.length}
             </span>
           </div>
@@ -246,9 +246,9 @@ export function CodenamesTeamSetup({
                   sound.click();
                   onAssignPlayer(currentPlayerId, null, 'spectator');
                 }}
-                className="min-h-[32px] px-3 rounded-xl bg-[#0F1117] border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-white text-[11px] font-display font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[32px] px-3 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.12] hover:border-white/[0.2] text-[#ECEEF2] text-[11px] font-display font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Eye className="w-3.5 h-3.5 text-slate-300" />
+                <Eye className="w-3.5 h-3.5 text-[#B4BAC6]" />
                 <span>انتقل للمشاهدة</span>
               </button>
             )}
@@ -266,7 +266,7 @@ export function CodenamesTeamSetup({
                   className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-2xl border ${
                     isMe
                       ? 'bg-amber-400/12 border-amber-400/45'
-                      : 'bg-[#0F1117] border-white/[0.08]'
+                      : 'bg-[#16191F] border-white/[0.08]'
                   }`}
                 >
                   <div className="relative">
@@ -301,7 +301,7 @@ export function CodenamesTeamSetup({
           aria-label="الفريق الأزرق"
           className="lg:col-span-3 space-y-3 order-2 lg:order-1 min-w-0"
         >
-          <div className="rounded-2xl bg-gradient-to-b from-[#1E293B] to-[#0F172A] border border-sky-400/35 px-4 py-2.5 flex items-center justify-between shadow-sm">
+          <div className="rounded-2xl bg-[#1B1E26] border border-sky-400/30 px-4 py-2.5 flex items-center justify-between shadow-sm">
             <span className="font-display font-extrabold text-sm text-sky-300">
               الفريق الأزرق
             </span>
@@ -317,14 +317,14 @@ export function CodenamesTeamSetup({
         {/* Center Flexible Game Settings Panel */}
         <section
           aria-label="إعدادات اللعبة"
-          className="lg:col-span-6 order-1 lg:order-2 min-w-0 rounded-3xl bg-[#15171E] border border-white/[0.09] p-4 sm:p-5 space-y-4 shadow-xl shadow-black/25"
+          className="lg:col-span-6 order-1 lg:order-2 min-w-0 rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-4 shadow-lg shadow-black/25"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
             <div>
-              <h2 className="font-display font-extrabold text-base sm:text-lg text-white">
+              <h2 className="font-display font-extrabold text-base sm:text-lg text-[#ECEEF2]">
                 إعدادات اللعبة
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[#8B93A2]">
                 اضبط النمط وحزمة الكلمات والمؤقت قبل إطلاق اللوحة
               </p>
             </div>
@@ -337,7 +337,7 @@ export function CodenamesTeamSetup({
                     sound.click();
                     onShuffleTeams();
                   }}
-                  className="min-h-[34px] px-2.5 rounded-xl bg-[#0F1117] border border-white/12 hover:border-amber-400/50 text-slate-200 hover:text-white text-[11px] font-display font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="min-h-[34px] px-2.5 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-white/[0.18] text-[#ECEEF2] text-[11px] font-display font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Shuffle className="w-3.5 h-3.5 text-amber-400" />
                   <span>توزيع عشوائي</span>
@@ -348,7 +348,7 @@ export function CodenamesTeamSetup({
                     sound.click();
                     onResetTeams();
                   }}
-                  className="min-h-[34px] px-2.5 rounded-xl bg-[#0F1117] border border-white/12 hover:border-rose-400/45 text-slate-300 hover:text-white text-[11px] font-display font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="min-h-[34px] px-2.5 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-[#C9444F]/45 text-[#B4BAC6] hover:text-[#ECEEF2] text-[11px] font-display font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <span>تصفير الفرق</span>
                 </button>
@@ -378,7 +378,7 @@ export function CodenamesTeamSetup({
                 className={`p-3 rounded-2xl border text-right transition-all ${
                   settings.mode === 'classic'
                     ? 'bg-sky-500/18 border-sky-400/70 shadow-sm'
-                    : 'bg-[#0F1117] border-white/[0.08] hover:border-white/20'
+                    : 'bg-[#16191F] border-white/[0.08] hover:border-white/20'
                 } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-85'}`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -414,7 +414,7 @@ export function CodenamesTeamSetup({
                 className={`p-3 rounded-2xl border text-right transition-all ${
                   settings.mode === 'blitz'
                     ? 'bg-amber-500/18 border-amber-400/70 shadow-sm'
-                    : 'bg-[#0F1117] border-white/[0.08] hover:border-white/20'
+                    : 'bg-[#16191F] border-white/[0.08] hover:border-white/20'
                 } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-85'}`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -459,7 +459,7 @@ export function CodenamesTeamSetup({
                     className={`p-2.5 rounded-2xl border text-right flex items-center gap-2.5 transition-all ${
                       selected
                         ? 'bg-amber-400/14 border-amber-400/65'
-                        : 'bg-[#0F1117] border-white/[0.08] hover:border-white/20'
+                        : 'bg-[#16191F] border-white/[0.08] hover:border-white/20'
                     } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-85'}`}
                   >
                     {/* Tactile mini Codenames card icon */}
@@ -496,7 +496,7 @@ export function CodenamesTeamSetup({
           {/* 3. Separate Clue Timer & Guessing Timer */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {/* Clue Timer */}
-            <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-3 space-y-2.5">
+            <div className="rounded-2xl bg-[#16191F] border border-white/[0.08] p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center shrink-0">
@@ -551,7 +551,7 @@ export function CodenamesTeamSetup({
                         className={`min-h-[30px] rounded-lg text-[11px] font-mono font-bold tabular-nums transition-all ${
                           active
                             ? 'bg-amber-400 text-slate-950'
-                            : 'bg-[#15171E] text-slate-300 border border-white/[0.08] hover:border-white/25'
+                            : 'bg-[#1B1E26] text-slate-300 border border-white/[0.08] hover:border-white/25'
                         } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-80'}`}
                       >
                         {sec}ث
@@ -563,7 +563,7 @@ export function CodenamesTeamSetup({
             </div>
 
             {/* Guessing Timer */}
-            <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-3 space-y-2.5">
+            <div className="rounded-2xl bg-[#16191F] border border-white/[0.08] p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="w-8 h-8 rounded-xl bg-sky-400/15 border border-sky-400/30 flex items-center justify-center shrink-0">
@@ -618,7 +618,7 @@ export function CodenamesTeamSetup({
                         className={`min-h-[30px] rounded-lg text-[11px] font-mono font-bold tabular-nums transition-all ${
                           active
                             ? 'bg-sky-400 text-slate-950'
-                            : 'bg-[#15171E] text-slate-300 border border-white/[0.08] hover:border-white/25'
+                            : 'bg-[#1B1E26] text-slate-300 border border-white/[0.08] hover:border-white/25'
                         } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-80'}`}
                       >
                         {sec}ث
@@ -643,7 +643,7 @@ export function CodenamesTeamSetup({
               className={`p-3 rounded-2xl border flex items-center justify-between gap-2 text-right transition-all ${
                 settings.allowBonusGuess
                   ? 'bg-emerald-500/12 border-emerald-400/40'
-                  : 'bg-[#0F1117] border-white/[0.08]'
+                  : 'bg-[#16191F] border-white/[0.08]'
               } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-80'}`}
             >
               <div className="min-w-0">
@@ -676,7 +676,7 @@ export function CodenamesTeamSetup({
               className={`p-3 rounded-2xl border flex items-center justify-between gap-2 text-right transition-all ${
                 settings.teamsLocked
                   ? 'bg-amber-500/12 border-amber-400/45'
-                  : 'bg-[#0F1117] border-white/[0.08]'
+                  : 'bg-[#16191F] border-white/[0.08]'
               } ${isHost ? 'cursor-pointer' : 'cursor-default opacity-80'}`}
             >
               <div className="min-w-0">
@@ -697,7 +697,7 @@ export function CodenamesTeamSetup({
 
           {/* Compact Dismissible Quick Guide + 4 Card Types Strip */}
           {showQuickGuide && (
-            <div className="rounded-2xl bg-[#0F1117] border border-white/[0.09] p-3.5 space-y-3">
+            <div className="rounded-2xl bg-[#16191F] border border-white/[0.08] p-3.5 space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-amber-300 font-display font-bold text-xs">
                   <HelpCircle className="w-4 h-4 shrink-0" />
@@ -707,34 +707,34 @@ export function CodenamesTeamSetup({
                   type="button"
                   onClick={() => setShowQuickGuide(false)}
                   aria-label="إخفاء الدليل"
-                  className="text-slate-400 hover:text-white cursor-pointer"
+                  className="text-[#8B93A2] hover:text-[#ECEEF2] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-                <div className="rounded-xl p-1 bg-[#19B5FE] border border-[#67D5FF]">
-                  <div className="h-3 rounded-t bg-[#0298DB]" />
-                  <div className="rounded-b bg-[#0A5380] py-1 px-1 text-[10px] font-display font-extrabold text-white">
+                <div className="rounded-xl p-1 bg-[#3A9BCE] border border-[#7DC4E6]">
+                  <div className="h-3 rounded-t bg-[#227DB2]" />
+                  <div className="rounded-b bg-[#124B6E] py-1 px-1 text-[10px] font-display font-extrabold text-[#F2F8FC]">
                     بطاقات الأزرق
                   </div>
                 </div>
-                <div className="rounded-xl p-1 bg-[#FF6347] border border-[#FFA07A]">
-                  <div className="h-3 rounded-t bg-[#E54534]" />
-                  <div className="rounded-b bg-[#7F1D1D] py-1 px-1 text-[10px] font-display font-extrabold text-white">
+                <div className="rounded-xl p-1 bg-[#D66855] border border-[#E9A195]">
+                  <div className="h-3 rounded-t bg-[#BE4A3A]" />
+                  <div className="rounded-b bg-[#78271D] py-1 px-1 text-[10px] font-display font-extrabold text-[#FDF5F4]">
                     بطاقات الأحمر
                   </div>
                 </div>
-                <div className="rounded-xl p-1 bg-[#F3D1AA] border border-[#FBE5C8]">
-                  <div className="h-3 rounded-t bg-[#EBC396]" />
-                  <div className="rounded-b bg-[#86684C] py-1 px-1 text-[10px] font-display font-extrabold text-[#FFFDF9]">
+                <div className="rounded-xl p-1 bg-[#E8CEB0] border border-[#F2DEC6]">
+                  <div className="h-3 rounded-t bg-[#DFC09C]" />
+                  <div className="rounded-b bg-[#7A5E45] py-1 px-1 text-[10px] font-display font-extrabold text-[#FAF7F2]">
                     مارة أبرياء
                   </div>
                 </div>
-                <div className="rounded-xl p-1 bg-[#7B7B84] border border-[#D4D4D8]">
-                  <div className="h-3 rounded-t bg-[#3F3F46]" />
-                  <div className="rounded-b bg-[#121215] py-1 px-1 text-[10px] font-display font-extrabold text-white">
+                <div className="rounded-xl p-1 bg-[#70757F] border border-[#B4BAC6]">
+                  <div className="h-3 rounded-t bg-[#434750]" />
+                  <div className="rounded-b bg-[#1F2228] py-1 px-1 text-[10px] font-display font-extrabold text-[#ECEEF2]">
                     القاتل (خسارة)
                   </div>
                 </div>
@@ -778,8 +778,8 @@ export function CodenamesTeamSetup({
           aria-label="الفريق الأحمر"
           className="lg:col-span-3 space-y-3 order-3 min-w-0"
         >
-          <div className="rounded-2xl bg-gradient-to-b from-[#1E293B] to-[#0F172A] border border-rose-400/35 px-4 py-2.5 flex items-center justify-between shadow-sm">
-            <span className="font-display font-extrabold text-sm text-rose-300">
+          <div className="rounded-2xl bg-[#1B1E26] border border-[#E07A82]/30 px-4 py-2.5 flex items-center justify-between shadow-sm">
+            <span className="font-display font-extrabold text-sm text-[#E07A82]">
               الفريق الأحمر
             </span>
             <span className="text-xs font-mono font-bold text-rose-200 tabular-nums">
@@ -796,10 +796,10 @@ export function CodenamesTeamSetup({
       {(error || hasOneEmptyTeam) && (
         <div
           role="alert"
-          className="rounded-2xl bg-rose-500/12 border border-rose-500/35 px-4 py-3 text-rose-200 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-2"
+          className="rounded-2xl bg-[#B83842]/15 border border-[#C9444F]/40 px-4 py-3 text-rose-100 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-2"
         >
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
+            <AlertCircle className="w-4 h-4 shrink-0 text-[#E07A82]" />
             <span>
               {error ??
                 'يحتاج كل من الفريق الأحمر والفريق الأزرق إلى لاعب واحد على الأقل قبل بدء اللعبة.'}
@@ -812,7 +812,7 @@ export function CodenamesTeamSetup({
                 sound.click();
                 onShuffleTeams();
               }}
-              className="min-h-[32px] px-3 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-xs cursor-pointer transition-colors"
+              className="min-h-[32px] px-3 rounded-xl bg-[#B83842] hover:bg-[#C9444F] active:bg-[#9F2E37] text-white font-display font-bold text-xs cursor-pointer transition-colors"
             >
               توزيع تلقائي الآن
             </button>
@@ -831,13 +831,13 @@ export function CodenamesTeamSetup({
               sound.click();
               onLaunchBoard();
             }}
-            className="w-full max-w-lg min-h-[54px] px-8 rounded-2xl bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 disabled:from-slate-700 disabled:to-slate-800 disabled:text-slate-400 text-white font-display font-extrabold text-base sm:text-lg shadow-xl shadow-emerald-950/50 border border-emerald-300/35 inline-flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:cursor-not-allowed"
+            className="w-full max-w-lg min-h-[54px] px-8 rounded-2xl bg-[#2FA85A] hover:bg-[#38B865] disabled:bg-[#222630] disabled:text-[#8B93A2] text-white font-display font-extrabold text-base sm:text-lg shadow-md shadow-black/25 border border-emerald-400/25 inline-flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:cursor-not-allowed"
           >
             <Play className="w-5 h-5 fill-current" />
             <span>ابدأ اللعبة</span>
           </motion.button>
         ) : (
-          <div className="w-full max-w-lg min-h-[50px] px-6 rounded-2xl bg-[#15171E] border border-white/10 text-amber-300 text-sm font-display font-bold flex items-center justify-center text-center">
+          <div className="w-full max-w-lg min-h-[50px] px-6 rounded-2xl bg-[#1B1E26] border border-white/[0.08] text-amber-300 text-sm font-display font-bold flex items-center justify-center text-center">
             بانتظار صاحب الغرفة لضبط الإعدادات والضغط على «ابدأ اللعبة»...
           </div>
         )}

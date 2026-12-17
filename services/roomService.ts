@@ -4531,6 +4531,11 @@ class FirebaseRoomService implements RoomService {
   }
 
   async createRoom(player: Player): Promise<RoomState> {
+    const cleanName = stripTempBotSuffix(player.name).trim();
+    if (!normalizePlayerName(cleanName) || cleanName.length < 2) {
+      throw new Error('اكتب اسمك الأول (حرفين على الأقل) قبل ما تدخل الغرفة.');
+    }
+
     try {
       const now = this.getServerNow();
       let code = generateRoomCode();
@@ -4554,6 +4559,7 @@ class FirebaseRoomService implements RoomService {
         players: {
           [player.id]: {
             ...player,
+            name: cleanName,
             joinedAt: now,
             isOnline: true,
             isConnected: true,
@@ -11021,6 +11027,11 @@ class LocalRoomService implements RoomService {
   }
 
   async createRoom(player: Player): Promise<RoomState> {
+    const cleanName = stripTempBotSuffix(player.name).trim();
+    if (!normalizePlayerName(cleanName) || cleanName.length < 2) {
+      throw new Error('اكتب اسمك الأول (حرفين على الأقل) قبل ما تدخل الغرفة.');
+    }
+
     const rooms = this.readAllRooms();
     const now = Date.now();
     let code = generateRoomCode();
@@ -11038,6 +11049,7 @@ class LocalRoomService implements RoomService {
       players: {
         [player.id]: {
           ...player,
+          name: cleanName,
           joinedAt: now,
           isOnline: true,
           isConnected: true,

@@ -538,7 +538,7 @@ export function BankAlHazGame({
       className="max-w-[1460px] mx-auto px-2.5 sm:px-5 lg:px-6 py-4 sm:py-6 space-y-4"
     >
       {/* Top Compact Status Header */}
-      <header className="rounded-3xl bg-[#15171E] border border-white/[0.08] px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <header className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-2xl bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0">
             <Landmark className="w-5 h-5" />
@@ -603,7 +603,7 @@ export function BankAlHazGame({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             aria-label="عرض صفقة جارية"
-            className="rounded-3xl bg-[#15171E] border border-amber-400/45 p-4 sm:p-5 shadow-lg shadow-black/30 space-y-3"
+            className="rounded-3xl bg-[#1B1E26] border border-amber-400/45 p-4 sm:p-5 shadow-lg shadow-black/30 space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -666,7 +666,7 @@ export function BankAlHazGame({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="rounded-2xl bg-[#0F1117] border border-white/[0.07] p-3 space-y-1.5">
+              <div className="rounded-2xl bg-[#16191F] border border-white/[0.07] p-3 space-y-1.5">
                 <p className="font-bold text-emerald-300">
                   يقدم {tradeFromPlayer.name}:
                 </p>
@@ -683,7 +683,7 @@ export function BankAlHazGame({
                     return (
                       <span
                         key={idx}
-                        className="px-2 py-0.5 rounded-lg bg-[#15171E] border border-white/10 text-slate-100 inline-flex items-center gap-1.5"
+                        className="px-2 py-0.5 rounded-lg bg-[#1B1E26] border border-white/10 text-slate-100 inline-flex items-center gap-1.5"
                       >
                         <span
                           className="w-2 h-2 rounded-full"
@@ -703,7 +703,7 @@ export function BankAlHazGame({
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-[#0F1117] border border-white/[0.07] p-3 space-y-1.5">
+              <div className="rounded-2xl bg-[#16191F] border border-white/[0.07] p-3 space-y-1.5">
                 <p className="font-bold text-amber-300">
                   مقابل من {tradeToPlayer.name}:
                 </p>
@@ -720,7 +720,7 @@ export function BankAlHazGame({
                     return (
                       <span
                         key={idx}
-                        className="px-2 py-0.5 rounded-lg bg-[#15171E] border border-white/10 text-slate-100 inline-flex items-center gap-1.5"
+                        className="px-2 py-0.5 rounded-lg bg-[#1B1E26] border border-white/10 text-slate-100 inline-flex items-center gap-1.5"
                       >
                         <span
                           className="w-2 h-2 rounded-full"
@@ -1025,7 +1025,7 @@ export function BankAlHazGame({
                             <button
                               type="button"
                               onClick={() => setConfirmBankruptcy(false)}
-                              className="min-h-[36px] px-3 rounded-xl bg-[#0F1117] border border-white/15 text-slate-200 hover:text-white text-xs font-semibold cursor-pointer"
+                              className="min-h-[36px] px-3 rounded-xl bg-[#16191F] border border-white/15 text-slate-200 hover:text-white text-xs font-semibold cursor-pointer"
                             >
                               إلغاء
                             </button>
@@ -1059,7 +1059,7 @@ export function BankAlHazGame({
                                 whileTap={{ scale: 0.96 }}
                                 disabled={isActionBusy || isRollingAnim}
                                 onClick={() => void runSafeAction(onRollDice)}
-                                className="min-h-[44px] sm:min-h-[48px] px-5 sm:px-7 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-50 text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-[#C81E2B]/25 whitespace-nowrap shrink-0 cursor-pointer"
+                                className="min-h-[44px] sm:min-h-[48px] px-5 sm:px-7 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] disabled:opacity-50 text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-sm shadow-black/25 whitespace-nowrap shrink-0 cursor-pointer"
                               >
                                 <Dices className="w-4 h-4 sm:w-5 sm:h-5" />
                                 <span>
@@ -1111,7 +1111,7 @@ export function BankAlHazGame({
                               whileTap={{ scale: 0.96 }}
                               disabled={isActionBusy}
                               onClick={() => void runSafeAction(onEndTurn)}
-                              className="min-h-[44px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-50 text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                              className="min-h-[44px] px-5 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] disabled:opacity-50 text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                             >
                               <span>
                                 {game.hasPendingExtraRoll
@@ -1168,7 +1168,7 @@ export function BankAlHazGame({
                         ? `0 0 0 2px ${color}66, 0 2px 8px rgba(0,0,0,0.75)`
                         : '0 1px 5px rgba(0,0,0,0.75)',
                     }}
-                    className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#0B0C10] border-[1.5px] flex items-center justify-center leading-none ${compactSize}`}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#121418] border-[1.5px] flex items-center justify-center leading-none ${compactSize}`}
                   >
                     <span aria-hidden="true">{avatar.emoji}</span>
                   </motion.div>
@@ -1185,7 +1185,7 @@ export function BankAlHazGame({
           <section
             ref={deedPanelRef}
             aria-label="سند ملكية العقار"
-            className="rounded-3xl bg-[#15171E] border border-white/[0.1] overflow-hidden shadow-xl"
+            className="rounded-3xl bg-[#1B1E26] border border-white/[0.1] overflow-hidden shadow-xl"
           >
             {!inspectedTile ? (
               <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
@@ -1259,7 +1259,7 @@ export function BankAlHazGame({
                   {isBuyableTile(inspectedTile) ? (
                     <div className="space-y-3 text-sm text-slate-200 tabular-nums">
                       {/* Price & Ownership Status Row */}
-                      <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#0F1117] border border-white/[0.08] px-3.5 py-2.5">
+                      <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#16191F] border border-white/[0.08] px-3.5 py-2.5">
                         <span className="text-xs sm:text-sm text-slate-400 font-semibold">
                           الحالة
                         </span>
@@ -1288,7 +1288,7 @@ export function BankAlHazGame({
 
                       {/* City Rent Schedule Table */}
                       {inspectedTile.kind === 'city' && inspectedTile.rents && (
-                        <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] overflow-hidden divide-y divide-white/[0.06]">
+                        <div className="rounded-2xl bg-[#16191F] border border-white/[0.08] overflow-hidden divide-y divide-white/[0.06]">
                           {(() => {
                             const fullSetRent = Math.round(inspectedTile.rents[0] * 1.5);
                             const ownerHasFullSet =
@@ -1381,7 +1381,7 @@ export function BankAlHazGame({
 
                       {/* Station Rent Schedule Table */}
                       {inspectedTile.kind === 'station' && (
-                        <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] overflow-hidden divide-y divide-white/[0.06]">
+                        <div className="rounded-2xl bg-[#16191F] border border-white/[0.08] overflow-hidden divide-y divide-white/[0.06]">
                           {[
                             { label: 'محطة واحدة', value: BANK_STATION_RENTS[0] },
                             { label: 'محطتان', value: BANK_STATION_RENTS[1] },
@@ -1403,7 +1403,7 @@ export function BankAlHazGame({
 
                       {/* Utility Rent Schedule Table */}
                       {inspectedTile.kind === 'utility' && (
-                        <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] overflow-hidden divide-y divide-white/[0.06]">
+                        <div className="rounded-2xl bg-[#16191F] border border-white/[0.08] overflow-hidden divide-y divide-white/[0.06]">
                           <div className="flex items-center justify-between px-3.5 py-2.5 text-slate-200">
                             <span className="text-xs sm:text-sm">عند امتلاك مرفق واحد</span>
                             <span className="font-bold text-sm sm:text-base text-amber-300">
@@ -1435,7 +1435,7 @@ export function BankAlHazGame({
                                     onBuildProperty(inspectedTile.index),
                                   )
                                 }
-                                className="min-h-[40px] px-3.5 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-slate-800 disabled:text-slate-400 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                                className="min-h-[40px] px-3.5 rounded-xl bg-[#B83842] hover:bg-[#DC2626] disabled:bg-slate-800 disabled:text-slate-400 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
                               >
                                 <Building2 className="w-4 h-4" />
                                 <span>
@@ -1487,7 +1487,7 @@ export function BankAlHazGame({
                                   onToggleMortgage(inspectedTile.index),
                                 )
                               }
-                              className="min-h-[40px] px-3.5 rounded-xl bg-[#0F1117] border border-white/15 hover:border-amber-400/50 disabled:opacity-45 text-slate-200 font-semibold text-xs sm:text-sm whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                              className="min-h-[40px] px-3.5 rounded-xl bg-[#16191F] border border-white/15 hover:border-amber-400/50 disabled:opacity-45 text-slate-200 font-semibold text-xs sm:text-sm whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
                             >
                               {inspectedProp.mortgaged
                                 ? `استرداد العقار (-${getUnmortgageCost(inspectedTile)})`
@@ -1531,7 +1531,7 @@ export function BankAlHazGame({
           {/* Players Financial Panel */}
           <section
             aria-label="أرصدة اللاعبين وممتلكاتهم"
-            className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3"
+            className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3"
           >
             <div className="flex items-center justify-between">
               <h2 className="font-display font-bold text-base text-white">اللاعبون والأرصدة</h2>
@@ -1558,7 +1558,7 @@ export function BankAlHazGame({
                     className={`rounded-2xl p-3 border transition-colors ${
                       isTurn
                         ? 'bg-amber-400/10 border-amber-400/50'
-                        : 'bg-[#0F1117] border-white/[0.06]'
+                        : 'bg-[#16191F] border-white/[0.06]'
                     } ${bankrupt ? 'opacity-50' : ''}`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -1637,7 +1637,7 @@ export function BankAlHazGame({
                               key={t.index}
                               type="button"
                               onClick={() => openTileDeed(t.index)}
-                              className={`text-[10px] px-1.5 py-0.5 rounded-md bg-[#15171E] border border-white/10 hover:border-amber-400/50 text-slate-200 inline-flex items-center gap-1 cursor-pointer ${
+                              className={`text-[10px] px-1.5 py-0.5 rounded-md bg-[#1B1E26] border border-white/10 hover:border-amber-400/50 text-slate-200 inline-flex items-center gap-1 cursor-pointer ${
                                 prop?.mortgaged ? 'line-through opacity-55' : ''
                               }`}
                             >
@@ -1666,7 +1666,7 @@ export function BankAlHazGame({
           {myOwnedTileIndices.length > 0 && (
             <section
               aria-label="إدارة عقاراتك"
-              className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-2.5"
+              className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-display font-bold text-sm text-white flex items-center gap-1.5">
@@ -1698,7 +1698,7 @@ export function BankAlHazGame({
                   return (
                     <div
                       key={idx}
-                      className="flex flex-col gap-1.5 px-3 py-2.5 rounded-xl bg-[#0F1117] border border-white/[0.06] text-xs"
+                      className="flex flex-col gap-1.5 px-3 py-2.5 rounded-xl bg-[#16191F] border border-white/[0.06] text-xs"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <button
@@ -1731,7 +1731,7 @@ export function BankAlHazGame({
                               onClick={() =>
                                 void runSafeAction(() => onBuildProperty(idx))
                               }
-                              className="px-2.5 py-1.5 rounded-lg bg-[#C81E2B] hover:bg-[#DC2626] text-white font-bold text-[11px] whitespace-nowrap cursor-pointer"
+                              className="px-2.5 py-1.5 rounded-lg bg-[#B83842] hover:bg-[#DC2626] text-white font-bold text-[11px] whitespace-nowrap cursor-pointer"
                             >
                               +بناء (-{tile.houseCost})
                             </button>
@@ -1788,7 +1788,7 @@ export function BankAlHazGame({
           {/* Live Events Log */}
           <section
             aria-label="سجل أحداث اللعبة"
-            className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-2.5"
+            className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-2.5"
           >
             <h2 className="font-display font-bold text-sm text-white flex items-center gap-1.5">
               <ScrollText className="w-4 h-4 text-amber-400" />
@@ -1805,7 +1805,7 @@ export function BankAlHazGame({
                         ? 'bg-rose-500/8 border-rose-400/20 text-rose-100'
                         : entry.tone === 'card'
                           ? 'bg-amber-400/10 border-amber-400/25 text-amber-100'
-                          : 'bg-[#0F1117] border-white/[0.05] text-slate-300'
+                          : 'bg-[#16191F] border-white/[0.05] text-slate-300'
                   }`}
                 >
                   {entry.text}

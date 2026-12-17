@@ -73,13 +73,31 @@ export function HomeScreen({
     }
   }, [showJoinInput, inviteCode, profile.name]);
 
+  const hasValidName = profile.name.trim().length >= 2;
+
   const handleRandomName = () => {
+    sound.click();
     onNameChange(pickRandomArabicPlayerName(profile.name));
+    nameInputRef.current?.focus();
+  };
+
+  const handleCreateClick = () => {
+    if (!hasValidName) {
+      nameInputRef.current?.focus();
+    }
+    onCreateRoom();
+  };
+
+  const handleJoinClick = (codeToJoin: string) => {
+    if (!hasValidName) {
+      nameInputRef.current?.focus();
+    }
+    onJoinRoom(codeToJoin);
   };
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onJoinRoom(roomCode);
+    handleJoinClick(roomCode);
   };
 
   return (
@@ -97,33 +115,33 @@ export function HomeScreen({
             <div className="flex items-center gap-3.5">
               <BrandLogo size="lg" showWordmark={false} />
               <div className="min-w-0 space-y-1">
-                <h1 className="font-display font-extrabold text-[clamp(1.55rem,3.4vw,2.45rem)] leading-[1.2] text-white [text-wrap:balance]">
+                <h1 className="font-display font-extrabold text-[clamp(1.55rem,3.4vw,2.45rem)] leading-[1.2] text-[#ECEEF2] [text-wrap:balance]">
                   اجمع صحابك وابدأ السهرة في ثوانٍ
                 </h1>
               </div>
             </div>
-            <p className="text-zinc-300 text-sm sm:text-base lg:text-lg leading-relaxed max-w-xl">
+            <p className="text-[#B4BAC6] text-sm sm:text-base lg:text-lg leading-relaxed max-w-xl">
               اختار اسمك وشخصيتك، افتح غرفة خاصة وشارك الكود مع أصحابك عشان تلعبوا سوا من الموبايل أو الكمبيوتر.
             </p>
           </div>
 
           <section
             aria-label="إعداد اللاعب ودخول الغرفة"
-            className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-6 lg:p-7 space-y-5 sm:space-y-6 shadow-xl shadow-black/25"
+            className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-6 lg:p-7 space-y-5 sm:space-y-6 shadow-xl shadow-black/35"
           >
             {inviteCode.length === 4 && (
-              <div className="rounded-2xl bg-[#C81E2B]/14 border border-[#E12D39]/35 px-4 py-3 flex items-center justify-between gap-3 text-sm">
+              <div className="rounded-2xl bg-[#B83842]/14 border border-[#C9444F]/40 px-4 py-3 flex items-center justify-between gap-3 text-sm">
                 <div className="space-y-0.5">
-                  <p className="font-display font-bold text-red-200">
+                  <p className="font-display font-bold text-[#F3D5D8]">
                     تمت دعوتك للانضمام إلى غرفة!
                   </p>
-                  <p className="text-xs text-zinc-300">
-                    أدخل اسمك المستقل واختر شخصيتك ثم اضغط للانضمام للغرفة.
+                  <p className="text-xs text-[#B4BAC6]">
+                    اكتب اسمك أولاً واختر شخصيتك، ثم اضغط «انضمام للغرفة».
                   </p>
                 </div>
                 <span
                   dir="ltr"
-                  className="font-mono font-extrabold text-lg tracking-[0.2em] text-white tabular-nums shrink-0"
+                  className="font-mono font-extrabold text-lg tracking-[0.2em] text-[#ECEEF2] tabular-nums shrink-0"
                 >
                   {inviteCode}
                 </span>
@@ -134,17 +152,19 @@ export function HomeScreen({
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="player-name-input"
-                  className="block text-sm font-semibold text-zinc-200"
+                  className="block text-sm font-semibold text-[#D6DBE4]"
                 >
                   اسمك في اللعبة
                 </label>
                 <button
                   type="button"
                   onClick={handleRandomName}
-                  className="min-h-[32px] px-2.5 rounded-xl bg-[#0F1117] border border-white/10 hover:border-red-500/45 text-xs font-semibold text-red-300 hover:text-red-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  title="اقتراح اسم عشوائي في الحقل لتعديله أو تأكيده قبل الدخول"
+                  aria-label="اقتراح اسم عشوائي في حقل الاسم"
+                  className="min-h-[32px] px-2.5 rounded-xl bg-[#16191F] border border-white/[0.09] hover:border-white/[0.18] hover:bg-[#222630] text-xs font-semibold text-[#B4BAC6] hover:text-[#ECEEF2] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <Dices className="w-3.5 h-3.5" />
-                  <span>اسم عشوائي</span>
+                  <Dices className="w-3.5 h-3.5 text-[#E07A82]" />
+                  <span>اقترح اسم</span>
                 </button>
               </div>
               <div className="flex items-center gap-3">
@@ -171,16 +191,21 @@ export function HomeScreen({
                   data-form-type="other"
                   data-lpignore="true"
                   data-1p-ignore="true"
-                  className="w-full h-13 px-4 rounded-2xl bg-[#0F1117] border border-white/10 text-white placeholder:text-zinc-500 text-base font-medium focus:outline-none focus:border-red-500 focus:ring-2 focus:ring-red-500/20 transition-all"
+                  className="w-full h-13 px-4 rounded-2xl bg-[#16191F] border border-white/[0.09] text-[#ECEEF2] placeholder:text-[#747D8C] text-base font-medium focus:outline-none focus:border-[#C9444F]/70 focus:ring-2 focus:ring-[#B83842]/20 transition-all"
                 />
               </div>
+              {inviteCode.length === 4 && !hasValidName && (
+                <p className="text-xs text-[#B4BAC6]">
+                  مطلوب كتابة اسم (حرفين على الأقل) قبل الانضمام إلى الغرفة.
+                </p>
+              )}
             </div>
 
             {/* Avatar Grid */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between text-sm">
-                <span className="font-semibold text-zinc-200">اختار شخصيتك</span>
-                <span className="text-zinc-400 text-xs">{selectedAvatar.label}</span>
+                <span className="font-semibold text-[#D6DBE4]">اختار شخصيتك</span>
+                <span className="text-[#8B93A2] text-xs">{selectedAvatar.label}</span>
               </div>
               <div
                 className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-6 xl:grid-cols-7 gap-2"
@@ -198,16 +223,16 @@ export function HomeScreen({
                       aria-label={avatar.label}
                       whileTap={{ scale: 0.92 }}
                       onClick={() => onAvatarChange(avatar.id)}
-                      className={`min-h-[58px] py-1.5 px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
+                      className={`min-h-[58px] py-1.5 px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82] ${
                         isSelected
-                          ? 'bg-[#C81E2B]/20 border-2 border-[#E12D39] shadow-sm shadow-[#C81E2B]/25 scale-[1.03]'
-                          : 'bg-[#0F1117] border border-white/[0.07] hover:border-white/20 hover:bg-[#1C1F2A]'
+                          ? 'bg-[#B83842]/16 border-2 border-[#C9444F] scale-[1.02]'
+                          : 'bg-[#16191F] border border-white/[0.07] hover:border-white/[0.16] hover:bg-[#222630]'
                       }`}
                     >
                       <span className="text-2xl leading-none" aria-hidden="true">
                         {avatar.emoji}
                       </span>
-                      <span className="text-[10px] font-semibold text-zinc-300 leading-tight truncate max-w-full px-0.5">
+                      <span className="text-[10px] font-semibold text-[#B4BAC6] leading-tight truncate max-w-full px-0.5">
                         {avatar.label}
                       </span>
                     </motion.button>
@@ -226,9 +251,9 @@ export function HomeScreen({
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.16 }}
                   role="alert"
-                  className="flex items-start gap-2.5 rounded-2xl bg-rose-500/12 border border-rose-500/30 px-4 py-3 text-sm text-rose-200"
+                  className="flex items-start gap-2.5 rounded-2xl bg-[#B83842]/14 border border-[#C9444F]/35 px-4 py-3 text-sm text-[#F3D5D8]"
                 >
-                  <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                  <AlertCircle className="w-5 h-5 text-[#E07A82] shrink-0 mt-0.5" />
                   <span>{error}</span>
                 </motion.div>
               )}
@@ -242,8 +267,8 @@ export function HomeScreen({
                     type="button"
                     whileTap={{ scale: 0.98 }}
                     disabled={isBusy}
-                    onClick={() => onJoinRoom(roomCode)}
-                    className="w-full min-h-[54px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] active:bg-[#B01723] disabled:opacity-60 text-white font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-[#C81E2B]/25 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
+                    onClick={() => handleJoinClick(roomCode)}
+                    className="w-full min-h-[54px] px-6 rounded-2xl bg-[#B83842] hover:bg-[#C9444F] active:bg-[#9F2E37] disabled:opacity-60 text-[#FAFBFD] font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-sm shadow-black/30 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82]"
                   >
                     <DoorOpen className="w-5 h-5 stroke-[2.5]" />
                     <span>
@@ -264,8 +289,8 @@ export function HomeScreen({
                     type="button"
                     whileTap={{ scale: 0.98 }}
                     disabled={isBusy}
-                    onClick={onCreateRoom}
-                    className="w-full min-h-[52px] px-6 rounded-2xl bg-[#0F1117] border border-white/10 hover:bg-[#1C1F2A] hover:border-white/20 disabled:opacity-60 text-zinc-100 font-display font-bold text-base inline-flex items-center justify-center gap-2.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
+                    onClick={handleCreateClick}
+                    className="w-full min-h-[52px] px-6 rounded-2xl bg-[#16191F] border border-white/[0.09] hover:bg-[#222630] hover:border-white/[0.16] disabled:opacity-60 text-[#ECEEF2] font-display font-bold text-base inline-flex items-center justify-center gap-2.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82]"
                   >
                     <Plus className="w-5 h-5" />
                     <span>أو إنشاء غرفة جديدة</span>
@@ -276,8 +301,8 @@ export function HomeScreen({
                   type="button"
                   whileTap={{ scale: 0.98 }}
                   disabled={isBusy}
-                  onClick={onCreateRoom}
-                  className="w-full min-h-[54px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] active:bg-[#B01723] disabled:opacity-60 text-white font-display font-bold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-[#C81E2B]/25 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
+                  onClick={handleCreateClick}
+                  className="w-full min-h-[54px] px-6 rounded-2xl bg-[#B83842] hover:bg-[#C9444F] active:bg-[#9F2E37] disabled:opacity-60 text-[#FAFBFD] font-display font-bold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-sm shadow-black/30 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82]"
                 >
                   <Plus className="w-5 h-5 stroke-[2.5]" />
                   <span>{isBusy ? 'جارٍ إنشاء الغرفة...' : 'إنشاء غرفة جديدة'}</span>
@@ -290,10 +315,10 @@ export function HomeScreen({
                 whileTap={{ scale: 0.98 }}
                 onClick={() => setShowJoinInput((prev) => !prev)}
                 aria-expanded={showJoinInput}
-                className={`w-full min-h-[52px] px-6 rounded-2xl border font-display font-bold text-base inline-flex items-center justify-center gap-2.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
+                className={`w-full min-h-[52px] px-6 rounded-2xl border font-display font-bold text-base inline-flex items-center justify-center gap-2.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82] ${
                   showJoinInput
-                    ? 'bg-[#C81E2B]/14 border-[#E12D39]/45 text-red-200'
-                    : 'bg-[#0F1117] border-white/10 text-zinc-100 hover:bg-[#1C1F2A] hover:border-white/20'
+                    ? 'bg-[#B83842]/15 border-[#C9444F]/55 text-[#F3D5D8]'
+                    : 'bg-[#16191F] border-white/[0.09] text-[#ECEEF2] hover:bg-[#222630] hover:border-white/[0.16]'
                 }`}
               >
                 <DoorOpen className="w-5 h-5" />
@@ -315,7 +340,7 @@ export function HomeScreen({
                   >
                     <label
                       htmlFor="room-code-input"
-                      className="block text-xs font-medium text-zinc-400"
+                      className="block text-xs font-medium text-[#8B93A2]"
                     >
                       أدخل كود الغرفة المكون من ٤ حروف أو أرقام
                     </label>
@@ -338,13 +363,13 @@ export function HomeScreen({
                         value={roomCode}
                         onChange={(e) => setRoomCode(normalizeRoomCode(e.target.value))}
                         placeholder="A7K9"
-                        className="flex-1 h-13 px-4 rounded-2xl bg-[#0F1117] border border-white/15 text-center font-mono text-2xl font-bold tracking-[0.4em] text-white placeholder:text-zinc-600 placeholder:tracking-[0.3em] uppercase focus:outline-none focus:border-red-500 focus:ring-2 focus:ring-red-500/20 tabular-nums"
+                        className="flex-1 h-13 px-4 rounded-2xl bg-[#16191F] border border-white/[0.12] text-center font-mono text-2xl font-bold tracking-[0.4em] text-[#ECEEF2] placeholder:text-[#646D7C] placeholder:tracking-[0.3em] uppercase focus:outline-none focus:border-[#C9444F]/70 focus:ring-2 focus:ring-[#B83842]/20 tabular-nums"
                       />
                       <motion.button
                         type="submit"
                         whileTap={{ scale: 0.97 }}
                         disabled={isBusy || roomCode.length < 4}
-                        className="min-h-[52px] px-6 rounded-2xl bg-white hover:bg-zinc-100 disabled:bg-zinc-800 disabled:text-zinc-500 text-[#0B0C10] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                        className="min-h-[52px] px-6 rounded-2xl bg-[#ECEEF2] hover:bg-white disabled:bg-[#222630] disabled:text-[#646D7C] text-[#121418] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                       >
                         <span>دخول</span>
                         <ArrowLeft className="w-4 h-4" />
@@ -361,18 +386,18 @@ export function HomeScreen({
         <div className="lg:col-span-7 space-y-4 sm:space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2 min-w-0">
-              <Sparkles className="w-5 h-5 text-red-400 shrink-0" />
-              <h2 className="font-display font-bold text-lg sm:text-xl text-white whitespace-nowrap">
+              <Sparkles className="w-5 h-5 text-[#E07A82] shrink-0" />
+              <h2 className="font-display font-bold text-lg sm:text-xl text-[#ECEEF2] whitespace-nowrap">
                 الألعاب المتاحة في لمّتنا
               </h2>
-              <span className="text-xs text-zinc-400 tabular-nums whitespace-nowrap">
+              <span className="text-xs text-[#8B93A2] tabular-nums whitespace-nowrap">
                 ({visibleGames.length})
               </span>
             </div>
 
             {searchOpen || searchQuery ? (
-              <div className="flex items-center gap-2 w-full sm:w-56 min-h-[38px] px-3 rounded-xl bg-[#0F1117] border border-red-500/50 transition-colors">
-                <Search className="w-4 h-4 text-red-400 shrink-0" />
+              <div className="flex items-center gap-2 w-full sm:w-56 min-h-[38px] px-3 rounded-xl bg-[#16191F] border border-[#C9444F]/55 transition-colors">
+                <Search className="w-4 h-4 text-[#E07A82] shrink-0" />
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -388,7 +413,7 @@ export function HomeScreen({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="ابحث عن لعبة..."
                   aria-label="ابحث عن لعبة"
-                  className="flex-1 min-w-0 bg-transparent text-white placeholder:text-zinc-500 text-xs sm:text-sm font-medium outline-none"
+                  className="flex-1 min-w-0 bg-transparent text-[#ECEEF2] placeholder:text-[#747D8C] text-xs sm:text-sm font-medium outline-none"
                 />
                 <button
                   type="button"
@@ -397,7 +422,7 @@ export function HomeScreen({
                     setSearchOpen(false);
                   }}
                   aria-label="إغلاق البحث"
-                  className="min-h-[28px] min-w-[28px] rounded-lg text-zinc-400 hover:text-white inline-flex items-center justify-center shrink-0 cursor-pointer"
+                  className="min-h-[28px] min-w-[28px] rounded-lg text-[#8B93A2] hover:text-[#ECEEF2] inline-flex items-center justify-center shrink-0 cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -412,17 +437,17 @@ export function HomeScreen({
                 }}
                 aria-label="بحث سريع في الألعاب"
                 title="بحث سريع في الألعاب"
-                className="min-h-[36px] px-3 rounded-xl bg-[#15171E] border border-white/[0.1] hover:border-red-500/45 text-zinc-300 hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
+                className="min-h-[36px] px-3 rounded-xl bg-[#1B1E26] border border-white/[0.09] hover:border-white/[0.16] hover:bg-[#222630] text-[#B4BAC6] hover:text-[#ECEEF2] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82]"
               >
-                <Search className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                <Search className="w-3.5 h-3.5 text-[#8B93A2] shrink-0" />
                 <span>بحث</span>
               </button>
             )}
           </div>
 
           {visibleGames.length === 0 ? (
-            <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 text-center space-y-3">
-              <p className="font-display font-bold text-sm sm:text-base text-zinc-200">
+            <div className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-6 text-center space-y-3">
+              <p className="font-display font-bold text-sm sm:text-base text-[#ECEEF2]">
                 لا توجد لعبة مطابقة لـ «{searchQuery}»
               </p>
               <button
@@ -431,7 +456,7 @@ export function HomeScreen({
                   setSearchQuery('');
                   setSearchOpen(false);
                 }}
-                className="min-h-[36px] px-4 rounded-xl bg-[#C81E2B]/15 border border-[#E12D39]/40 text-red-200 hover:bg-[#C81E2B]/25 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
+                className="min-h-[36px] px-4 rounded-xl bg-[#B83842]/15 border border-[#C9444F]/50 text-[#F3D5D8] hover:bg-[#B83842]/25 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
               >
                 عرض كل الألعاب
               </button>
@@ -441,30 +466,30 @@ export function HomeScreen({
               {visibleGames.map((game) => (
                 <article
                   key={game.id}
-                  className="group rounded-3xl bg-[#15171E] border border-white/[0.08] hover:border-red-500/30 overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5"
+                  className="group rounded-3xl bg-[#1B1E26] border border-white/[0.08] hover:border-white/[0.16] overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/30"
                 >
-                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#0F1117]">
+                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#16191F]">
                     <GameArtwork
                       src={game.imageUrl}
                       alt={`صورة لعبة ${game.title}`}
                       title={game.title}
                       className="transition-transform duration-300 group-hover:scale-[1.03]"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#15171E] via-transparent to-transparent opacity-80" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#1B1E26] via-transparent to-transparent opacity-85" />
                   </div>
 
                   <div className="p-3.5 sm:p-4 pt-3 flex-1 flex flex-col justify-between gap-2.5">
                     <div className="space-y-1">
-                      <h3 className="font-display font-bold text-base sm:text-lg text-white leading-snug">
+                      <h3 className="font-display font-bold text-base sm:text-lg text-[#ECEEF2] leading-snug">
                         {game.title}
                       </h3>
-                      <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed line-clamp-2">
+                      <p className="text-xs sm:text-sm text-[#9DA4B2] leading-relaxed line-clamp-2">
                         {game.tagline}
                       </p>
                     </div>
 
                     {/* Clean zero-pill metadata */}
-                    <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-zinc-400 pt-2 border-t border-white/[0.06] tabular-nums">
+                    <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-[#8B93A2] pt-2 border-t border-white/[0.06] tabular-nums">
                       <span className="whitespace-nowrap">
                         {game.unlimitedMaxPlayers
                           ? `${game.minPlayers}+`

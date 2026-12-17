@@ -359,7 +359,7 @@ export function LetterChallengeGame({
       className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6"
     >
       {/* Top Stage Header */}
-      <header className="rounded-3xl bg-[#15171E] border border-white/[0.08] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+      <header className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-wrap">
           <h1 className="font-display font-extrabold text-lg sm:text-xl text-white">
             أتوبيس كومبليت
@@ -397,7 +397,7 @@ export function LetterChallengeGame({
             className="space-y-5"
           >
             {/* Letter Hero + Live Countdown */}
-            <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+            <div className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 sm:p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
                   <motion.div
@@ -428,7 +428,7 @@ export function LetterChallengeGame({
                     className={`rounded-2xl px-4 py-3 border flex items-center justify-center gap-2.5 shrink-0 tabular-nums transition-colors ${
                       isLowTime
                         ? 'bg-rose-500/15 border-rose-400/50 text-rose-200'
-                        : 'bg-[#0F1117] border-white/10 text-amber-300'
+                        : 'bg-[#16191F] border-white/10 text-amber-300'
                     }`}
                   >
                     <Clock className={`w-5 h-5 ${isLowTime ? 'animate-pulse text-rose-300' : ''}`} />
@@ -437,7 +437,7 @@ export function LetterChallengeGame({
                     </span>
                   </div>
                 ) : (
-                  <div className="rounded-2xl px-4 py-3 border bg-[#0F1117] border-white/10 text-amber-300 flex items-center justify-center gap-2 shrink-0">
+                  <div className="rounded-2xl px-4 py-3 border bg-[#16191F] border-white/10 text-amber-300 flex items-center justify-center gap-2 shrink-0">
                     <Clock className="w-4 h-4" />
                     <span className="text-xs font-bold">بدون مؤقت</span>
                   </div>
@@ -446,7 +446,7 @@ export function LetterChallengeGame({
 
               {/* Timer Progress Bar */}
               {hasTimer && (
-                <div className="h-2 rounded-full bg-[#0F1117] overflow-hidden">
+                <div className="h-2 rounded-full bg-[#16191F] overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
                       isLowTime ? 'bg-rose-400' : 'bg-amber-400'
@@ -459,7 +459,7 @@ export function LetterChallengeGame({
 
             {/* Active Player Input Sheet vs Submitted Waiting View */}
             {!hasSubmitted ? (
-              <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-5">
+              <div className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 sm:p-6 space-y-5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   {game.categories.map((cat, idx) => {
                     const value = drafts[cat.id] ?? '';
@@ -472,7 +472,7 @@ export function LetterChallengeGame({
                     return (
                       <div
                         key={cat.id}
-                        className={`rounded-2xl bg-[#0F1117] border p-3.5 space-y-2 transition-colors ${
+                        className={`rounded-2xl bg-[#16191F] border p-3.5 space-y-2 transition-colors ${
                           isValid
                             ? 'border-emerald-400/45'
                             : isWrongLetter
@@ -540,7 +540,7 @@ export function LetterChallengeGame({
                               }
                             }
                           }}
-                          className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#15171E] border border-white/[0.08] text-white placeholder:text-slate-500 text-base font-medium focus:outline-none focus:border-red-500"
+                          className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#1B1E26] border border-white/[0.08] text-white placeholder:text-slate-500 text-base font-medium focus:outline-none focus:border-red-500"
                         />
                       </div>
                     );
@@ -588,7 +588,7 @@ export function LetterChallengeGame({
                       whileTap={{ scale: 0.97 }}
                       disabled={isSubmitting || isStoppingBus}
                       onClick={() => void handleLockSubmit()}
-                      className="min-h-[50px] px-7 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#C81E2B]/25 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[50px] px-7 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors shadow-sm shadow-black/25 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Send className="w-4 h-4" />
                       <span>{isSubmitting ? 'جاري الإرسال...' : 'إرسال إجاباتي الآن'}</span>
@@ -597,7 +597,7 @@ export function LetterChallengeGame({
                 </div>
               </div>
             ) : (
-              <div className="rounded-3xl bg-[#15171E] border border-emerald-400/25 p-5 sm:p-6 space-y-5">
+              <div className="rounded-3xl bg-[#1B1E26] border border-emerald-400/25 p-5 sm:p-6 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
@@ -632,7 +632,7 @@ export function LetterChallengeGame({
                     return (
                       <div
                         key={cat.id}
-                        className="rounded-2xl bg-[#0F1117] border border-white/[0.06] px-3.5 py-2.5"
+                        className="rounded-2xl bg-[#16191F] border border-white/[0.06] px-3.5 py-2.5"
                       >
                         <p className="text-[11px] text-slate-400">{cat.label}</p>
                         <p className="text-sm font-bold text-white truncate mt-0.5">
@@ -646,7 +646,7 @@ export function LetterChallengeGame({
             )}
 
             {/* Live Players Progress Strip */}
-            <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+            <div className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 tabular-nums">
                 <span className="font-semibold text-slate-300">حالة اللاعبين في هذه الجولة</span>
                 <div className="flex items-center gap-2">
@@ -674,7 +674,7 @@ export function LetterChallengeGame({
                       className={`rounded-2xl px-3 py-2.5 border flex items-center gap-2.5 transition-colors ${
                         done
                           ? 'bg-emerald-500/10 border-emerald-400/30'
-                          : 'bg-[#0F1117] border-white/[0.06]'
+                          : 'bg-[#16191F] border-white/[0.06]'
                       }`}
                     >
                       <div
@@ -715,7 +715,7 @@ export function LetterChallengeGame({
             className="space-y-5"
           >
             {/* Review Banner + Legend */}
-            <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+            <div className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 sm:p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <h2 className="font-display font-extrabold text-xl sm:text-2xl text-white">
@@ -758,8 +758,8 @@ export function LetterChallengeGame({
                       onClick={() => handleSelectReviewCategory(idx)}
                       className={`min-h-[42px] px-4 rounded-2xl text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                         isActive
-                          ? 'bg-[#C81E2B] text-white'
-                          : 'bg-[#0F1117] border border-white/[0.08] text-slate-300 hover:border-white/25'
+                          ? 'bg-[#B83842] text-white'
+                          : 'bg-[#16191F] border border-white/[0.08] text-slate-300 hover:border-white/25'
                       }`}
                     >
                       <span>{cat.label}</span>
@@ -770,7 +770,7 @@ export function LetterChallengeGame({
             </div>
 
             {/* Answers List for Selected Category */}
-            <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+            <div className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <span className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-300 font-display font-black text-lg flex items-center justify-center">
@@ -792,7 +792,7 @@ export function LetterChallengeGame({
                     disabled={activeReviewIdx <= 0}
                     onClick={() => handleSelectReviewCategory(activeReviewIdx - 1)}
                     aria-label="الفئة السابقة"
-                    className="min-h-[40px] px-3 rounded-xl bg-[#0F1117] border border-white/10 hover:border-white/25 disabled:opacity-40 text-slate-200 text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                    className="min-h-[40px] px-3 rounded-xl bg-[#16191F] border border-white/10 hover:border-white/25 disabled:opacity-40 text-slate-200 text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed"
                   >
                     <ChevronRight className="w-4 h-4" />
                     <span className="hidden sm:inline">السابقة</span>
@@ -802,7 +802,7 @@ export function LetterChallengeGame({
                     disabled={activeReviewIdx >= game.categories.length - 1}
                     onClick={() => handleSelectReviewCategory(activeReviewIdx + 1)}
                     aria-label="الفئة التالية"
-                    className="min-h-[40px] px-3 rounded-xl bg-[#0F1117] border border-white/10 hover:border-white/25 disabled:opacity-40 text-slate-200 text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                    className="min-h-[40px] px-3 rounded-xl bg-[#16191F] border border-white/10 hover:border-white/25 disabled:opacity-40 text-slate-200 text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed"
                   >
                     <span className="hidden sm:inline">التالية</span>
                     <ChevronLeft className="w-4 h-4" />
@@ -915,7 +915,7 @@ export function LetterChallengeGame({
                             className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                               isDuplicate
                                 ? 'bg-amber-400/20 border-amber-400/60 text-amber-200 hover:bg-amber-400/30'
-                                : 'bg-[#0F1117] border-white/15 text-slate-200 hover:border-amber-400/50 hover:text-amber-200'
+                                : 'bg-[#16191F] border-white/15 text-slate-200 hover:border-amber-400/50 hover:text-amber-200'
                             }`}
                           >
                             <Copy className="w-3.5 h-3.5" />
@@ -965,7 +965,7 @@ export function LetterChallengeGame({
                             className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                               iObjected
                                 ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                                : 'bg-[#0F1117] border-white/10 text-slate-300 hover:border-amber-400/40'
+                                : 'bg-[#16191F] border-white/10 text-slate-300 hover:border-amber-400/40'
                             }`}
                           >
                             <Flag className="w-3.5 h-3.5" />
@@ -990,7 +990,7 @@ export function LetterChallengeGame({
             </div>
 
             {/* Live Projected Round Points + Host Finalize CTA */}
-            <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-2 min-w-0">
                 <p className="text-xs font-semibold text-slate-400">
                   نقاط هذه الجولة المتوقعة (تتحدث لحظياً مع الفرز)
@@ -999,7 +999,7 @@ export function LetterChallengeGame({
                   {players.map((p) => (
                     <span
                       key={p.id}
-                      className="px-3 py-1.5 rounded-xl bg-[#0F1117] border border-white/[0.08] text-xs font-semibold text-slate-200 tabular-nums"
+                      className="px-3 py-1.5 rounded-xl bg-[#16191F] border border-white/[0.08] text-xs font-semibold text-slate-200 tabular-nums"
                     >
                       {p.name}:{' '}
                       <strong className="text-amber-300">
@@ -1016,7 +1016,7 @@ export function LetterChallengeGame({
                     <button
                       type="button"
                       onClick={() => handleSelectReviewCategory(activeReviewIdx + 1)}
-                      className="min-h-[48px] px-5 rounded-2xl bg-[#0F1117] border border-white/15 hover:border-amber-400/50 text-white font-display font-bold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                      className="min-h-[48px] px-5 rounded-2xl bg-[#16191F] border border-white/15 hover:border-amber-400/50 text-white font-display font-bold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <span>الفئة التالية</span>
                       <ArrowLeft className="w-4 h-4" />
@@ -1027,7 +1027,7 @@ export function LetterChallengeGame({
                     type="button"
                     whileTap={{ scale: 0.97 }}
                     onClick={() => void onFinishReview()}
-                    className="min-h-[48px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#C81E2B]/25 whitespace-nowrap cursor-pointer"
+                    className="min-h-[48px] px-6 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-sm shadow-black/25 whitespace-nowrap cursor-pointer"
                   >
                     <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
                     <span>اعتماد النقاط وعرض ترتيب الجولة</span>
@@ -1052,7 +1052,7 @@ export function LetterChallengeGame({
             transition={{ duration: 0.22 }}
             className="space-y-5"
           >
-            <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-6 sm:p-7 space-y-6">
+            <div className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-6 sm:p-7 space-y-6">
               <div className="text-center space-y-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
                   <Sparkles className="w-4 h-4" />
@@ -1081,14 +1081,14 @@ export function LetterChallengeGame({
                       className={`rounded-2xl p-3.5 sm:p-4 border flex items-center justify-between gap-3 ${
                         isLeader
                           ? 'bg-amber-400/10 border-amber-400/40'
-                          : 'bg-[#0F1117] border-white/[0.07]'
+                          : 'bg-[#16191F] border-white/[0.07]'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span
                           className={`w-8 h-8 rounded-xl flex items-center justify-center font-mono text-sm font-extrabold tabular-nums shrink-0 ${
                             isLeader
-                              ? 'bg-[#C81E2B] text-white'
+                              ? 'bg-[#B83842] text-white'
                               : 'bg-white/[0.06] text-slate-300'
                           }`}
                         >
@@ -1128,7 +1128,7 @@ export function LetterChallengeGame({
               <div
                 className={
                   isHost
-                    ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#15171E]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:flex-row items-center justify-center gap-3'
+                    ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#1B1E26]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:flex-row items-center justify-center gap-3'
                     : 'pt-2 flex flex-col sm:flex-row items-center justify-center gap-3'
                 }
               >
@@ -1137,7 +1137,7 @@ export function LetterChallengeGame({
                     type="button"
                     whileTap={{ scale: 0.97 }}
                     onClick={() => void onNextRound()}
-                    className="w-full sm:w-auto min-h-[48px] sm:min-h-[52px] px-8 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#C81E2B]/25 cursor-pointer"
+                    className="w-full sm:w-auto min-h-[48px] sm:min-h-[52px] px-8 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-extrabold text-base inline-flex items-center justify-center gap-2 transition-colors shadow-sm shadow-black/25 cursor-pointer"
                   >
                     <span>
                       {game.roundNumber >= game.totalRounds

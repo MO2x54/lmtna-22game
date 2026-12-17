@@ -280,7 +280,7 @@ export const WithOrAgainstGame: React.FC<WithOrAgainstGameProps> = ({
                 <button
                   type="button"
                   onClick={() => void onRestartGame()}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#C81E2B] to-[#E12D39] px-4 py-2.5 text-sm font-black text-white shadow-lg shadow-red-600/25 transition hover:brightness-110 active:scale-[0.98] cursor-pointer"
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#B83842] to-[#C9444F] px-4 py-2.5 text-sm font-black text-white shadow-lg shadow-black/25 transition hover:brightness-110 active:scale-[0.98] cursor-pointer"
                 >
                   <RotateCcw className="h-4 w-4 shrink-0" />
                   <span>جلسة جديدة بأسئلة جديدة</span>

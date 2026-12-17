@@ -100,41 +100,41 @@ function getFrontFacePalette(
 ): CardFacePalette {
   if (!showKeyColors) {
     return {
-      outer: 'bg-[#F7D7B5] border-[#FFE8CE] shadow-[0_2px_6px_rgba(0,0,0,0.42)]',
-      innerBorder: 'border-[#C99A6B]/55',
-      top: 'bg-[#F4CCA0] text-[#6B4E34]',
-      bar: 'bg-[#8C6D4F] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]',
+      outer: 'bg-[#E8CEB0] border-[#F2DEC6] shadow-[0_2px_6px_rgba(0,0,0,0.34)]',
+      innerBorder: 'border-[#B88F66]/50',
+      top: 'bg-[#DFC09C] text-[#5E4630]',
+      bar: 'bg-[#7A5E45] text-[#FAF7F2] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]',
     };
   }
 
   switch (color) {
     case 'blue':
       return {
-        outer: 'bg-[#24C2FF] border-[#7CE0FF] shadow-[0_2px_8px_rgba(2,132,199,0.4)]',
-        innerBorder: 'border-[#047AB3]/45',
-        top: 'bg-[#039BE5] text-white',
-        bar: 'bg-[#0B4F7A] text-white shadow-[inset_0_1px_0_rgba(125,211,252,0.22)]',
+        outer: 'bg-[#3A9BCE] border-[#7DC4E6] shadow-[0_2px_6px_rgba(0,0,0,0.34)]',
+        innerBorder: 'border-[#166694]/45',
+        top: 'bg-[#227DB2] text-white',
+        bar: 'bg-[#124B6E] text-[#F2F8FC] shadow-[inset_0_1px_0_rgba(125,211,252,0.18)]',
       };
     case 'red':
       return {
-        outer: 'bg-[#FF784E] border-[#FFB296] shadow-[0_2px_8px_rgba(220,38,38,0.4)]',
-        innerBorder: 'border-[#B22D18]/45',
-        top: 'bg-[#EE4B35] text-white',
-        bar: 'bg-[#8A2411] text-white shadow-[inset_0_1px_0_rgba(254,202,202,0.18)]',
+        outer: 'bg-[#D66855] border-[#E9A195] shadow-[0_2px_6px_rgba(0,0,0,0.34)]',
+        innerBorder: 'border-[#9A3224]/45',
+        top: 'bg-[#BE4A3A] text-white',
+        bar: 'bg-[#78271D] text-[#FDF5F4] shadow-[inset_0_1px_0_rgba(254,202,202,0.15)]',
       };
     case 'neutral':
       return {
-        outer: 'bg-[#F7D7B5] border-[#FFE8CE] shadow-[0_2px_6px_rgba(0,0,0,0.38)]',
-        innerBorder: 'border-[#C99A6B]/55',
-        top: 'bg-[#F3CB9E] text-[#6B4E34]',
-        bar: 'bg-[#8C6D4F] text-white',
+        outer: 'bg-[#E8CEB0] border-[#F2DEC6] shadow-[0_2px_6px_rgba(0,0,0,0.34)]',
+        innerBorder: 'border-[#B88F66]/50',
+        top: 'bg-[#DFC09C] text-[#5E4630]',
+        bar: 'bg-[#7A5E45] text-[#FAF7F2]',
       };
     case 'assassin':
       return {
-        outer: 'bg-[#8A8A91] border-[#D4D4D8] shadow-[0_3px_10px_rgba(0,0,0,0.65)]',
-        innerBorder: 'border-[#18181B]/60',
-        top: 'bg-[#4E4E54] text-zinc-100',
-        bar: 'bg-[#222226] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]',
+        outer: 'bg-[#70757F] border-[#B4BAC6] shadow-[0_2px_8px_rgba(0,0,0,0.5)]',
+        innerBorder: 'border-[#1F2228]/55',
+        top: 'bg-[#434750] text-[#ECEEF2]',
+        bar: 'bg-[#1F2228] text-[#ECEEF2] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]',
       };
   }
 }
@@ -153,34 +153,34 @@ function getRevealedBackPalette(color: CodenamesCardColor): {
     case 'blue':
       return {
         outer:
-          'bg-gradient-to-b from-[#0FA3E8] to-[#086399] border-[#7DD3FC] shadow-[0_4px_14px_rgba(2,132,199,0.45)]',
-        emblemBg: 'bg-[#073B5E]/65 border-[#7DD3FC]/45 text-sky-100',
-        bar: 'bg-[#062C47]/90 border-[#38BDF8]/35 text-sky-50',
+          'bg-gradient-to-b from-[#2482B8] to-[#13517A] border-[#78BCE0] shadow-[0_3px_10px_rgba(0,0,0,0.38)]',
+        emblemBg: 'bg-[#0C3552]/65 border-[#78BCE0]/45 text-sky-100',
+        bar: 'bg-[#09273D]/90 border-[#78BCE0]/30 text-[#F2F8FC]',
         badgeText: 'text-sky-100',
       };
     case 'red':
       return {
         outer:
-          'bg-gradient-to-b from-[#F0523A] to-[#A62514] border-[#FCA5A5] shadow-[0_4px_14px_rgba(220,38,38,0.45)]',
-        emblemBg: 'bg-[#5E120A]/65 border-[#FCA5A5]/45 text-rose-100',
-        bar: 'bg-[#450D07]/90 border-[#FCA5A5]/30 text-rose-50',
+          'bg-gradient-to-b from-[#C44D3D] to-[#87291E] border-[#E59E94] shadow-[0_3px_10px_rgba(0,0,0,0.38)]',
+        emblemBg: 'bg-[#541710]/65 border-[#E59E94]/45 text-rose-100',
+        bar: 'bg-[#3D100B]/90 border-[#E59E94]/30 text-[#FDF5F4]',
         badgeText: 'text-rose-100',
       };
     case 'neutral':
       return {
         outer:
-          'bg-gradient-to-b from-[#EBD0AF] to-[#C8A680] border-[#F9E7D2] shadow-[0_3px_10px_rgba(0,0,0,0.35)]',
-        emblemBg: 'bg-[#6F533A]/25 border-[#7D5E42]/45 text-[#4E3824]',
-        bar: 'bg-[#6E5239]/92 border-[#FDE6CE]/35 text-[#FFFDF9]',
-        badgeText: 'text-[#4E3824]',
+          'bg-gradient-to-b from-[#DEC2A0] to-[#BD9B75] border-[#EFE0CC] shadow-[0_2px_8px_rgba(0,0,0,0.3)]',
+        emblemBg: 'bg-[#6A5038]/25 border-[#7A5E45]/45 text-[#4A3523]',
+        bar: 'bg-[#6A5038]/92 border-[#EFE0CC]/30 text-[#FAF7F2]',
+        badgeText: 'text-[#4A3523]',
       };
     case 'assassin':
       return {
         outer:
-          'bg-gradient-to-b from-[#3A3A40] to-[#111114] border-zinc-300 shadow-[0_6px_18px_rgba(0,0,0,0.85)]',
-        emblemBg: 'bg-black/70 border-rose-400/50 text-rose-300',
-        bar: 'bg-[#09090B] border-zinc-500/50 text-white',
-        badgeText: 'text-rose-200',
+          'bg-gradient-to-b from-[#343840] to-[#16181D] border-[#9BA3B0] shadow-[0_4px_12px_rgba(0,0,0,0.65)]',
+        emblemBg: 'bg-black/65 border-[#E07A82]/45 text-[#E07A82]',
+        bar: 'bg-[#101216] border-white/20 text-[#ECEEF2]',
+        badgeText: 'text-[#E07A82]',
       };
   }
 }
@@ -403,24 +403,24 @@ export function CodenamesBoard({
     const isMeSpymaster = myAssignment?.team === team && myAssignment.role === 'spymaster';
 
     const opSurface = isBlue
-      ? 'bg-gradient-to-b from-[#2186C9] to-[#17649A] border-[#66C7FF]/55'
-      : 'bg-gradient-to-b from-[#BA442F] to-[#902D1C] border-[#FCA5A5]/50';
+      ? 'bg-gradient-to-b from-[#2377AD] to-[#175580] border-[#6BB7DF]/45'
+      : 'bg-gradient-to-b from-[#A84639] to-[#803026] border-[#E09B91]/45';
 
     const spySurface = isBlue
-      ? 'bg-gradient-to-b from-[#2FA8EE] to-[#1782CA] border-[#7DD3FC]/65'
-      : 'bg-gradient-to-b from-[#C84C35] to-[#9A3220] border-[#FCA5A5]/55';
+      ? 'bg-gradient-to-b from-[#2A87C0] to-[#1B6496] border-[#78BCE0]/50'
+      : 'bg-gradient-to-b from-[#B44B3D] to-[#8A3429] border-[#E5A399]/50';
 
     const pillBg = isBlue
-      ? 'bg-[#083B5E]/90 border-sky-300/35'
-      : 'bg-[#5A150B]/90 border-rose-300/35';
+      ? 'bg-[#0D3959]/90 border-sky-300/30'
+      : 'bg-[#4F1A13]/90 border-rose-300/30';
 
     return (
       <div className={`flex flex-col ${compact ? 'gap-2' : 'gap-2.5'}`}>
         {/* 1. OPERATIVES CARD */}
         <section
-          className={`relative rounded-2xl border p-2.5 overflow-hidden shadow-lg transition-shadow ${opSurface} ${
+          className={`relative rounded-2xl border p-2.5 overflow-hidden shadow-md shadow-black/25 transition-shadow ${opSurface} ${
             isActiveTeam && game.turnStage === 'guessing'
-              ? 'ring-2 ring-amber-300/90 shadow-amber-500/20'
+              ? 'ring-2 ring-amber-300/85'
               : ''
           }`}
         >
@@ -500,23 +500,19 @@ export function CodenamesBoard({
             initial={{ scale: 1.25, opacity: 0.7 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ duration: 0.25 }}
-            className={`font-mono font-extrabold text-[clamp(1.6rem,2.3vw,2.25rem)] text-white tabular-nums leading-none ${
-              isBlue
-                ? 'drop-shadow-[0_2px_10px_rgba(36,194,255,0.65)]'
-                : 'drop-shadow-[0_2px_10px_rgba(255,120,78,0.65)]'
-            }`}
+            className="font-mono font-extrabold text-[clamp(1.6rem,2.3vw,2.25rem)] text-[#ECEEF2] tabular-nums leading-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
           >
             {remaining}
           </motion.span>
           <div
             aria-hidden="true"
-            className={`w-[clamp(74px,6vw,92px)] h-[clamp(38px,4.8dvh,50px)] rounded-xl border-2 relative overflow-hidden flex items-center justify-center shadow-lg ${
+            className={`w-[clamp(74px,6vw,92px)] h-[clamp(38px,4.8dvh,50px)] rounded-xl border-2 relative overflow-hidden flex items-center justify-center shadow-md shadow-black/30 ${
               isBlue
-                ? 'bg-gradient-to-br from-[#0F3C61] via-[#1B6FA8] to-[#082238] border-[#66C7FF]/70'
-                : 'bg-gradient-to-br from-[#6B1D12] via-[#BD3B26] to-[#3B0D06] border-[#FFA891]/70'
+                ? 'bg-gradient-to-br from-[#144469] via-[#2274A8] to-[#0E2F4A] border-[#78BCE0]/60'
+                : 'bg-gradient-to-br from-[#63221A] via-[#A63F32] to-[#3D140F] border-[#E5A399]/60'
             }`}
           >
-            <div className="absolute inset-0 opacity-20 bg-[radial-gradient(circle_at_30%_25%,white,transparent_60%)]" />
+            <div className="absolute inset-0 opacity-15 bg-[radial-gradient(circle_at_30%_25%,white,transparent_60%)]" />
             <div className="relative z-10 flex items-center gap-1.5 text-white/95">
               <Shield className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
               <span className="font-display font-extrabold text-xs">
@@ -528,9 +524,9 @@ export function CodenamesBoard({
 
         {/* 3. SPYMASTERS CARD */}
         <section
-          className={`relative rounded-2xl border p-2.5 overflow-hidden shadow-lg transition-shadow ${spySurface} ${
+          className={`relative rounded-2xl border p-2.5 overflow-hidden shadow-md shadow-black/25 transition-shadow ${spySurface} ${
             isActiveTeam && game.turnStage === 'giving-clue'
-              ? 'ring-2 ring-amber-300/90 shadow-amber-500/20'
+              ? 'ring-2 ring-amber-300/85'
               : ''
           }`}
         >
@@ -632,7 +628,7 @@ export function CodenamesBoard({
       className="flex-1 min-h-0 flex flex-col gap-1.5 sm:gap-2 overflow-hidden"
     >
       {/* 1. TOP HUD: Clean 2-Row Mobile Status Bar + Sleek Desktop Prompt Bar */}
-      <div className="shrink-0 rounded-2xl bg-[#131722]/95 border border-white/[0.08] px-2.5 py-1.5 sm:px-3 sm:py-2">
+      <div className="shrink-0 rounded-2xl bg-[#1B1E26]/95 border border-white/[0.08] px-2.5 py-1.5 sm:px-3 sm:py-2">
         {/* MOBILE / TABLET (< xl): Row 1 = Team Scores + Your Role Pill + Compact Aligned Tools */}
         <div className="xl:hidden flex items-center justify-between gap-1.5 pb-1.5 border-b border-white/[0.07]">
           {/* RTL Start (Right): Blue & Red Remaining Counters Side-by-Side */}
@@ -640,16 +636,16 @@ export function CodenamesBoard({
             <div
               className={`flex items-center gap-1 rounded-xl px-2 py-1 border transition-colors ${
                 !isRedTurn
-                  ? 'bg-[#0B4F7A]/80 border-[#38BDF8] shadow-[0_0_10px_rgba(56,189,248,0.28)]'
-                  : 'bg-[#0F1824] border-sky-500/25 opacity-75'
+                  ? 'bg-[#124B6E]/80 border-[#78BCE0]/80'
+                  : 'bg-[#16191F] border-sky-500/25 opacity-75'
               }`}
               title={`بطاقات الفريق الأزرق المتبقية: ${game.blueRemaining}`}
             >
-              <span className="w-2 h-2 rounded-xs bg-[#24C2FF] border border-sky-200/70 shrink-0" />
+              <span className="w-2 h-2 rounded-xs bg-[#3A9BCE] border border-sky-200/70 shrink-0" />
               <span className="text-[10px] font-display font-bold text-sky-100/90 hidden min-[390px]:inline">
                 أزرق
               </span>
-              <span className="font-mono font-extrabold text-sm text-white tabular-nums leading-none">
+              <span className="font-mono font-extrabold text-sm text-[#ECEEF2] tabular-nums leading-none">
                 {game.blueRemaining}
               </span>
             </div>
@@ -657,16 +653,16 @@ export function CodenamesBoard({
             <div
               className={`flex items-center gap-1 rounded-xl px-2 py-1 border transition-colors ${
                 isRedTurn
-                  ? 'bg-[#8A2411]/85 border-[#F87171] shadow-[0_0_10px_rgba(248,113,113,0.28)]'
-                  : 'bg-[#1D1215] border-rose-500/25 opacity-75'
+                  ? 'bg-[#78271D]/85 border-[#E59E94]/80'
+                  : 'bg-[#16191F] border-rose-500/25 opacity-75'
               }`}
               title={`بطاقات الفريق الأحمر المتبقية: ${game.redRemaining}`}
             >
-              <span className="w-2 h-2 rounded-xs bg-[#FF784E] border border-rose-200/70 shrink-0" />
+              <span className="w-2 h-2 rounded-xs bg-[#D66855] border border-rose-200/70 shrink-0" />
               <span className="text-[10px] font-display font-bold text-rose-100/90 hidden min-[390px]:inline">
                 أحمر
               </span>
-              <span className="font-mono font-extrabold text-sm text-white tabular-nums leading-none">
+              <span className="font-mono font-extrabold text-sm text-[#ECEEF2] tabular-nums leading-none">
                 {game.redRemaining}
               </span>
             </div>
@@ -699,8 +695,8 @@ export function CodenamesBoard({
                 aria-label={hideKeyTemporarily ? 'إظهار ألوان القائد' : 'إخفاء ألوان القائد'}
                 className={`h-8 w-8 rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer ${
                   hideKeyTemporarily
-                    ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                    : 'bg-[#0B0E14] border-white/12 text-slate-200 hover:border-amber-400/45'
+                    ? 'bg-amber-400/18 border-amber-400/70 text-amber-200'
+                    : 'bg-[#16191F] border-white/[0.1] text-[#ECEEF2] hover:bg-[#222630]'
                 }`}
               >
                 {hideKeyTemporarily ? (
@@ -721,8 +717,8 @@ export function CodenamesBoard({
               aria-label="الفرق والأدوار"
               className={`h-8 w-8 rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer ${
                 mobileDrawerOpen === 'teams'
-                  ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                  : 'bg-[#0B0E14] border-white/12 text-slate-200'
+                  ? 'bg-amber-400/18 border-amber-400/70 text-amber-200'
+                  : 'bg-[#16191F] border-white/[0.1] text-[#ECEEF2] hover:bg-[#222630]'
               }`}
             >
               <Users className="w-3.5 h-3.5" />
@@ -738,8 +734,8 @@ export function CodenamesBoard({
               aria-label="سجل اللعبة"
               className={`h-8 w-8 rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer ${
                 mobileDrawerOpen === 'log'
-                  ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                  : 'bg-[#0B0E14] border-white/12 text-slate-200'
+                  ? 'bg-amber-400/18 border-amber-400/70 text-amber-200'
+                  : 'bg-[#16191F] border-white/[0.1] text-[#ECEEF2] hover:bg-[#222630]'
               }`}
             >
               <History className="w-3.5 h-3.5" />
@@ -761,9 +757,9 @@ export function CodenamesBoard({
                   {getTeamLabel(game.currentTeam)} يحتاج مخمّناً للتخمين وكشف البطاقات
                 </span>
               ) : canGuess && suggestedCards.length > 0 ? (
-                <span className="inline-flex items-center gap-1.5 font-display font-extrabold text-xs sm:text-sm text-white leading-snug">
+                <span className="inline-flex items-center gap-1.5 font-display font-extrabold text-xs sm:text-sm text-[#ECEEF2] leading-snug">
                   <span>اضغط على</span>
-                  <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#46D32A] border border-white text-white shadow-sm shrink-0">
+                  <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#2FA85A] border border-white/90 text-white shadow-sm shrink-0">
                     <Pointer className="w-3 h-3" />
                   </span>
                   <span>لتأكيد اختيارك</span>
@@ -826,8 +822,8 @@ export function CodenamesBoard({
                 <span
                   className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[11px] sm:text-xs font-extrabold tabular-nums border ${
                     remainingSec <= 15
-                      ? 'bg-rose-500/25 border-rose-400/75 text-rose-100'
-                      : 'bg-[#0B0E14] border-white/15 text-amber-300'
+                      ? 'bg-[#B83842]/25 border-[#C9444F]/70 text-rose-100'
+                      : 'bg-[#16191F] border-white/[0.1] text-amber-300'
                   }`}
                   title={
                     game.turnStage === 'giving-clue'
@@ -855,7 +851,7 @@ export function CodenamesBoard({
                   className={`hidden xl:inline-flex min-h-[34px] px-2.5 rounded-xl border text-xs font-display font-bold items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                     hideKeyTemporarily
                       ? 'bg-amber-400/15 border-amber-400/50 text-amber-200'
-                      : 'bg-[#0B0E14] border-white/12 text-slate-200 hover:border-amber-400/45'
+                      : 'bg-[#16191F] border-white/[0.1] text-[#ECEEF2] hover:bg-[#222630]'
                   }`}
                 >
                   {hideKeyTemporarily ? (
@@ -887,15 +883,15 @@ export function CodenamesBoard({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 3 }}
                 transition={{ duration: 0.18 }}
-                className="rounded-lg bg-[#0D1018]/90 border border-white/[0.07] px-2 py-1 flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold min-w-0"
+                className="rounded-lg bg-[#16191F] border border-white/[0.07] px-2 py-1 flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold min-w-0"
               >
-                <span className="px-1.5 py-0.5 rounded bg-white/[0.07] text-slate-300 text-[9px] sm:text-[10px] font-extrabold shrink-0">
+                <span className="px-1.5 py-0.5 rounded bg-white/[0.07] text-[#B4BAC6] text-[9px] sm:text-[10px] font-extrabold shrink-0">
                   آخر حدث
                 </span>
                 <p
                   className={`truncate min-w-0 ${
                     banner.tone === 'assassin'
-                      ? 'text-rose-300'
+                      ? 'text-[#E07A82]'
                       : banner.tone === 'neutral'
                         ? 'text-amber-200'
                         : banner.tone === 'blue'
@@ -904,7 +900,7 @@ export function CodenamesBoard({
                   }`}
                 >
                   {banner.title}
-                  <span className="hidden sm:inline text-slate-400"> — {banner.subtitle}</span>
+                  <span className="hidden sm:inline text-[#8B93A2]"> — {banner.subtitle}</span>
                 </p>
               </motion.div>
             </AnimatePresence>
@@ -919,9 +915,9 @@ export function CodenamesBoard({
           {renderTeamSidePanels('blue')}
 
           {/* Compact 4-Card-Type Key Card */}
-          <div className="shrink-0 rounded-2xl bg-[#151822]/90 border border-white/[0.08] p-2.5 space-y-1.5">
+          <div className="shrink-0 rounded-2xl bg-[#1B1E26]/95 border border-white/[0.08] p-2.5 space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="font-display font-bold text-[11px] text-slate-300">
+              <span className="font-display font-bold text-[11px] text-[#B4BAC6]">
                 دليل البطاقات
               </span>
               {onOpenRules && (
@@ -938,20 +934,20 @@ export function CodenamesBoard({
               )}
             </div>
             <div className="grid grid-cols-2 gap-1 text-[10px] font-bold">
-              <div className="flex items-center gap-1 rounded-lg bg-[#0B4F7A]/60 border border-[#38BDF8]/35 px-1.5 py-1 text-sky-100">
-                <span className="w-2 h-2 rounded-xs bg-[#24C2FF] shrink-0" />
+              <div className="flex items-center gap-1 rounded-lg bg-[#124B6E]/60 border border-[#78BCE0]/35 px-1.5 py-1 text-sky-100">
+                <span className="w-2 h-2 rounded-xs bg-[#3A9BCE] shrink-0" />
                 <span>أزرق ({game.blueTotal})</span>
               </div>
-              <div className="flex items-center gap-1 rounded-lg bg-[#8A2411]/60 border border-[#FCA5A5]/35 px-1.5 py-1 text-rose-100">
-                <span className="w-2 h-2 rounded-xs bg-[#FF784E] shrink-0" />
+              <div className="flex items-center gap-1 rounded-lg bg-[#78271D]/60 border border-[#E59E94]/35 px-1.5 py-1 text-rose-100">
+                <span className="w-2 h-2 rounded-xs bg-[#D66855] shrink-0" />
                 <span>أحمر ({game.redTotal})</span>
               </div>
-              <div className="flex items-center gap-1 rounded-lg bg-[#8C6D4F]/45 border border-[#F7D7B5]/40 px-1.5 py-1 text-amber-100">
-                <span className="w-2 h-2 rounded-xs bg-[#F7D7B5] shrink-0" />
+              <div className="flex items-center gap-1 rounded-lg bg-[#7A5E45]/45 border border-[#E8CEB0]/35 px-1.5 py-1 text-amber-100">
+                <span className="w-2 h-2 rounded-xs bg-[#E8CEB0] shrink-0" />
                 <span>مارة (٧)</span>
               </div>
-              <div className="flex items-center gap-1 rounded-lg bg-zinc-900 border border-zinc-400/50 px-1.5 py-1 text-zinc-100">
-                <Skull className="w-2.5 h-2.5 text-zinc-300 shrink-0" />
+              <div className="flex items-center gap-1 rounded-lg bg-[#222630] border border-white/20 px-1.5 py-1 text-[#ECEEF2]">
+                <Skull className="w-2.5 h-2.5 text-[#B4BAC6] shrink-0" />
                 <span>قاتل (خسارة)</span>
               </div>
             </div>
@@ -1004,7 +1000,7 @@ export function CodenamesBoard({
                       } ${
                         hasSuggestion
                           ? mySuggested
-                            ? 'ring-2 ring-[#46D32A] ring-offset-1 ring-offset-[#0D111A]'
+                            ? 'ring-2 ring-[#2FA85A] ring-offset-1 ring-offset-[#121418]'
                             : 'ring-2 ring-amber-300/85'
                           : ''
                       } ${
@@ -1100,7 +1096,7 @@ export function CodenamesBoard({
                                 }}
                                 title={`تأكيد تخمين «${card.word}»`}
                                 aria-label={`تأكيد تخمين ${card.word}`}
-                                className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#46D32A] hover:bg-[#58E83C] active:scale-90 border-2 border-white text-white shadow-[0_2px_8px_rgba(22,163,74,0.75)] flex items-center justify-center shrink-0 cursor-pointer z-20"
+                                className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#2FA85A] hover:bg-[#38B865] active:scale-90 border-2 border-white/95 text-white shadow-sm shadow-black/35 flex items-center justify-center shrink-0 cursor-pointer z-20"
                               >
                                 <Pointer className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.4]" />
                               </motion.button>
@@ -1174,15 +1170,15 @@ export function CodenamesBoard({
           <div className="shrink-0">{renderTeamSidePanels('red')}</div>
 
           {/* GAME LOG Panel */}
-          <section className="flex-1 min-h-0 rounded-2xl bg-[#1A1D26]/92 border border-white/[0.1] flex flex-col overflow-hidden">
-            <div className="shrink-0 flex items-center justify-between px-3 py-1.5 border-b border-white/[0.07] bg-black/20">
+          <section className="flex-1 min-h-0 rounded-2xl bg-[#1B1E26]/95 border border-white/[0.08] flex flex-col overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between px-3 py-1.5 border-b border-white/[0.07] bg-[#222630]/60">
               <div className="flex items-center gap-1.5">
                 <History className="w-3.5 h-3.5 text-amber-400" />
-                <h3 className="font-display font-extrabold text-xs text-slate-200">
+                <h3 className="font-display font-extrabold text-xs text-[#ECEEF2]">
                   سجل اللعبة
                 </h3>
               </div>
-              <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+              <span className="font-mono text-[10px] text-[#8B93A2] tabular-nums">
                 {gameLog.length}
               </span>
             </div>
@@ -1231,11 +1227,11 @@ export function CodenamesBoard({
       </div>
 
       {/* 3. BOTTOM PINNED ACTION BAR (Clue Input / Mobile Confirm Shortcut / End Turn) */}
-      <div className="shrink-0 rounded-2xl bg-[#131722]/95 border border-white/[0.1] px-2.5 py-2 sm:px-3.5 sm:py-2">
+      <div className="shrink-0 rounded-2xl bg-[#1B1E26]/95 border border-white/[0.08] px-2.5 py-2 sm:px-3.5 sm:py-2">
         {(localError || error) && (
           <div
             role="alert"
-            className="mb-2 rounded-xl bg-rose-500/15 border border-rose-400/45 px-3 py-1.5 text-xs font-semibold text-rose-100 flex items-center justify-between gap-2"
+            className="mb-2 rounded-xl bg-[#B83842]/18 border border-[#C9444F]/45 px-3 py-1.5 text-xs font-semibold text-rose-100 flex items-center justify-between gap-2"
           >
             <span>{localError ?? error}</span>
             {localError && (
@@ -1265,7 +1261,7 @@ export function CodenamesBoard({
                 placeholder="كلمة التلميح..."
                 maxLength={28}
                 autoComplete="off"
-                className="w-full min-h-[42px] sm:min-h-[44px] px-3 sm:px-4 rounded-xl bg-[#0A0D13] border border-white/15 focus:border-amber-400 focus:outline-none text-sm font-display font-bold text-white placeholder:text-slate-500"
+                className="w-full min-h-[42px] sm:min-h-[44px] px-3 sm:px-4 rounded-xl bg-[#16191F] border border-white/[0.12] focus:border-amber-400/70 focus:outline-none text-sm font-display font-bold text-[#ECEEF2] placeholder:text-[#8B93A2]"
               />
             </div>
 
@@ -1279,7 +1275,7 @@ export function CodenamesBoard({
                 }}
                 aria-expanded={countPickerOpen}
                 aria-label="اختيار عدد التلميح"
-                className="min-h-[42px] sm:min-h-[44px] min-w-[50px] sm:min-w-[66px] px-2 sm:px-2.5 rounded-xl bg-[#0A0D13] border border-amber-400/45 hover:border-amber-300 text-amber-200 font-mono font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-1 cursor-pointer"
+                className="min-h-[42px] sm:min-h-[44px] min-w-[50px] sm:min-w-[66px] px-2 sm:px-2.5 rounded-xl bg-[#16191F] border border-amber-400/40 hover:border-amber-300/70 text-amber-200 font-mono font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-1 cursor-pointer"
               >
                 <span>{formatClueCount(clueCount)}</span>
                 <ChevronDown className="w-3.5 h-3.5 opacity-80" />
@@ -1292,9 +1288,9 @@ export function CodenamesBoard({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 6, scale: 0.96 }}
                     transition={{ duration: 0.14 }}
-                    className="absolute bottom-full -left-14 sm:left-0 mb-2 z-40 w-[min(272px,calc(100vw-24px))] rounded-2xl bg-[#181B25] border border-white/15 p-3 shadow-2xl space-y-2.5"
+                    className="absolute bottom-full -left-14 sm:left-0 mb-2 z-40 w-[min(272px,calc(100vw-24px))] rounded-2xl bg-[#222630] border border-white/[0.12] p-3 shadow-2xl space-y-2.5"
                   >
-                    <p className="text-[11px] font-display font-bold text-slate-300">
+                    <p className="text-[11px] font-display font-bold text-[#B4BAC6]">
                       عدد البطاقات المرتبطة بالتلميح
                     </p>
                     <div className="grid grid-cols-5 gap-1.5">
@@ -1310,7 +1306,7 @@ export function CodenamesBoard({
                           className={`min-h-[38px] rounded-xl font-mono font-extrabold text-sm transition-colors cursor-pointer ${
                             clueCount === num
                               ? 'bg-amber-400 text-slate-950'
-                              : 'bg-[#0E1118] text-slate-100 hover:bg-white/10 border border-white/10'
+                              : 'bg-[#16191F] text-[#ECEEF2] hover:bg-white/[0.08] border border-white/[0.08]'
                           }`}
                         >
                           {num}
@@ -1318,7 +1314,7 @@ export function CodenamesBoard({
                       ))}
                     </div>
 
-                    <div className="grid grid-cols-1 gap-1.5 pt-1.5 border-t border-white/10">
+                    <div className="grid grid-cols-1 gap-1.5 pt-1.5 border-t border-white/[0.08]">
                       <button
                         type="button"
                         onClick={() => {
@@ -1329,15 +1325,15 @@ export function CodenamesBoard({
                         className={`w-full rounded-xl px-2.5 py-2 text-right border transition-colors flex items-center gap-2 cursor-pointer ${
                           clueCount === 0
                             ? 'bg-amber-400/20 border-amber-400 text-amber-100'
-                            : 'bg-[#0E1118] border-white/10 hover:border-amber-400/40 text-slate-200'
+                            : 'bg-[#16191F] border-white/[0.08] hover:border-amber-400/40 text-[#ECEEF2]'
                         }`}
                       >
                         <span className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-300 font-mono font-extrabold text-sm flex items-center justify-center shrink-0">
                           0
                         </span>
                         <span className="text-[11px] leading-snug">
-                          <strong className="block text-white">صفر (استبعاد)</strong>
-                          <span className="text-slate-400">
+                          <strong className="block text-[#ECEEF2]">صفر (استبعاد)</strong>
+                          <span className="text-[#8B93A2]">
                             لا بطاقات لفريقك مرتبطة بها · تخمين حر
                           </span>
                         </span>
@@ -1353,15 +1349,15 @@ export function CodenamesBoard({
                         className={`w-full rounded-xl px-2.5 py-2 text-right border transition-colors flex items-center gap-2 cursor-pointer ${
                           clueCount === CODENAMES_UNLIMITED_CLUE_COUNT
                             ? 'bg-sky-400/20 border-sky-400 text-sky-100'
-                            : 'bg-[#0E1118] border-white/10 hover:border-sky-400/40 text-slate-200'
+                            : 'bg-[#16191F] border-white/[0.08] hover:border-sky-400/40 text-[#ECEEF2]'
                         }`}
                       >
                         <span className="w-7 h-7 rounded-lg bg-sky-500/20 text-sky-300 font-mono font-extrabold text-sm flex items-center justify-center shrink-0">
                           <InfinityIcon className="w-4 h-4" />
                         </span>
                         <span className="text-[11px] leading-snug">
-                          <strong className="block text-white">لانهائي (∞)</strong>
-                          <span className="text-slate-400">
+                          <strong className="block text-[#ECEEF2]">لانهائي (∞)</strong>
+                          <span className="text-[#8B93A2]">
                             تخمينات غير محدودة حتى الخطأ أو إنهاء الدور
                           </span>
                         </span>
@@ -1376,8 +1372,8 @@ export function CodenamesBoard({
               type="submit"
               className={`min-h-[42px] sm:min-h-[44px] px-3 sm:px-5 rounded-xl font-display font-extrabold text-xs sm:text-sm text-white inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
                 isRedTurn
-                  ? 'bg-[#DC2626] hover:bg-[#EF4444]'
-                  : 'bg-[#0284C7] hover:bg-[#0EA5E9]'
+                  ? 'bg-[#B83842] hover:bg-[#C9444F] active:bg-[#9F2E37]'
+                  : 'bg-[#227DB2] hover:bg-[#2E8EC4]'
               }`}
             >
               <Send className="w-4 h-4 shrink-0" />
@@ -1393,23 +1389,23 @@ export function CodenamesBoard({
                 <button
                   type="button"
                   onClick={() => handleConfirmCard(focusedSuggestedCard.index)}
-                  className="flex-1 sm:flex-none min-h-[44px] px-3.5 sm:px-5 rounded-xl bg-[#46D32A] hover:bg-[#58E83C] text-slate-950 font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
+                  className="flex-1 sm:flex-none min-h-[44px] px-3.5 sm:px-5 rounded-xl bg-[#2FA85A] hover:bg-[#38B865] text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-sm shadow-black/25 transition-colors cursor-pointer"
                 >
                   <Pointer className="w-4 h-4 stroke-[2.5] shrink-0" />
                   <span className="truncate">
                     تأكيد كشف «{focusedSuggestedCard.word}»
                   </span>
                 </button>
-                <span className="hidden md:inline text-xs text-slate-400 truncate">
+                <span className="hidden md:inline text-xs text-[#8B93A2] truncate">
                   أو اضغط على العلامة الخضراء على أي بطاقة مقترحة
                 </span>
               </div>
             ) : (
-              <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm text-slate-200">
+              <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm text-[#ECEEF2]">
                 <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
                 <span className="truncate font-semibold">
                   اضغط على بطاقة لاقتراحها أمام فريقك ثم اضغط{' '}
-                  <strong className="text-[#46D32A]">العلامة الخضراء</strong> لقلبها
+                  <strong className="text-emerald-400">العلامة الخضراء</strong> لقلبها
                   {activeClueUnlimited
                     ? ' · تخمين مفتوح'
                     : ` · متبقٍ ${game.guessesRemaining}`}
@@ -1421,7 +1417,7 @@ export function CodenamesBoard({
               <button
                 type="button"
                 onClick={() => onEndTurn(false)}
-                className="min-h-[44px] px-3.5 sm:px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 font-display font-extrabold text-xs inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+                className="min-h-[44px] px-3.5 sm:px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 font-display font-extrabold text-xs inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
               >
                 <Square className="w-3.5 h-3.5" />
                 <span>إنهاء الدور</span>
@@ -1460,17 +1456,17 @@ export function CodenamesBoard({
               exit={{ opacity: 0, y: 20 }}
               transition={{ duration: 0.18 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md max-h-[78dvh] rounded-3xl bg-[#15171E] border border-white/15 shadow-2xl flex flex-col overflow-hidden"
+              className="w-full max-w-md max-h-[78dvh] rounded-3xl bg-[#1B1E26] border border-white/[0.12] shadow-2xl flex flex-col overflow-hidden"
             >
-              <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-white/[0.08]">
+              <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-white/[0.08] bg-[#222630]/60">
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setMobileDrawerOpen('teams')}
                     className={`min-h-[34px] px-3 rounded-xl text-xs font-display font-bold cursor-pointer ${
                       mobileDrawerOpen === 'teams'
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-[#0F1117] text-slate-300'
+                        ? 'bg-[#B83842] text-white'
+                        : 'bg-[#16191F] text-[#B4BAC6] border border-white/[0.08]'
                     }`}
                   >
                     الفرق والأدوار
@@ -1480,8 +1476,8 @@ export function CodenamesBoard({
                     onClick={() => setMobileDrawerOpen('log')}
                     className={`min-h-[34px] px-3 rounded-xl text-xs font-display font-bold cursor-pointer ${
                       mobileDrawerOpen === 'log'
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-[#0F1117] text-slate-300'
+                        ? 'bg-[#B83842] text-white'
+                        : 'bg-[#16191F] text-[#B4BAC6] border border-white/[0.08]'
                     }`}
                   >
                     سجل اللعبة ({gameLog.length})
@@ -1491,7 +1487,7 @@ export function CodenamesBoard({
                   type="button"
                   onClick={() => setMobileDrawerOpen(null)}
                   aria-label="إغلاق"
-                  className="min-h-[36px] min-w-[36px] rounded-xl text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+                  className="min-h-[36px] min-w-[36px] rounded-xl text-[#8B93A2] hover:text-[#ECEEF2] flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1503,15 +1499,15 @@ export function CodenamesBoard({
                     {renderTeamSidePanels('blue', true)}
                     {renderTeamSidePanels('red', true)}
                     {roster.spectators.length > 0 && (
-                      <div className="sm:col-span-2 rounded-2xl bg-[#10131A] border border-white/[0.08] p-3 space-y-1.5">
-                        <p className="text-xs font-bold text-slate-400">
+                      <div className="sm:col-span-2 rounded-2xl bg-[#16191F] border border-white/[0.08] p-3 space-y-1.5">
+                        <p className="text-xs font-bold text-[#8B93A2]">
                           المشاهدون ({roster.spectators.length})
                         </p>
                         <div className="flex flex-wrap gap-1.5">
                           {roster.spectators.map((p) => (
                             <span
                               key={p.id}
-                              className="rounded-lg bg-black/30 px-2.5 py-1 text-xs text-slate-200"
+                              className="rounded-lg bg-[#222630] px-2.5 py-1 text-xs text-[#ECEEF2]"
                             >
                               {p.name}
                             </span>
@@ -1521,7 +1517,7 @@ export function CodenamesBoard({
                     )}
                   </div>
                 ) : gameLog.length === 0 ? (
-                  <p className="text-xs text-slate-400 text-center py-8">
+                  <p className="text-xs text-[#8B93A2] text-center py-8">
                     لم تُرسل تلميحات أو تُكشف بطاقات بعد.
                   </p>
                 ) : (
@@ -1529,7 +1525,7 @@ export function CodenamesBoard({
                     {gameLog.map((entry) => (
                       <div
                         key={entry.id}
-                        className="rounded-xl bg-[#10131A] border border-white/[0.08] px-3 py-2 text-xs text-slate-200 leading-relaxed"
+                        className="rounded-xl bg-[#16191F] border border-white/[0.08] px-3 py-2 text-xs text-[#ECEEF2] leading-relaxed"
                       >
                         {entry.message}
                       </div>

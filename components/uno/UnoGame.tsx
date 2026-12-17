@@ -352,7 +352,7 @@ const OpponentSeatCard = memo(function OpponentSeatCard({
         isWaitingSpectator
           ? 'bg-[#0E1320]/75 border-dashed border-sky-400/35 opacity-80'
           : isVulnerable
-            ? 'bg-red-500/20 border-red-400/75 shadow-md shadow-red-600/20'
+            ? 'bg-red-500/20 border-red-400/75 shadow-md shadow-black/25'
             : isTheirTurn
               ? 'bg-[#181E32]/95 border-amber-300/85 shadow-md shadow-amber-400/20'
               : isOffline
@@ -483,14 +483,14 @@ const OpponentSeatCard = memo(function OpponentSeatCard({
           type="button"
           disabled={isActionBusy}
           onClick={() => onCatch(playerId)}
-          className="w-full min-h-[24px] sm:min-h-[28px] px-1 sm:px-1.5 py-0.5 rounded-lg sm:rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-[9.5px] sm:text-[11px] inline-flex items-center justify-center gap-0.5 sm:gap-1 shadow cursor-pointer"
+          className="w-full min-h-[24px] sm:min-h-[28px] px-1 sm:px-1.5 py-0.5 rounded-lg sm:rounded-xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-extrabold text-[9.5px] sm:text-[11px] inline-flex items-center justify-center gap-0.5 sm:gap-1 shadow cursor-pointer"
         >
           <AlertTriangle className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
           <span>كشف +2</span>
         </button>
       ) : hasUnoSafe ? (
         <div className="flex items-center justify-center gap-1 min-h-[16px]">
-          <span className="px-1.5 py-0.5 rounded-md bg-[#C81E2B] text-white font-display font-black text-[9px] leading-none shadow-sm">
+          <span className="px-1.5 py-0.5 rounded-md bg-[#B83842] text-white font-display font-black text-[9px] leading-none shadow-sm">
             أونو!
           </span>
           {isTheirTurn && !isSide && (
@@ -730,7 +730,7 @@ const UnoTurnDock = memo(function UnoTurnDock({
             whileTap={{ scale: 0.95 }}
             disabled={isActionBusy}
             onClick={onPressUno}
-            className="min-h-[30px] sm:min-h-[36px] px-2.5 sm:px-3.5 rounded-lg sm:rounded-xl bg-gradient-to-l from-[#E12D39] via-[#C81E2B] to-[#F59E0B] hover:brightness-110 text-white font-display font-black text-[11px] sm:text-xs inline-flex items-center gap-1 shadow-md shadow-red-600/35 border border-amber-200/60 cursor-pointer"
+            className="min-h-[30px] sm:min-h-[36px] px-2.5 sm:px-3.5 rounded-lg sm:rounded-xl bg-gradient-to-l from-[#C9444F] via-[#B83842] to-[#F59E0B] hover:brightness-110 text-white font-display font-black text-[11px] sm:text-xs inline-flex items-center gap-1 shadow-md shadow-black/25 border border-amber-200/60 cursor-pointer"
           >
             <Hand className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
             <span>أونو!</span>
@@ -763,7 +763,7 @@ const UnoTurnDock = memo(function UnoTurnDock({
             onClick={onDrawFromPile}
             className={`min-h-[30px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-lg sm:rounded-xl font-display font-extrabold text-[11px] sm:text-xs inline-flex items-center gap-1 transition-colors cursor-pointer ${
               pendingDrawCount > 0
-                ? 'bg-[#C81E2B] hover:bg-[#DC2626] text-white shadow'
+                ? 'bg-[#B83842] hover:bg-[#DC2626] text-white shadow'
                 : hasPlayableCard
                   ? 'bg-white/[0.07] hover:bg-white/[0.14] border border-white/12 text-zinc-100'
                   : 'bg-amber-400 hover:bg-amber-300 text-[#0B0C10] shadow-md shadow-amber-500/25'
@@ -1889,7 +1889,7 @@ export function UnoGame({
         <motion.section
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-7 space-y-5"
+          className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 sm:p-7 space-y-5"
         >
           <div className="text-center space-y-2">
             <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/35 text-amber-300 mx-auto">
@@ -1919,8 +1919,8 @@ export function UnoGame({
                     wonThisRound
                       ? 'bg-amber-400/12 border-amber-400/45'
                       : isSelf
-                        ? 'bg-[#C81E2B]/12 border-[#E12D39]/35'
-                        : 'bg-[#0F1117] border-white/[0.06]'
+                        ? 'bg-[#B83842]/12 border-[#C9444F]/35'
+                        : 'bg-[#16191F] border-white/[0.06]'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -1963,7 +1963,7 @@ export function UnoGame({
                   type="button"
                   disabled={isActionBusy}
                   onClick={() => void runAction(() => onNextRound())}
-                  className="min-h-[46px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-[#C81E2B]/25 cursor-pointer"
+                  className="min-h-[46px] px-6 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-sm shadow-black/25 cursor-pointer"
                 >
                   <span>بدء الجولة {game.roundNumber + 1}</span>
                   <ArrowLeft className="w-4 h-4" />
@@ -1974,7 +1974,7 @@ export function UnoGame({
                     sound.click();
                     void onReturnToLobby();
                   }}
-                  className="min-h-[46px] px-6 rounded-2xl bg-[#0F1117] border border-white/12 hover:border-white/25 text-zinc-100 font-display font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+                  className="min-h-[46px] px-6 rounded-2xl bg-[#16191F] border border-white/12 hover:border-white/25 text-zinc-100 font-display font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <ArrowRight className="w-4 h-4" />
                   <span>العودة للّوبي</span>
@@ -2072,9 +2072,9 @@ export function UnoGame({
   return (
     <div className="w-full max-w-5xl mx-auto flex-1 min-h-0 flex flex-col px-1.5 sm:px-5 py-1 sm:py-2 gap-1 sm:gap-2">
       {/* Slim Top Status Bar — Global Table Info Only (Turn & Timer Unified in Bottom Dock) */}
-      <section className="shrink-0 rounded-xl sm:rounded-2xl bg-[#15171E] border border-white/[0.08] px-2 sm:px-4 py-1 sm:py-1.5 flex items-center justify-between gap-1.5">
+      <section className="shrink-0 rounded-xl sm:rounded-2xl bg-[#1B1E26] border border-white/[0.08] px-2 sm:px-4 py-1 sm:py-1.5 flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-1 sm:gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1 rounded-lg sm:rounded-xl bg-[#C81E2B]/18 border border-[#E12D39]/40 px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10.5px] sm:text-xs font-display font-black text-red-200 tabular-nums shrink-0">
+          <span className="inline-flex items-center gap-1 rounded-lg sm:rounded-xl bg-[#B83842]/18 border border-[#C9444F]/40 px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10.5px] sm:text-xs font-display font-black text-red-200 tabular-nums shrink-0">
             <span>UNO</span>
             <span className="opacity-65">·</span>
             <span>
@@ -2096,7 +2096,7 @@ export function UnoGame({
 
           {/* Direction Indicator */}
           <div
-            className="inline-flex items-center gap-1 rounded-lg sm:rounded-xl bg-[#0F1117] border border-white/10 px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10.5px] sm:text-xs font-semibold text-zinc-200 shrink-0"
+            className="inline-flex items-center gap-1 rounded-lg sm:rounded-xl bg-[#16191F] border border-white/10 px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10.5px] sm:text-xs font-semibold text-zinc-200 shrink-0"
             title={game.direction === 1 ? 'مع عقارب الساعة' : 'عكس عقارب الساعة'}
           >
             {game.direction === 1 ? (
@@ -2136,7 +2136,7 @@ export function UnoGame({
               </span>
             </div>
           )}
-          <span className="inline-flex items-center gap-1 rounded-lg sm:rounded-xl bg-[#0F1117] border border-white/10 px-2 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-bold text-zinc-300 shrink-0">
+          <span className="inline-flex items-center gap-1 rounded-lg sm:rounded-xl bg-[#16191F] border border-white/10 px-2 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-bold text-zinc-300 shrink-0">
             <Users className="w-3 h-3 text-zinc-400 shrink-0" />
             <span className="font-mono tabular-nums">{activeTurnOrder.length}</span>
             <span className="hidden sm:inline text-zinc-400 font-medium">مشاركين</span>

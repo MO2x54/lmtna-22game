@@ -201,14 +201,14 @@ export function CodenamesSettingsModal({
             aria-modal="true"
             aria-label="إعدادات كود نيمز"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[88svh] overflow-y-auto rounded-3xl bg-[#15171E] border border-white/15 shadow-2xl shadow-black/60 p-4 sm:p-5 space-y-4"
+            className="w-full max-w-md max-h-[88svh] overflow-y-auto rounded-3xl bg-[#1B1E26] border border-white/[0.12] shadow-2xl shadow-black/50 p-4 sm:p-5 space-y-4"
           >
             {/* Header + Segmented Tabs */}
             <div className="flex items-center justify-between gap-2">
               <div
                 role="tablist"
                 aria-label="أقسام الإعدادات"
-                className="flex-1 grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#0F1117] border border-white/[0.08]"
+                className="flex-1 grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#16191F] border border-white/[0.08]"
               >
                 <button
                   type="button"
@@ -269,7 +269,7 @@ export function CodenamesSettingsModal({
                 type="button"
                 onClick={onClose}
                 aria-label="إغلاق"
-                className="w-9 h-9 rounded-xl bg-[#0F1117] border border-white/10 hover:border-white/25 text-slate-300 hover:text-white inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-xl bg-[#16191F] border border-white/[0.1] hover:border-white/[0.2] text-[#B4BAC6] hover:text-[#ECEEF2] inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -279,7 +279,7 @@ export function CodenamesSettingsModal({
             {activeTab === 'admin' && (
               <div className="space-y-4">
                 {/* Players in the room box */}
-                <div className="rounded-2xl bg-[#090A0E] border border-white/[0.08] p-3.5 space-y-3">
+                <div className="rounded-2xl bg-[#16191F] border border-white/[0.08] p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="font-display font-bold text-sm text-white flex items-center gap-1.5">
                       <Users className="w-4 h-4 text-amber-400" />
@@ -311,7 +311,7 @@ export function CodenamesSettingsModal({
                           className={`group flex flex-col items-center gap-1 p-2 rounded-2xl border transition-all min-w-[72px] ${
                             isSelected
                               ? 'bg-amber-400/15 border-amber-400/60'
-                              : 'bg-[#15171E]/80 border-white/[0.07] hover:border-white/20'
+                              : 'bg-[#1B1E26]/80 border-white/[0.07] hover:border-white/20'
                           } ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
                         >
                           <div className="relative">
@@ -323,7 +323,7 @@ export function CodenamesSettingsModal({
                             {p.id === hostId && (
                               <span
                                 title="صاحب الغرفة"
-                                className="absolute -top-1.5 -right-1 w-5 h-5 rounded-full bg-[#C81E2B] text-white flex items-center justify-center shadow"
+                                className="absolute -top-1.5 -right-1 w-5 h-5 rounded-full bg-[#B83842] text-white flex items-center justify-center shadow"
                               >
                                 <Crown className="w-3 h-3" />
                               </span>
@@ -400,19 +400,19 @@ export function CodenamesSettingsModal({
                 </div>
 
                 {/* Separate Clue Timer & Guessing Timer Controls */}
-                <div className="rounded-2xl bg-[#090A0E] border border-white/[0.08] p-3.5 space-y-3">
+                <div className="rounded-2xl bg-[#16191F] border border-white/[0.08] p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display font-bold text-sm text-white flex items-center gap-1.5">
+                    <h3 className="font-display font-bold text-sm text-[#ECEEF2] flex items-center gap-1.5">
                       <Clock className="w-4 h-4 text-amber-400" />
                       <span>إعدادات الوقت (المؤقتات)</span>
                     </h3>
                     {!isHost && (
-                      <span className="text-[10px] text-slate-400">لصاحب الغرفة</span>
+                      <span className="text-[10px] text-[#8B93A2]">لصاحب الغرفة</span>
                     )}
                   </div>
 
                   {/* 1. Clue Timer */}
-                  <div className="rounded-xl bg-[#131620] border border-white/[0.07] p-2.5 space-y-2.5">
+                  <div className="rounded-xl bg-[#1B1E26] border border-white/[0.08] p-2.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-xs font-display font-bold text-white">
@@ -466,7 +466,7 @@ export function CodenamesSettingsModal({
                                 className={`min-h-[30px] rounded-lg text-[11px] font-mono font-bold tabular-nums transition-colors ${
                                   active
                                     ? 'bg-amber-400 text-slate-950'
-                                    : 'bg-[#0B0D14] text-slate-300 border border-white/10 hover:border-white/25'
+                                    : 'bg-[#16191F] text-slate-300 border border-white/10 hover:border-white/25'
                                 } ${isHost ? 'cursor-pointer' : 'opacity-60'}`}
                               >
                                 {sec}ث
@@ -490,7 +490,7 @@ export function CodenamesSettingsModal({
                                   });
                                 }}
                                 aria-label="إنقاص 5 ثوان"
-                                className="w-7 h-7 rounded-lg bg-[#0B0D14] border border-white/15 hover:border-amber-400 text-white flex items-center justify-center cursor-pointer"
+                                className="w-7 h-7 rounded-lg bg-[#16191F] border border-white/15 hover:border-amber-400 text-white flex items-center justify-center cursor-pointer"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
@@ -509,7 +509,7 @@ export function CodenamesSettingsModal({
                                   });
                                 }}
                                 aria-label="زيادة 5 ثوان"
-                                className="w-7 h-7 rounded-lg bg-[#0B0D14] border border-white/15 hover:border-amber-400 text-white flex items-center justify-center cursor-pointer"
+                                className="w-7 h-7 rounded-lg bg-[#16191F] border border-white/15 hover:border-amber-400 text-white flex items-center justify-center cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
@@ -521,7 +521,7 @@ export function CodenamesSettingsModal({
                   </div>
 
                   {/* 2. Guessing Timer */}
-                  <div className="rounded-xl bg-[#131620] border border-white/[0.07] p-2.5 space-y-2.5">
+                  <div className="rounded-xl bg-[#1B1E26] border border-white/[0.08] p-2.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-xs font-display font-bold text-white">
@@ -575,7 +575,7 @@ export function CodenamesSettingsModal({
                                 className={`min-h-[30px] rounded-lg text-[11px] font-mono font-bold tabular-nums transition-colors ${
                                   active
                                     ? 'bg-sky-400 text-slate-950'
-                                    : 'bg-[#0B0D14] text-slate-300 border border-white/10 hover:border-white/25'
+                                    : 'bg-[#16191F] text-slate-300 border border-white/10 hover:border-white/25'
                                 } ${isHost ? 'cursor-pointer' : 'opacity-60'}`}
                               >
                                 {sec}ث
@@ -599,7 +599,7 @@ export function CodenamesSettingsModal({
                                   });
                                 }}
                                 aria-label="إنقاص 5 ثوان"
-                                className="w-7 h-7 rounded-lg bg-[#0B0D14] border border-white/15 hover:border-sky-400 text-white flex items-center justify-center cursor-pointer"
+                                className="w-7 h-7 rounded-lg bg-[#16191F] border border-white/15 hover:border-sky-400 text-white flex items-center justify-center cursor-pointer"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
@@ -618,7 +618,7 @@ export function CodenamesSettingsModal({
                                   });
                                 }}
                                 aria-label="زيادة 5 ثوان"
-                                className="w-7 h-7 rounded-lg bg-[#0B0D14] border border-white/15 hover:border-sky-400 text-white flex items-center justify-center cursor-pointer"
+                                className="w-7 h-7 rounded-lg bg-[#16191F] border border-white/15 hover:border-sky-400 text-white flex items-center justify-center cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
@@ -632,7 +632,7 @@ export function CodenamesSettingsModal({
 
                 {/* Bonus Guess (+1) & Lock Teams Switches */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-[#0F1117] border border-white/[0.08]">
+                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-[#16191F] border border-white/[0.08]">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
                       <div className="min-w-0">
@@ -666,7 +666,7 @@ export function CodenamesSettingsModal({
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-[#0F1117] border border-white/[0.08]">
+                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-[#16191F] border border-white/[0.08]">
                     <div className="flex items-center gap-2.5 min-w-0">
                       {settings.teamsLocked ? (
                         <Lock className="w-4 h-4 text-amber-400 shrink-0" />
@@ -715,7 +715,7 @@ export function CodenamesSettingsModal({
                           sound.click();
                           onResetTeams();
                         }}
-                        className="min-h-[40px] px-3 rounded-2xl bg-[#0F1117] border border-white/20 hover:border-amber-400/50 text-white font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        className="min-h-[40px] px-3 rounded-2xl bg-[#16191F] border border-white/20 hover:border-amber-400/50 text-white font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Eye className="w-3.5 h-3.5 text-slate-300" />
                         <span>تصفير الفرق</span>
@@ -727,7 +727,7 @@ export function CodenamesSettingsModal({
                           sound.click();
                           onShuffleTeams();
                         }}
-                        className="min-h-[40px] px-3 rounded-2xl bg-[#0F1117] border border-white/20 hover:border-amber-400/50 text-white font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        className="min-h-[40px] px-3 rounded-2xl bg-[#16191F] border border-white/20 hover:border-amber-400/50 text-white font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Shuffle className="w-3.5 h-3.5 text-amber-400" />
                         <span>توزيع عشوائي</span>
@@ -751,7 +751,7 @@ export function CodenamesSettingsModal({
 
                     {/* Confirm Table Reset */}
                     {confirmResetTable ? (
-                      <div className="rounded-2xl bg-rose-950/50 border border-rose-400/45 p-3 space-y-2.5 text-center">
+                      <div className="rounded-2xl bg-[#B83842]/16 border border-[#C9444F]/45 p-3 space-y-2.5 text-center">
                         <p className="text-xs font-semibold text-rose-100">
                           هل تريد إعادة ضبط الطاولة والعودة لإعدادات الجولة الجديدة؟
                         </p>
@@ -764,14 +764,14 @@ export function CodenamesSettingsModal({
                               setConfirmResetTable(false);
                               onClose();
                             }}
-                            className="min-h-[38px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-display font-bold text-xs cursor-pointer transition-colors"
+                            className="min-h-[38px] rounded-xl bg-[#B83842] hover:bg-[#C9444F] active:bg-[#9F2E37] text-white font-display font-bold text-xs cursor-pointer transition-colors"
                           >
                             نعم، أعد الضبط
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmResetTable(false)}
-                            className="min-h-[38px] rounded-xl bg-[#0F1117] border border-white/15 text-slate-200 font-display font-bold text-xs cursor-pointer hover:bg-white/[0.06] transition-colors"
+                            className="min-h-[38px] rounded-xl bg-[#16191F] border border-white/[0.12] text-[#ECEEF2] font-display font-bold text-xs cursor-pointer hover:bg-[#222630] transition-colors"
                           >
                             إلغاء
                           </button>
@@ -784,7 +784,7 @@ export function CodenamesSettingsModal({
                           sound.click();
                           setConfirmResetTable(true);
                         }}
-                        className="w-full min-h-[42px] rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-rose-950/40 transition-colors cursor-pointer"
+                        className="w-full min-h-[42px] rounded-2xl bg-[#B83842] hover:bg-[#C9444F] active:bg-[#9F2E37] text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-sm shadow-black/25 transition-colors cursor-pointer"
                       >
                         <RotateCcw className="w-4 h-4" />
                         <span>إعادة ضبط الطاولة</span>
@@ -792,7 +792,7 @@ export function CodenamesSettingsModal({
                     )}
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-400 text-center bg-[#0F1117] border border-white/[0.07] rounded-2xl py-3 px-4">
+                  <p className="text-xs text-[#8B93A2] text-center bg-[#16191F] border border-white/[0.08] rounded-2xl py-3 px-4">
                     إجراءات إدارة الطاولة وتعديل المؤقتات متاحة لصاحب الغرفة فقط.
                   </p>
                 )}
@@ -814,7 +814,7 @@ export function CodenamesSettingsModal({
                       {isHost && (
                         <span
                           title="صاحب الغرفة"
-                          className="absolute -top-1.5 -right-1 w-6 h-6 rounded-full bg-[#C81E2B] text-white flex items-center justify-center shadow"
+                          className="absolute -top-1.5 -right-1 w-6 h-6 rounded-full bg-[#B83842] text-white flex items-center justify-center shadow"
                         >
                           <Crown className="w-3.5 h-3.5" />
                         </span>
@@ -828,13 +828,13 @@ export function CodenamesSettingsModal({
                           }}
                           title="تغيير الشخصية"
                           aria-label="تغيير الشخصية"
-                          className="absolute -bottom-1 -left-1 w-7 h-7 rounded-full bg-[#0F1117] border border-white/25 hover:border-amber-400 text-white flex items-center justify-center shadow cursor-pointer transition-colors"
+                          className="absolute -bottom-1 -left-1 w-7 h-7 rounded-full bg-[#16191F] border border-white/25 hover:border-amber-400 text-[#ECEEF2] flex items-center justify-center shadow cursor-pointer transition-colors"
                         >
                           <ImageIcon className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
-                    <span className="px-2 py-0.5 rounded-lg bg-rose-900/70 border border-rose-400/25 text-[11px] font-bold text-white max-w-[78px] truncate">
+                    <span className="px-2 py-0.5 rounded-lg bg-[#222630] border border-white/[0.1] text-[11px] font-bold text-[#ECEEF2] max-w-[78px] truncate">
                       {currentPlayer?.name ?? 'لاعب'}
                     </span>
                   </div>
@@ -842,7 +842,7 @@ export function CodenamesSettingsModal({
                   <div className="flex-1 min-w-0 space-y-1.5">
                     <label
                       htmlFor="codenames-nickname-input"
-                      className="block text-xs font-display font-bold text-slate-200"
+                      className="block text-xs font-display font-bold text-[#B4BAC6]"
                     >
                       الاسم المستعار
                     </label>
@@ -865,7 +865,7 @@ export function CodenamesSettingsModal({
                           if (e.key === 'Enter') handleSaveNickname();
                         }}
                         placeholder="اكتب اسمك..."
-                        className="flex-1 min-w-0 min-h-[42px] px-3 rounded-xl bg-[#0F1117] border border-white/15 focus:border-red-500 text-white text-sm font-semibold outline-none transition-colors"
+                        className="flex-1 min-w-0 min-h-[42px] px-3 rounded-xl bg-[#16191F] border border-white/[0.12] focus:border-[#C9444F]/70 text-[#ECEEF2] text-sm font-semibold outline-none transition-colors"
                       />
                       {onUpdatePlayerName && (
                         <button
@@ -875,7 +875,7 @@ export function CodenamesSettingsModal({
                             nickname.trim() === (currentPlayer?.name ?? '')
                           }
                           onClick={handleSaveNickname}
-                          className="min-h-[42px] px-3 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-40 text-white font-display font-bold text-xs shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                          className="min-h-[42px] px-3 rounded-xl bg-[#B83842] hover:bg-[#C9444F] active:bg-[#9F2E37] disabled:opacity-40 text-white font-display font-bold text-xs shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed"
                         >
                           {nameSaved ? <Check className="w-4 h-4" /> : 'حفظ'}
                         </button>
@@ -891,7 +891,7 @@ export function CodenamesSettingsModal({
 
                 {/* Inline Avatar Picker */}
                 {avatarPickerOpen && onUpdatePlayerAvatar && (
-                  <div className="rounded-2xl bg-[#090A0E] border border-white/[0.08] p-3 space-y-2">
+                  <div className="rounded-2xl bg-[#16191F] border border-white/[0.08] p-3 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-slate-300">اختر شخصيتك</span>
                       <button
@@ -922,7 +922,7 @@ export function CodenamesSettingsModal({
                                 ? 'bg-amber-400/20 border-amber-400 scale-105'
                                 : taken
                                   ? 'bg-white/[0.02] border-white/[0.04] opacity-30 cursor-not-allowed'
-                                  : 'bg-[#15171E] border-white/[0.08] hover:border-white/30 cursor-pointer'
+                                  : 'bg-[#1B1E26] border-white/[0.08] hover:border-white/30 cursor-pointer'
                             }`}
                           >
                             {av.emoji}
@@ -934,7 +934,7 @@ export function CodenamesSettingsModal({
                 )}
 
                 {/* Assign Role Panel */}
-                <div className="rounded-2xl bg-[#090A0E] border border-white/[0.08] p-3.5 space-y-3">
+                <div className="rounded-2xl bg-[#16191F] border border-white/[0.08] p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="font-display font-bold text-sm text-white">
                       تغيير الدور
@@ -1031,7 +1031,7 @@ export function CodenamesSettingsModal({
                 {/* Leave Match / Return to Lobby CTA */}
                 <div className="flex justify-center pt-1">
                   {confirmLeaveMatch ? (
-                    <div className="w-full rounded-2xl bg-rose-950/50 border border-rose-400/45 p-3 space-y-2 text-center">
+                    <div className="w-full rounded-2xl bg-[#B83842]/16 border border-[#C9444F]/45 p-3 space-y-2 text-center">
                       <p className="text-xs font-semibold text-rose-100">
                         {isHost
                           ? 'هل تريد إنهاء مباراة كود نيمز والعودة للوبي الغرفة؟'
@@ -1050,14 +1050,14 @@ export function CodenamesSettingsModal({
                               onLeaveRoom();
                             }
                           }}
-                          className="min-h-[36px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-display font-bold text-xs cursor-pointer"
+                          className="min-h-[36px] rounded-xl bg-[#B83842] hover:bg-[#C9444F] active:bg-[#9F2E37] text-white font-display font-bold text-xs cursor-pointer"
                         >
                           نعم، تأكيد
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmLeaveMatch(false)}
-                          className="min-h-[36px] rounded-xl bg-[#0F1117] border border-white/15 text-slate-200 font-display font-bold text-xs cursor-pointer"
+                          className="min-h-[36px] rounded-xl bg-[#16191F] border border-white/[0.12] text-[#ECEEF2] font-display font-bold text-xs cursor-pointer"
                         >
                           إلغاء
                         </button>
@@ -1071,7 +1071,7 @@ export function CodenamesSettingsModal({
                           sound.click();
                           setConfirmLeaveMatch(true);
                         }}
-                        className="min-h-[42px] px-7 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-rose-950/40 transition-colors cursor-pointer"
+                        className="min-h-[42px] px-7 rounded-full bg-[#B83842] hover:bg-[#C9444F] active:bg-[#9F2E37] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-sm shadow-black/25 transition-colors cursor-pointer"
                       >
                         <LogOut className="w-4 h-4" />
                         <span>{isHost ? 'العودة للوبي' : 'مغادرة المباراة'}</span>
@@ -1086,7 +1086,7 @@ export function CodenamesSettingsModal({
             {activeTab === 'preferences' && (
               <div className="space-y-3">
                 {/* Sound Effects Toggle */}
-                <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#0F1117] border border-white/[0.08]">
+                <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#16191F] border border-white/[0.08]">
                   <div className="flex items-center gap-2.5 min-w-0">
                     {isMuted ? (
                       <VolumeX className="w-4 h-4 text-slate-400 shrink-0" />
@@ -1120,7 +1120,7 @@ export function CodenamesSettingsModal({
                 </div>
 
                 {/* Colorblind / Accessibility Symbols Toggle */}
-                <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#0F1117] border border-white/[0.08]">
+                <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#16191F] border border-white/[0.08]">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
                     <div className="min-w-0">
@@ -1153,24 +1153,24 @@ export function CodenamesSettingsModal({
                 </div>
 
                 {/* Current Match Settings Summary */}
-                <div className="rounded-2xl bg-[#090A0E] border border-white/[0.07] p-3.5 space-y-2">
+                <div className="rounded-2xl bg-[#16191F] border border-white/[0.07] p-3.5 space-y-2">
                   <h4 className="text-xs font-display font-bold text-slate-300">
                     إعدادات المباراة الحالية
                   </h4>
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="rounded-xl bg-[#15171E] px-3 py-2 border border-white/[0.06]">
+                    <div className="rounded-xl bg-[#1B1E26] px-3 py-2 border border-white/[0.06]">
                       <span className="block text-[10px] text-slate-400">نمط اللعب</span>
                       <span className="font-bold text-white">
                         {settings.mode === 'blitz' ? 'سريع' : 'كلاسيكي'}
                       </span>
                     </div>
-                    <div className="rounded-xl bg-[#15171E] px-3 py-2 border border-white/[0.06]">
+                    <div className="rounded-xl bg-[#1B1E26] px-3 py-2 border border-white/[0.06]">
                       <span className="block text-[10px] text-slate-400">حزمة الكلمات</span>
                       <span className="font-bold text-white truncate block">
                         {getCodenamesWordPackLabel(settings.wordPack)}
                       </span>
                     </div>
-                    <div className="rounded-xl bg-[#15171E] px-3 py-2 border border-white/[0.06]">
+                    <div className="rounded-xl bg-[#1B1E26] px-3 py-2 border border-white/[0.06]">
                       <span className="block text-[10px] text-slate-400">مؤقت التلميح</span>
                       <span className="font-bold text-white tabular-nums">
                         {settings.clueTimerEnabled
@@ -1178,7 +1178,7 @@ export function CodenamesSettingsModal({
                           : 'مغلق'}
                       </span>
                     </div>
-                    <div className="rounded-xl bg-[#15171E] px-3 py-2 border border-white/[0.06]">
+                    <div className="rounded-xl bg-[#1B1E26] px-3 py-2 border border-white/[0.06]">
                       <span className="block text-[10px] text-slate-400">مؤقت التخمين</span>
                       <span className="font-bold text-white tabular-nums">
                         {settings.guessTimerEnabled
@@ -1186,7 +1186,7 @@ export function CodenamesSettingsModal({
                           : 'مغلق'}
                       </span>
                     </div>
-                    <div className="col-span-2 rounded-xl bg-[#15171E] px-3 py-2 border border-white/[0.06] flex items-center justify-between">
+                    <div className="col-span-2 rounded-xl bg-[#1B1E26] px-3 py-2 border border-white/[0.06] flex items-center justify-between">
                       <span className="text-[11px] text-slate-400">التخمين الإضافي (+١)</span>
                       <span className="font-bold text-white">
                         {settings.allowBonusGuess ? 'مفعّل' : 'معطّل'}

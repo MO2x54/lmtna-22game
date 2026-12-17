@@ -534,7 +534,7 @@ export function ReversedWordsGame({
           onReturnToLobby={onReturnToLobby}
         />
 
-        <div className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+        <div className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3">
           <h3 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
             <Trophy className="w-4 h-4 text-amber-400" />
             <span>ملخص السرعة والانتصارات</span>
@@ -550,7 +550,7 @@ export function ReversedWordsGame({
                   className={`rounded-2xl px-3.5 py-2.5 border flex items-center justify-between gap-2.5 ${
                     index === 0 && pts > 0
                       ? 'bg-amber-500/10 border-amber-400/35'
-                      : 'bg-[#0F1117] border-white/[0.07]'
+                      : 'bg-[#16191F] border-white/[0.07]'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -609,13 +609,13 @@ export function ReversedWordsGame({
     >
       {/* Top Round & Timer Bar */}
       <div
-        className={`shrink-0 rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/[0.08] ${
+        className={`shrink-0 rounded-2xl sm:rounded-3xl bg-[#1B1E26] border border-white/[0.08] ${
           isMobilePlaying ? 'p-2.5 sm:p-4 space-y-1.5 sm:space-y-2.5' : 'p-4 sm:p-5 space-y-3'
         }`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-[#C81E2B]/15 border border-[#E12D39]/40 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-[#B83842]/15 border border-[#C9444F]/40 flex items-center justify-center shrink-0">
               <FlipHorizontal2 className="w-4 h-4 sm:w-5 sm:h-5 text-red-400" />
             </div>
             <div className="min-w-0">
@@ -650,21 +650,21 @@ export function ReversedWordsGame({
                   className={`px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl sm:rounded-2xl border text-xs sm:text-sm font-black flex items-center gap-1.5 tabular-nums ${
                     remainingSec <= 5
                       ? 'bg-red-500/20 border-red-400/60 text-red-200 animate-pulse'
-                      : 'bg-[#0F1117] border-white/10 text-white'
+                      : 'bg-[#16191F] border-white/10 text-white'
                   }`}
                 >
                   <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-red-400 shrink-0" />
                   <span>{remainingSec} ث</span>
                 </div>
               ) : (
-                <div className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl sm:rounded-2xl bg-[#0F1117] border border-white/10 text-slate-300 text-xs font-bold flex items-center gap-1.5">
+                <div className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl sm:rounded-2xl bg-[#16191F] border border-white/10 text-slate-300 text-xs font-bold flex items-center gap-1.5">
                   <Zap className="w-3.5 h-3.5 text-amber-400" />
                   <span>وقت مفتوح</span>
                 </div>
               )}
             </div>
           ) : (
-            <div className="px-3.5 py-2 rounded-2xl bg-[#0F1117] border border-white/10 text-xs font-bold text-slate-300 flex items-center gap-2 shrink-0">
+            <div className="px-3.5 py-2 rounded-2xl bg-[#16191F] border border-white/10 text-xs font-bold text-slate-300 flex items-center gap-2 shrink-0">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               <span>نتيجة الجولة</span>
             </div>
@@ -673,14 +673,14 @@ export function ReversedWordsGame({
 
         {/* Countdown Progress Bar */}
         {game.phase === 'playing' && (isRevealing || hasTimer) && (
-          <div className="h-1.5 sm:h-2 rounded-full bg-[#0F1117] overflow-hidden border border-white/[0.05]">
+          <div className="h-1.5 sm:h-2 rounded-full bg-[#16191F] overflow-hidden border border-white/[0.05]">
             <div
               className={`h-full transition-all duration-100 ${
                 isRevealing
                   ? 'bg-amber-400/80'
                   : remainingSec <= 5
                     ? 'bg-red-500'
-                    : 'bg-gradient-to-l from-[#E12D39] to-amber-400'
+                    : 'bg-gradient-to-l from-[#C9444F] to-amber-400'
               }`}
               style={{
                 width: `${
@@ -711,7 +711,7 @@ export function ReversedWordsGame({
         >
           {game.phase === 'playing' ? (
             <div
-              className={`flex-1 min-h-0 rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/[0.08] flex flex-col justify-between ${
+              className={`flex-1 min-h-0 rounded-2xl sm:rounded-3xl bg-[#1B1E26] border border-white/[0.08] flex flex-col justify-between ${
                 isKbOpen
                   ? 'p-2.5 gap-2'
                   : 'p-3 sm:p-6 gap-2.5 sm:gap-5'
@@ -744,7 +744,7 @@ export function ReversedWordsGame({
 
               {/* Single-Letter Sequential Flash Stage -> Pinned Directly Above Keyboard & Input */}
               <div
-                className={`flex-1 min-h-0 rounded-2xl bg-[#0F1117] border border-white/[0.07] flex flex-col items-center justify-center text-center ${
+                className={`flex-1 min-h-0 rounded-2xl bg-[#16191F] border border-white/[0.07] flex flex-col items-center justify-center text-center ${
                   isKbOpen
                     ? 'py-2 px-3 gap-1.5 min-h-[104px]'
                     : 'py-3 sm:py-6 px-3 sm:px-4 gap-2 sm:gap-4 min-h-[132px] sm:min-h-[210px]'
@@ -771,7 +771,7 @@ export function ReversedWordsGame({
 
                       {/* Stationary Dashed Slot Frame holding the Smoothly Fading Letter */}
                       <div
-                        className={`relative rounded-2xl sm:rounded-3xl border border-dashed border-white/10 bg-[#15171E]/40 flex items-center justify-center transition-[width,height] duration-150 ${
+                        className={`relative rounded-2xl sm:rounded-3xl border border-dashed border-white/10 bg-[#1B1E26]/40 flex items-center justify-center transition-[width,height] duration-150 ${
                           isKbOpen
                             ? 'w-20 h-20'
                             : 'w-24 h-24 sm:w-32 sm:h-32'
@@ -920,10 +920,10 @@ export function ReversedWordsGame({
                         !isTypingUnlocked
                           ? 'bg-[#0B0D13] border-white/[0.08] text-slate-500 placeholder:text-slate-500/80 cursor-not-allowed opacity-75 pl-9'
                           : isRevealing
-                            ? 'bg-[#0F1117] border-amber-400/70 ring-1 ring-amber-400/25 text-white placeholder:text-amber-200/80 focus:border-amber-300'
+                            ? 'bg-[#16191F] border-amber-400/70 ring-1 ring-amber-400/25 text-white placeholder:text-amber-200/80 focus:border-amber-300'
                             : feedbackError
-                              ? 'bg-[#0F1117] border-red-500/70 text-white placeholder:text-slate-500 focus:border-red-400'
-                              : 'bg-[#0F1117] border-white/15 text-white placeholder:text-slate-500 focus:border-amber-400'
+                              ? 'bg-[#16191F] border-red-500/70 text-white placeholder:text-slate-500 focus:border-red-400'
+                              : 'bg-[#16191F] border-white/15 text-white placeholder:text-slate-500 focus:border-amber-400'
                       }`}
                     />
                     {!isTypingUnlocked && (
@@ -952,7 +952,7 @@ export function ReversedWordsGame({
                       isRoundSolvedByMe ||
                       !guessText.trim()
                         ? 'bg-white/[0.06] border border-white/[0.08] text-slate-500 cursor-not-allowed'
-                        : 'bg-[#C81E2B] hover:bg-[#DC2626] text-white shadow-lg shadow-red-900/30 cursor-pointer'
+                        : 'bg-[#B83842] hover:bg-[#DC2626] text-white shadow-lg shadow-red-900/30 cursor-pointer'
                     }`}
                   >
                     {isRevealing ? (
@@ -1002,7 +1002,7 @@ export function ReversedWordsGame({
                     {recentWrongPlayerIds.map((attempt) => (
                       <span
                         key={`${attempt.playerId}-${attempt.at}`}
-                        className="px-2 py-0.5 rounded-lg bg-[#0F1117] border border-white/[0.07] text-slate-300"
+                        className="px-2 py-0.5 rounded-lg bg-[#16191F] border border-white/[0.07] text-slate-300"
                       >
                         {playerMap[attempt.playerId]?.name ?? 'لاعب'}: ✗
                       </span>
@@ -1022,7 +1022,7 @@ export function ReversedWordsGame({
                   <button
                     type="button"
                     onClick={() => void onRevealRound(false)}
-                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0F1117] hover:bg-white/[0.06] border border-white/10 text-xs font-bold text-slate-200 transition-colors cursor-pointer shrink-0"
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#16191F] hover:bg-white/[0.06] border border-white/10 text-xs font-bold text-slate-200 transition-colors cursor-pointer shrink-0"
                   >
                     كشف الكلمة وتخطي الجولة
                   </button>
@@ -1036,7 +1036,7 @@ export function ReversedWordsGame({
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.22, ease: 'easeInOut' }}
-                className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-5"
+                className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 sm:p-6 space-y-5"
               >
                 {game.roundSummary.winnerId ? (
                   <div className="rounded-2xl bg-emerald-500/12 border border-emerald-400/40 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
@@ -1057,7 +1057,7 @@ export function ReversedWordsGame({
                     </div>
 
                     {typeof game.roundSummary.responseMs === 'number' && (
-                      <div className="px-3.5 py-2 rounded-xl bg-[#0F1117]/80 border border-emerald-400/25 text-xs sm:text-sm font-black text-emerald-200 tabular-nums shrink-0">
+                      <div className="px-3.5 py-2 rounded-xl bg-[#16191F]/80 border border-emerald-400/25 text-xs sm:text-sm font-black text-emerald-200 tabular-nums shrink-0">
                         السرعة: {(game.roundSummary.responseMs / 1000).toFixed(2)} ث
                       </div>
                     )}
@@ -1082,7 +1082,7 @@ export function ReversedWordsGame({
 
                 {/* Reversed vs Original Answer Comparison */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 sm:p-5 flex flex-col items-center justify-center gap-2 text-center">
+                  <div className="rounded-2xl bg-[#16191F] border border-white/[0.08] p-4 sm:p-5 flex flex-col items-center justify-center gap-2 text-center">
                     <span className="text-xs font-bold text-slate-400">
                       الكلمة المعكوسة
                     </span>
@@ -1094,7 +1094,7 @@ export function ReversedWordsGame({
                     </p>
                   </div>
 
-                  <div className="rounded-2xl bg-gradient-to-b from-[#C81E2B]/15 to-[#0F1117] border border-[#E12D39]/45 p-4 sm:p-5 flex flex-col items-center justify-center gap-2 text-center">
+                  <div className="rounded-2xl bg-gradient-to-b from-[#B83842]/15 to-[#16191F] border border-[#C9444F]/45 p-4 sm:p-5 flex flex-col items-center justify-center gap-2 text-center">
                     <span className="text-xs font-bold text-red-300">
                       الإجابة الصحيحة
                     </span>
@@ -1111,7 +1111,7 @@ export function ReversedWordsGame({
                 <div
                   className={
                     isHost
-                      ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#15171E]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:static sm:mx-0 sm:px-0 sm:py-0 sm:pt-4 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-white/[0.07] sm:shadow-none sm:flex-row sm:items-center justify-between gap-2.5'
+                      ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#1B1E26]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:static sm:mx-0 sm:px-0 sm:py-0 sm:pt-4 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-white/[0.07] sm:shadow-none sm:flex-row sm:items-center justify-between gap-2.5'
                       : 'pt-4 border-t border-white/[0.07] flex flex-col sm:flex-row sm:items-center justify-between gap-3'
                   }
                 >
@@ -1135,7 +1135,7 @@ export function ReversedWordsGame({
                     <button
                       type="button"
                       onClick={() => void onNextRound()}
-                      className="w-full sm:w-auto min-h-[48px] px-7 py-3 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-base inline-flex items-center justify-center gap-2 shadow-lg shadow-red-900/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="w-full sm:w-auto min-h-[48px] px-7 py-3 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-bold text-base inline-flex items-center justify-center gap-2 shadow-lg shadow-red-900/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Sparkles className="w-4 h-4 shrink-0" />
                       <span>
@@ -1158,7 +1158,7 @@ export function ReversedWordsGame({
         <aside
           className={`${
             isMobilePlaying ? 'hidden lg:block' : 'block'
-          } lg:col-span-4 rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3`}
+          } lg:col-span-4 rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3`}
         >
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
@@ -1185,8 +1185,8 @@ export function ReversedWordsGame({
                     isRoundWinner
                       ? 'bg-emerald-500/15 border-emerald-400/45'
                       : isMe
-                        ? 'bg-[#C81E2B]/12 border-[#E12D39]/40'
-                        : 'bg-[#0F1117] border-white/[0.06]'
+                        ? 'bg-[#B83842]/12 border-[#C9444F]/40'
+                        : 'bg-[#16191F] border-white/[0.06]'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">

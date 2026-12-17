@@ -158,7 +158,7 @@ export function SpadesGame({
               {game.roundSummary.teams.map((t) => (
                 <div
                   key={t.teamIndex}
-                  className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-3.5 space-y-1.5 text-sm"
+                  className="rounded-2xl bg-[#16191F] border border-white/[0.08] p-3.5 space-y-1.5 text-sm"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-display font-bold text-white">
@@ -196,7 +196,7 @@ export function SpadesGame({
         exit={{ opacity: 0, y: -10 }}
         className="max-w-4xl mx-auto px-3.5 sm:px-6 py-4 sm:py-7"
       >
-        <section className="rounded-3xl bg-[#15171E] border border-amber-400/30 p-5 sm:p-6 space-y-5">
+        <section className="rounded-3xl bg-[#1B1E26] border border-amber-400/30 p-5 sm:p-6 space-y-5">
           <div className="text-center space-y-1">
             <h2 className="font-display font-extrabold text-xl sm:text-2xl text-white">
               {`نتيجة الجولة ${game.roundSummary.roundNumber}`}
@@ -207,7 +207,7 @@ export function SpadesGame({
             {game.roundSummary.teams.map((t) => (
               <div
                 key={t.teamIndex}
-                className="rounded-2xl bg-[#0F1117] border border-white/[0.08] p-4 space-y-2 text-sm"
+                className="rounded-2xl bg-[#16191F] border border-white/[0.08] p-4 space-y-2 text-sm"
               >
                 <div className="flex items-center justify-between">
                   <span className="font-display font-bold text-white">
@@ -238,7 +238,7 @@ export function SpadesGame({
                 <button
                   type="button"
                   onClick={onNextRound}
-                  className="min-h-[44px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  className="min-h-[44px] px-5 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>الجولة التالية</span>
@@ -272,13 +272,13 @@ export function SpadesGame({
       className="flex-1 min-h-0 w-full max-w-5xl mx-auto px-2 sm:px-5 py-1.5 sm:py-3 flex flex-col gap-1.5 sm:gap-2.5 overflow-hidden"
     >
       {/* Row 1: Compact Scoreboard & Round HUD */}
-      <header className="shrink-0 grid grid-cols-12 items-center gap-1.5 sm:gap-2.5 rounded-2xl bg-[#15171E] border border-white/[0.08] px-2.5 py-1.5 sm:px-4 sm:py-2">
+      <header className="shrink-0 grid grid-cols-12 items-center gap-1.5 sm:gap-2.5 rounded-2xl bg-[#1B1E26] border border-white/[0.08] px-2.5 py-1.5 sm:px-4 sm:py-2">
         {/* Team 0 */}
         <div
           className={`col-span-4 rounded-xl px-2 py-1 sm:px-3 sm:py-1.5 border flex items-center justify-between gap-1.5 min-w-0 ${
             myTeam === 0
               ? 'bg-amber-400/12 border-amber-400/40'
-              : 'bg-[#0F1117] border-white/[0.06]'
+              : 'bg-[#16191F] border-white/[0.06]'
           }`}
         >
           <div className="min-w-0">
@@ -319,7 +319,7 @@ export function SpadesGame({
           className={`col-span-4 rounded-xl px-2 py-1 sm:px-3 sm:py-1.5 border flex items-center justify-between gap-1.5 min-w-0 ${
             myTeam === 1
               ? 'bg-amber-400/12 border-amber-400/40'
-              : 'bg-[#0F1117] border-white/[0.06]'
+              : 'bg-[#16191F] border-white/[0.06]'
           }`}
         >
           <div className="min-w-0">
@@ -356,7 +356,7 @@ export function SpadesGame({
               className={`rounded-xl sm:rounded-2xl px-2 py-1.5 sm:px-3 sm:py-2 border transition-colors min-w-0 ${
                 isTurn
                   ? 'bg-amber-400/15 border-amber-400 shadow-sm shadow-amber-500/15'
-                  : 'bg-[#15171E] border-white/[0.08]'
+                  : 'bg-[#1B1E26] border-white/[0.08]'
               }`}
             >
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -407,7 +407,7 @@ export function SpadesGame({
                     className={`min-h-[38px] sm:min-h-[44px] px-1 rounded-xl border font-mono font-bold text-xs sm:text-sm tabular-nums transition-colors cursor-pointer ${
                       bid === 0
                         ? 'bg-rose-500/15 border-rose-400/40 text-rose-200 hover:bg-rose-500/25'
-                        : 'bg-[#0F1117] border-white/10 text-white hover:border-amber-400 hover:text-amber-300'
+                        : 'bg-[#16191F] border-white/10 text-white hover:border-amber-400 hover:text-amber-300'
                     }`}
                   >
                     {bid === 0 ? 'نيل' : bid}
@@ -480,7 +480,7 @@ export function SpadesGame({
 
       {/* Row 4: Bottom Player Seat with Overlapping UNO-Style Curved Fan */}
       <section
-        className={`shrink-0 rounded-2xl sm:rounded-3xl bg-[#15171E] border px-2 pt-2 pb-1.5 sm:px-4 sm:pt-2.5 sm:pb-2.5 transition-colors overflow-visible ${
+        className={`shrink-0 rounded-2xl sm:rounded-3xl bg-[#1B1E26] border px-2 pt-2 pb-1.5 sm:px-4 sm:pt-2.5 sm:pb-2.5 transition-colors overflow-visible ${
           isMyTurn
             ? 'border-amber-400/65 shadow-lg shadow-amber-500/10'
             : 'border-white/[0.08]'

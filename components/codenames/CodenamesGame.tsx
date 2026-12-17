@@ -156,7 +156,7 @@ export function CodenamesGame({
     >
       {/* Unified Organized Codenames Header & Controls Bar */}
       <header
-        className={`shrink-0 rounded-2xl bg-[#171A23]/92 border border-white/[0.08] shadow-md ${
+        className={`shrink-0 rounded-2xl bg-[#1B1E26]/95 border border-white/[0.08] shadow-sm shadow-black/25 ${
           isPlayingBoard ? 'px-2 py-1.5 sm:px-3.5 sm:py-2' : 'px-3 py-2.5 sm:px-4 sm:py-3'
         }`}
       >
@@ -175,7 +175,7 @@ export function CodenamesGame({
                   type="button"
                   disabled={isReturningToLobby}
                   onClick={() => void handleConfirmReturnLobby()}
-                  className="min-h-[32px] px-3 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white text-xs font-display font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
+                  className="min-h-[32px] px-3 rounded-xl bg-[#B83842] hover:bg-[#C9444F] active:bg-[#9F2E37] text-white text-xs font-display font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>{isReturningToLobby ? 'جارٍ...' : 'نعم، رجوع'}</span>
@@ -183,7 +183,7 @@ export function CodenamesGame({
                 <button
                   type="button"
                   onClick={() => setConfirmReturnLobby(false)}
-                  className="min-h-[32px] px-2.5 rounded-xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 text-slate-300 hover:text-white text-xs font-display font-bold transition-colors cursor-pointer"
+                  className="min-h-[32px] px-2.5 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] text-[#B4BAC6] hover:text-[#ECEEF2] text-xs font-display font-bold transition-colors cursor-pointer"
                 >
                   إلغاء
                 </button>
@@ -203,21 +203,21 @@ export function CodenamesGame({
                     }}
                     title="رجوع للوبي"
                     aria-label="رجوع للوبي"
-                    className="h-8 w-8 sm:h-9 sm:w-auto sm:px-3 rounded-xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/50 text-xs font-display font-bold text-slate-200 hover:text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60"
+                    className="h-8 w-8 sm:h-9 sm:w-auto sm:px-3 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-white/[0.18] text-xs font-display font-bold text-[#ECEEF2] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60"
                   >
                     <ArrowRight className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     <span className="hidden sm:inline">رجوع للوبي</span>
                   </button>
                 )}
 
-                <h1 className="font-display font-extrabold text-sm sm:text-base text-white whitespace-nowrap shrink-0">
+                <h1 className="font-display font-extrabold text-sm sm:text-base text-[#ECEEF2] whitespace-nowrap shrink-0">
                   كود نيمز
                 </h1>
 
                 {/* Independent Room Code Badge (never merges or collides with title/buttons) */}
                 <span
                   title={`كود الغرفة: ${room.code}`}
-                  className="inline-flex items-center px-2 py-0.5 rounded-lg bg-[#0F1117] border border-white/12 text-[11px] sm:text-xs font-mono font-bold text-slate-200 tabular-nums tracking-wider whitespace-nowrap shrink-0"
+                  className="inline-flex items-center px-2 py-0.5 rounded-lg bg-[#16191F] border border-white/[0.1] text-[11px] sm:text-xs font-mono font-bold text-[#ECEEF2] tabular-nums tracking-wider whitespace-nowrap shrink-0"
                 >
                   {room.code}
                 </span>
@@ -240,7 +240,7 @@ export function CodenamesGame({
                     }}
                     title="إدارة اللاعبين"
                     aria-label="إدارة اللاعبين"
-                    className="h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/50 text-slate-200 hover:text-white text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                    className="h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-white/[0.18] text-[#ECEEF2] text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                   >
                     <UserCog className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     <span className="hidden lg:inline">إدارة اللاعبين</span>
@@ -253,7 +253,7 @@ export function CodenamesGame({
                   onClick={() => openModal(isHost ? 'admin' : 'player')}
                   title={isHost ? 'لوحة الأدمن واللاعبين' : 'قائمة اللاعبين'}
                   aria-label={isHost ? 'لوحة الأدمن واللاعبين' : 'قائمة اللاعبين'}
-                  className="hidden sm:inline-flex h-9 px-2.5 rounded-xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/50 text-white text-xs font-display font-bold items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                  className="hidden sm:inline-flex h-9 px-2.5 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-white/[0.18] text-[#ECEEF2] text-xs font-display font-bold items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                 >
                   {isHost ? (
                     <Shield className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -261,7 +261,7 @@ export function CodenamesGame({
                     <Users className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   )}
                   <span className="hidden md:inline">{isHost ? 'الأدمن' : 'اللاعبون'}</span>
-                  <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-md bg-[#15171E] text-amber-300 tabular-nums leading-none">
+                  <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-md bg-[#222630] text-amber-300 tabular-nums leading-none">
                     {players.length}
                   </span>
                 </button>
@@ -272,9 +272,9 @@ export function CodenamesGame({
                     onClick={() => openModal('admin')}
                     title="إعادة ضبط الطاولة"
                     aria-label="إعادة ضبط الطاولة"
-                    className="hidden sm:inline-flex h-9 px-2.5 rounded-xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 hover:border-rose-400/50 text-slate-200 hover:text-white text-xs font-display font-bold items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                    className="hidden sm:inline-flex h-9 px-2.5 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-[#C9444F]/45 text-[#ECEEF2] text-xs font-display font-bold items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                    <RotateCcw className="w-3.5 h-3.5 text-[#E07A82] shrink-0" />
                     <span className="hidden xl:inline">إعادة الطاولة</span>
                   </button>
                 )}
@@ -284,7 +284,7 @@ export function CodenamesGame({
                   onClick={handleOpenRules}
                   title="القوانين وأنواع البطاقات"
                   aria-label="القوانين وأنواع البطاقات"
-                  className="h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/50 text-white text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                  className="h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-white/[0.18] text-[#ECEEF2] text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                 >
                   <BookOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span className="hidden md:inline">القوانين</span>
@@ -295,7 +295,7 @@ export function CodenamesGame({
                   onClick={() => openModal(isHost ? 'admin' : 'player')}
                   title={isHost ? 'الإعدادات والأدمن وإعادة الطاولة' : 'الإعدادات'}
                   aria-label={isHost ? 'الإعدادات والأدمن وإعادة الطاولة' : 'الإعدادات'}
-                  className="h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/50 text-white text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                  className="h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-white/[0.18] text-[#ECEEF2] text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                 >
                   <Settings className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span className="hidden md:inline">الإعدادات</span>
@@ -307,7 +307,7 @@ export function CodenamesGame({
           <div className="flex flex-col gap-2.5">
             {/* Row 1: Back + Title + Independent Room Code Badge (cleanly spaced, zero collision) */}
             {isHost && confirmReturnLobby ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0F1117] border border-amber-400/45 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#16191F] border border-amber-400/40 px-3 py-2">
                 <span className="text-xs sm:text-sm font-display font-extrabold text-amber-200">
                   هل تريد الرجوع إلى اللوبي؟
                 </span>
@@ -316,7 +316,7 @@ export function CodenamesGame({
                     type="button"
                     disabled={isReturningToLobby}
                     onClick={() => void handleConfirmReturnLobby()}
-                    className="min-h-[32px] px-3 rounded-lg bg-[#C81E2B] hover:bg-[#DC2626] text-white text-xs font-display font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
+                    className="min-h-[32px] px-3 rounded-lg bg-[#B83842] hover:bg-[#C9444F] active:bg-[#9F2E37] text-white text-xs font-display font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>{isReturningToLobby ? 'جارٍ...' : 'نعم، رجوع'}</span>
@@ -324,7 +324,7 @@ export function CodenamesGame({
                   <button
                     type="button"
                     onClick={() => setConfirmReturnLobby(false)}
-                    className="min-h-[32px] px-2.5 rounded-lg bg-[#15171E] hover:bg-white/[0.08] border border-white/10 text-slate-300 hover:text-white text-xs font-display font-bold transition-colors cursor-pointer"
+                    className="min-h-[32px] px-2.5 rounded-lg bg-[#222630] hover:bg-white/[0.08] border border-white/[0.1] text-[#B4BAC6] hover:text-[#ECEEF2] text-xs font-display font-bold transition-colors cursor-pointer"
                   >
                     إلغاء
                   </button>
@@ -342,23 +342,23 @@ export function CodenamesGame({
                           sound.click();
                           setConfirmReturnLobby(true);
                         }}
-                        className="min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/50 text-xs font-display font-bold text-slate-200 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60"
+                        className="min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-white/[0.18] text-xs font-display font-bold text-[#ECEEF2] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60"
                       >
                         <ArrowRight className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                         <span>رجوع للوبي</span>
                       </button>
                     )}
 
-                    <h1 className="font-display font-extrabold text-base sm:text-lg text-white whitespace-nowrap shrink-0">
+                    <h1 className="font-display font-extrabold text-base sm:text-lg text-[#ECEEF2] whitespace-nowrap shrink-0">
                       كود نيمز
                     </h1>
 
                     {/* Independent Room Code Badge */}
                     <span
                       title={`كود الغرفة: ${room.code}`}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0F1117] border border-white/12 text-[11px] sm:text-xs font-mono font-bold text-slate-200 tabular-nums tracking-wider whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#16191F] border border-white/[0.1] text-[11px] sm:text-xs font-mono font-bold text-[#ECEEF2] tabular-nums tracking-wider whitespace-nowrap shrink-0"
                     >
-                      <span className="hidden sm:inline font-display font-semibold text-slate-400 tracking-normal">
+                      <span className="hidden sm:inline font-display font-semibold text-[#8B93A2] tracking-normal">
                         غرفة
                       </span>
                       <span>{room.code}</span>
@@ -376,7 +376,7 @@ export function CodenamesGame({
                   <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-amber-400/10 border border-amber-400/25 text-[11px] font-display font-bold text-amber-300 whitespace-nowrap">
                     {phaseLabel}
                   </span>
-                  <span className="text-[11px] text-slate-400 font-semibold">
+                  <span className="text-[11px] text-[#8B93A2] font-semibold">
                     {players.length} لاعبين في الغرفة
                   </span>
                 </div>
@@ -390,7 +390,7 @@ export function CodenamesGame({
                         sound.click();
                         onOpenPlayerManager();
                       }}
-                      className="min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/50 text-slate-200 hover:text-white text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                      className="min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-white/[0.18] text-[#ECEEF2] text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                     >
                       <UserCog className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                       <span>إدارة اللاعبين</span>
@@ -400,7 +400,7 @@ export function CodenamesGame({
                   <button
                     type="button"
                     onClick={() => openModal(isHost ? 'admin' : 'player')}
-                    className="min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/50 text-white text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                    className="min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-white/[0.18] text-[#ECEEF2] text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                   >
                     {isHost ? (
                       <Shield className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -408,7 +408,7 @@ export function CodenamesGame({
                       <Users className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     )}
                     <span>{isHost ? 'الأدمن' : 'اللاعبون'}</span>
-                    <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-md bg-[#15171E] text-amber-300 tabular-nums leading-none">
+                    <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-md bg-[#222630] text-amber-300 tabular-nums leading-none">
                       {players.length}
                     </span>
                   </button>
@@ -419,9 +419,9 @@ export function CodenamesGame({
                       onClick={() => openModal('admin')}
                       title="إعادة ضبط الطاولة"
                       aria-label="إعادة ضبط الطاولة"
-                      className="min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 hover:border-rose-400/50 text-slate-200 hover:text-white text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                      className="min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-[#C9444F]/45 text-[#ECEEF2] text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                     >
-                      <RotateCcw className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                      <RotateCcw className="w-3.5 h-3.5 text-[#E07A82] shrink-0" />
                       <span>إعادة الطاولة</span>
                     </button>
                   )}
@@ -429,7 +429,7 @@ export function CodenamesGame({
                   <button
                     type="button"
                     onClick={handleOpenRules}
-                    className="min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/50 text-white text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                    className="min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-white/[0.18] text-[#ECEEF2] text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                   >
                     <BookOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     <span>القوانين</span>
@@ -438,7 +438,7 @@ export function CodenamesGame({
                   <button
                     type="button"
                     onClick={() => openModal('player')}
-                    className="min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#0F1117] hover:bg-white/[0.08] border border-white/12 hover:border-amber-400/50 text-white text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                    className="min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.1] hover:border-white/[0.18] text-[#ECEEF2] text-xs font-display font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                   >
                     <Settings className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     <span>الإعدادات</span>

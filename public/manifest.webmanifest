@@ -6,8 +6,8 @@
   "dir": "rtl",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0B0C10",
-  "theme_color": "#0B0C10",
+  "background_color": "#121418",
+  "theme_color": "#121418",
   "icons": [
     {
       "src": "/assets/aistudio/Removal-365_2d2f3d01.png",

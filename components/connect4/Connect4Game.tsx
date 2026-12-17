@@ -53,7 +53,7 @@ const SLOT_STYLE = {
   1: {
     nameAr: 'الأحمر',
     discBg:
-      'bg-gradient-to-br from-[#FF6B78] via-[#E12D39] to-[#9B1520] shadow-[inset_0_2px_6px_rgba(255,255,255,0.42),inset_0_-4px_8px_rgba(69,10,16,0.65),0_4px_12px_rgba(225,45,57,0.42)]',
+      'bg-gradient-to-br from-[#FF6B78] via-[#C9444F] to-[#9B1520] shadow-[inset_0_2px_6px_rgba(255,255,255,0.42),inset_0_-4px_8px_rgba(69,10,16,0.65),0_4px_12px_rgba(225,45,57,0.42)]',
     ring: 'border-[#FF9AA3]/40',
     glow: 'shadow-[0_0_0_2px_rgba(255,255,255,0.9),0_0_24px_rgba(244,63,94,0.85)]',
     lineColor: '#FB7185',
@@ -921,7 +921,7 @@ export function Connect4Game({
                   <button
                     type="button"
                     onClick={() => void onNextRound()}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#E12D39] px-3.5 py-2 text-xs font-black text-white whitespace-nowrap shadow-lg shadow-[#E12D39]/25 transition hover:bg-[#F03E4A] cursor-pointer"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#C9444F] px-3.5 py-2 text-xs font-black text-white whitespace-nowrap shadow-sm shadow-black/25 transition hover:bg-[#F03E4A] cursor-pointer"
                   >
                     <span>الجولة التالية</span>
                     <ArrowLeft className="h-3.5 w-3.5 shrink-0" />

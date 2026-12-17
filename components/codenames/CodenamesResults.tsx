@@ -89,22 +89,22 @@ export function CodenamesResults({
         extraContent={
           <div className="space-y-4">
             {/* Match Stats Strip */}
-            <div className="grid grid-cols-3 divide-x divide-x-reverse divide-white/[0.08] rounded-2xl bg-[#0F1117] border border-white/[0.07] max-w-xl mx-auto tabular-nums text-center">
+            <div className="grid grid-cols-3 divide-x divide-x-reverse divide-white/[0.08] rounded-2xl bg-[#16191F] border border-white/[0.08] max-w-xl mx-auto tabular-nums text-center">
               <div className="p-3.5">
-                <p className="text-xs text-rose-300 font-semibold">الفريق الأحمر</p>
-                <p className="font-mono text-xl font-bold text-white mt-0.5">
+                <p className="text-xs text-[#E07A82] font-semibold">الفريق الأحمر</p>
+                <p className="font-mono text-xl font-bold text-[#ECEEF2] mt-0.5">
                   {redFound} / {game.redTotal}
                 </p>
               </div>
               <div className="p-3.5">
                 <p className="text-xs text-sky-300 font-semibold">الفريق الأزرق</p>
-                <p className="font-mono text-xl font-bold text-white mt-0.5">
+                <p className="font-mono text-xl font-bold text-[#ECEEF2] mt-0.5">
                   {blueFound} / {game.blueTotal}
                 </p>
               </div>
               <div className="p-3.5">
                 <p className="text-xs text-amber-300 font-semibold">التلميحات</p>
-                <p className="font-mono text-xl font-bold text-white mt-0.5">
+                <p className="font-mono text-xl font-bold text-[#ECEEF2] mt-0.5">
                   {game.clueHistory.length}
                 </p>
               </div>
@@ -115,7 +115,7 @@ export function CodenamesResults({
                 <button
                   type="button"
                   onClick={onEditTeams}
-                  className="min-h-[42px] px-4 rounded-xl bg-[#0F1117] border border-white/15 hover:border-amber-400/45 text-slate-200 font-display font-bold text-xs inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  className="min-h-[42px] px-4 rounded-xl bg-[#16191F] hover:bg-[#222630] border border-white/[0.12] hover:border-white/[0.2] text-[#ECEEF2] font-display font-bold text-xs inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <Users className="w-4 h-4 text-amber-400" />
                   <span>تعديل توزيع الفرق</span>
@@ -127,32 +127,32 @@ export function CodenamesResults({
       />
 
       {/* Full Revealed 5x5 Board Recap */}
-      <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+      <section className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="font-display font-bold text-lg text-white flex items-center gap-2">
+          <h3 className="font-display font-bold text-lg text-[#ECEEF2] flex items-center gap-2">
             <Shield className="w-5 h-5 text-amber-400" />
             <span>الخريطة الكاملة للوحة</span>
           </h3>
-          <span className="text-xs text-slate-400">جميع البطاقات الـ ٢٥</span>
+          <span className="text-xs text-[#8B93A2]">جميع البطاقات الـ ٢٥</span>
         </div>
 
         <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
           {game.board.map((card) => {
-            let outer = 'bg-[#F3D1AA] border-[#FBE5C8]';
-            let top = 'bg-[#EBC396] text-[#5C412A]';
-            let bar = 'bg-[#86684C] text-[#FFFDF9]';
+            let outer = 'bg-[#E8CEB0] border-[#F2DEC6]';
+            let top = 'bg-[#DFC09C] text-[#5E4630]';
+            let bar = 'bg-[#7A5E45] text-[#FAF7F2]';
             if (card.color === 'red') {
-              outer = 'bg-[#FF6347] border-[#FFA07A]';
-              top = 'bg-[#E54534] text-white';
-              bar = 'bg-[#7F1D1D] text-white';
+              outer = 'bg-[#D66855] border-[#E9A195]';
+              top = 'bg-[#BE4A3A] text-white';
+              bar = 'bg-[#78271D] text-[#FDF5F4]';
             } else if (card.color === 'blue') {
-              outer = 'bg-[#19B5FE] border-[#67D5FF]';
-              top = 'bg-[#0298DB] text-white';
-              bar = 'bg-[#0A5380] text-white';
+              outer = 'bg-[#3A9BCE] border-[#7DC4E6]';
+              top = 'bg-[#227DB2] text-white';
+              bar = 'bg-[#124B6E] text-[#F2F8FC]';
             } else if (card.color === 'assassin') {
-              outer = 'bg-[#7B7B84] border-[#E4E4E7]';
-              top = 'bg-[#3F3F46] text-zinc-100';
-              bar = 'bg-[#121215] text-white';
+              outer = 'bg-[#70757F] border-[#B4BAC6]';
+              top = 'bg-[#434750] text-[#ECEEF2]';
+              bar = 'bg-[#1F2228] text-[#ECEEF2]';
             }
 
             return (

@@ -109,7 +109,7 @@ function MiniFaceDownFan({
                   ? 'bg-gradient-to-br from-[#2B1522] via-[#17213A] to-[#0B0E16] border-amber-300/75'
                   : highlightTone === 'turn'
                     ? 'bg-gradient-to-br from-[#2D1820] via-[#1B1E32] to-[#0C0F18] border-amber-400/65'
-                    : 'bg-gradient-to-br from-[#231520] via-[#141A2B] to-[#0B0D14] border-white/25'
+                    : 'bg-gradient-to-br from-[#231520] via-[#141A2B] to-[#16191F] border-white/25'
               }`}
             >
               <span
@@ -181,8 +181,8 @@ function ShayebCardBackContent({ active }: { active: boolean }) {
       <span
         className={`relative z-10 w-[132%] py-0.5 -rotate-[22deg] flex items-center justify-center border-y shadow-sm ${
           active
-            ? 'bg-[#0B0D14]/90 border-amber-400/55 shadow-amber-500/15'
-            : 'bg-[#0B0D14]/82 border-amber-400/30'
+            ? 'bg-[#16191F]/90 border-amber-400/55 shadow-amber-500/15'
+            : 'bg-[#16191F]/82 border-amber-400/30'
         }`}
       >
         <span
@@ -252,7 +252,7 @@ function ShayebCardFlightLayer({ flights }: { flights: ShayebCardFlight[] }) {
                 isShayeb={Boolean(flight.card.isShayeb || flight.card.rank === 'K')}
               />
             ) : (
-              <div className="w-[54px] h-[78px] sm:w-[62px] sm:h-[90px] rounded-xl border-2 border-amber-300/80 bg-gradient-to-br from-[#2C131E] via-[#151A2C] to-[#0B0D14] shadow-2xl shadow-amber-500/25 flex items-center justify-center overflow-hidden">
+              <div className="w-[54px] h-[78px] sm:w-[62px] sm:h-[90px] rounded-xl border-2 border-amber-300/80 bg-gradient-to-br from-[#2C131E] via-[#151A2C] to-[#16191F] shadow-2xl shadow-amber-500/25 flex items-center justify-center overflow-hidden">
                 <ShayebCardBackContent active />
               </div>
             )}
@@ -396,8 +396,8 @@ function DonorFaceDownFan({
               }}
               className={`absolute left-0 top-3 rounded-xl border-2 p-0 flex items-center justify-center shadow-lg select-none overflow-hidden transition-transform duration-200 ease-out will-change-transform ${
                 canDraw
-                  ? 'bg-gradient-to-br from-[#2C131E] via-[#151A2C] to-[#0B0D14] border-amber-400/85 hover:border-amber-300 shadow-amber-500/20 cursor-pointer'
-                  : 'bg-gradient-to-br from-[#1F131B] via-[#121623] to-[#0B0D14] border-white/20 opacity-85 cursor-default'
+                  ? 'bg-gradient-to-br from-[#2C131E] via-[#151A2C] to-[#16191F] border-amber-400/85 hover:border-amber-300 shadow-amber-500/20 cursor-pointer'
+                  : 'bg-gradient-to-br from-[#1F131B] via-[#121623] to-[#16191F] border-white/20 opacity-85 cursor-default'
               }`}
             >
               <ShayebCardBackContent active={canDraw} />
@@ -1062,7 +1062,7 @@ export function ShayebGame({
         className="flex-1 min-h-0 flex flex-col max-w-3xl w-full mx-auto px-2.5 sm:px-5 py-2 sm:py-3.5 overflow-hidden"
         dir="rtl"
       >
-        <section className="flex-1 min-h-0 rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/[0.09] p-3 sm:p-5 shadow-2xl flex flex-col gap-3 overflow-hidden">
+        <section className="flex-1 min-h-0 rounded-2xl sm:rounded-3xl bg-[#1B1E26] border border-white/[0.09] p-3 sm:p-5 shadow-2xl flex flex-col gap-3 overflow-hidden">
           {/* Pinned Header */}
           <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -1218,7 +1218,7 @@ export function ShayebGame({
           </div>
 
           {/* Pinned Bottom Next Round Host CTA (Always Visible Without Scrolling) */}
-          <div className="shrink-0 sticky bottom-0 z-20 pt-2.5 border-t border-white/[0.08] bg-[#15171E]">
+          <div className="shrink-0 sticky bottom-0 z-20 pt-2.5 border-t border-white/[0.08] bg-[#1B1E26]">
             {isHost ? (
               <button
                 type="button"
@@ -1231,7 +1231,7 @@ export function ShayebGame({
                     setIsBusy(false);
                   }
                 }}
-                className="w-full min-h-[44px] sm:min-h-[48px] px-5 py-2.5 rounded-2xl bg-gradient-to-l from-[#E12D39] to-[#C81E2B] hover:from-[#F43F5E] hover:to-[#DC2626] disabled:opacity-50 text-white font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 shadow-lg shadow-rose-900/30 transition-all cursor-pointer"
+                className="w-full min-h-[44px] sm:min-h-[48px] px-5 py-2.5 rounded-2xl bg-[#B83842] hover:from-[#F43F5E] hover:to-[#DC2626] disabled:opacity-50 text-white font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 shadow-lg shadow-rose-900/30 transition-all cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current shrink-0" />
                 <span>
@@ -1306,7 +1306,7 @@ export function ShayebGame({
       className="flex-1 min-h-0 w-full max-w-5xl mx-auto px-2 sm:px-5 py-1.5 sm:py-3 flex flex-col gap-1.5 sm:gap-2.5 overflow-hidden"
     >
       {/* Row 1: Ultra-Compact Match HUD Bar */}
-      <header className="shrink-0 flex items-center justify-between gap-2 rounded-2xl bg-[#15171E] border border-white/[0.08] px-3 py-1.5 sm:px-4 sm:py-2">
+      <header className="shrink-0 flex items-center justify-between gap-2 rounded-2xl bg-[#1B1E26] border border-white/[0.08] px-3 py-1.5 sm:px-4 sm:py-2">
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
             <Crown className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -1368,7 +1368,7 @@ export function ShayebGame({
                     ? 'bg-sky-500/12 border-sky-400/65'
                     : isSafe || isReady
                       ? 'bg-emerald-500/10 border-emerald-400/35'
-                      : 'bg-[#15171E]/90 border-white/[0.08]'
+                      : 'bg-[#1B1E26]/90 border-white/[0.08]'
               }`}
             >
               <div className="flex items-center gap-1.5 min-w-0">
@@ -1701,7 +1701,7 @@ export function ShayebGame({
       {/* Row 4: Bottom Player Seat with Overlapping UNO-Style Curved Fan */}
       <section
         ref={myHandDockRef}
-        className={`shrink-0 rounded-2xl sm:rounded-3xl bg-[#15171E] border px-2.5 pt-2 pb-1.5 sm:px-4 sm:pt-2.5 sm:pb-2.5 transition-colors overflow-visible ${
+        className={`shrink-0 rounded-2xl sm:rounded-3xl bg-[#1B1E26] border px-2.5 pt-2 pb-1.5 sm:px-4 sm:pt-2.5 sm:pb-2.5 transition-colors overflow-visible ${
           isMyTurn || isInitialDiscard
             ? 'border-amber-400/65 shadow-lg shadow-amber-500/10'
             : 'border-white/[0.08]'

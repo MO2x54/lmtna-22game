@@ -653,7 +653,7 @@ export function XoGame({
                   <button
                     type="button"
                     onClick={() => void onNextRound()}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#E12D39] px-3.5 py-2 text-xs font-black text-white whitespace-nowrap shadow-lg shadow-[#E12D39]/25 transition hover:bg-[#F03E4A] cursor-pointer"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#C9444F] px-3.5 py-2 text-xs font-black text-white whitespace-nowrap shadow-sm shadow-black/25 transition hover:bg-[#F03E4A] cursor-pointer"
                   >
                     <span>الجولة التالية</span>
                     <ArrowLeft className="h-3.5 w-3.5 shrink-0" />

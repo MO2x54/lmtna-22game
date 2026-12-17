@@ -413,7 +413,7 @@ export default function App() {
               role="alert"
               className={`rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 shadow-lg ${
                 roomNotice.tone === 'banned'
-                  ? 'bg-rose-600/20 border-rose-400/55 text-rose-50'
+                  ? 'bg-[#B83842]/18 border-[#C9444F]/50 text-[#ECEEF2]'
                   : roomNotice.tone === 'kicked'
                     ? 'bg-amber-500/15 border-amber-400/45 text-amber-50'
                     : roomNotice.tone === 'host'
@@ -425,7 +425,7 @@ export default function App() {
                 <div
                   className={`w-9 h-9 rounded-xl shrink-0 flex items-center justify-center border ${
                     roomNotice.tone === 'banned'
-                      ? 'bg-rose-600/25 border-rose-400/50 text-rose-200'
+                      ? 'bg-[#B83842]/22 border-[#C9444F]/45 text-[#E07A82]'
                       : roomNotice.tone === 'kicked'
                         ? 'bg-amber-500/20 border-amber-400/45 text-amber-300'
                         : roomNotice.tone === 'host'
@@ -488,14 +488,14 @@ export default function App() {
               className="max-w-md mx-auto px-4 py-20 flex flex-col items-center justify-center gap-4 text-center"
             >
               <BrandLogo size="lg" showWordmark={false} />
-              <div className="inline-flex items-center gap-2 text-red-300">
+              <div className="inline-flex items-center gap-2 text-[#E07A82]">
                 <Loader2 className="w-5 h-5 animate-spin" />
-                <p className="font-display font-bold text-base text-white">
-                  جاري الدخول إلى الغرفة...
+                <p className="font-display font-bold text-base text-[#ECEEF2]">
+                  جاري استعادة جلستك في الغرفة...
                 </p>
               </div>
-              <p className="text-xs text-zinc-400">
-                يتم تجهيز مكانك وربطك بالغرفة تلقائياً دون الحاجة لإدخال الكود
+              <p className="text-xs text-[#8B93A2]">
+                نتحقق من مقعدك السابق في الغرفة لإعادتك مباشرة
               </p>
             </div>
           )}

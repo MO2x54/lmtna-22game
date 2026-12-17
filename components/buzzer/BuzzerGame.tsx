@@ -529,7 +529,7 @@ export function BuzzerGame({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
         {/* Main Buzzer Stage (Right column in RTL on desktop) */}
         <section
-          className={`rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-4 ${
+          className={`rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-4 ${
             isResults ? 'lg:col-span-6' : 'lg:col-span-7'
           }`}
         >
@@ -569,7 +569,7 @@ export function BuzzerGame({
                 )}
               </div>
               {hasTimer && (
-                <div className="h-2 rounded-full bg-[#0F1117] overflow-hidden">
+                <div className="h-2 rounded-full bg-[#16191F] overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-transform duration-100 origin-right ${
                       game.phase === 'answering'
@@ -591,7 +591,7 @@ export function BuzzerGame({
 
           {/* Question Prompt Card (always visible without answers/choices during open-buzz) */}
           <div className="space-y-3 text-center">
-            <div className="p-4 sm:p-5 rounded-2xl bg-[#0F1117] border border-white/[0.07]">
+            <div className="p-4 sm:p-5 rounded-2xl bg-[#16191F] border border-white/[0.07]">
               <h2 className="font-display font-extrabold text-lg sm:text-2xl text-white leading-relaxed text-balance">
                 {question.prompt}
               </h2>
@@ -638,9 +638,9 @@ export function BuzzerGame({
                 }
                 className={`relative w-44 h-44 sm:w-52 sm:h-52 rounded-full flex flex-col items-center justify-center gap-2 border-4 transition-all select-none overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-red-400 ${
                   isLockedOut
-                    ? 'bg-[#0F1117] border-slate-700 text-slate-500 cursor-not-allowed'
+                    ? 'bg-[#16191F] border-slate-700 text-slate-500 cursor-not-allowed'
                     : isFairnessLocked
-                      ? 'bg-[#0F1117] border-amber-400/50 text-amber-200 cursor-wait shadow-[0_0_35px_-12px_rgba(251,191,36,0.4)]'
+                      ? 'bg-[#16191F] border-amber-400/50 text-amber-200 cursor-wait shadow-[0_0_35px_-12px_rgba(251,191,36,0.4)]'
                       : 'bg-gradient-to-b from-rose-500 via-red-600 to-rose-800 border-amber-300/80 text-white shadow-[0_0_55px_-8px_rgba(244,63,94,0.65),inset_0_4px_18px_rgba(255,255,255,0.3)] hover:shadow-[0_0_70px_-4px_rgba(251,191,36,0.65),inset_0_4px_18px_rgba(255,255,255,0.35)] cursor-pointer'
                 }`}
               >
@@ -760,7 +760,7 @@ export function BuzzerGame({
                         type="button"
                         whileTap={{ scale: 0.98 }}
                         onClick={() => void onSubmitAnswer({ optionIndex: idx })}
-                        className="min-h-[54px] sm:min-h-[58px] p-3 sm:p-3.5 rounded-2xl border bg-[#0F1117] border-emerald-400/40 hover:border-emerald-400 hover:bg-[#171A23] text-white text-right flex items-center gap-2.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300"
+                        className="min-h-[54px] sm:min-h-[58px] p-3 sm:p-3.5 rounded-2xl border bg-[#16191F] border-emerald-400/40 hover:border-emerald-400 hover:bg-[#171A23] text-white text-right flex items-center gap-2.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300"
                       >
                         <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl font-display font-bold text-xs sm:text-sm flex items-center justify-center shrink-0 bg-emerald-400 text-[#0B0C10]">
                           {OPTION_LETTERS[idx]}
@@ -772,7 +772,7 @@ export function BuzzerGame({
                     ))}
                   </div>
                 ) : (
-                  <div className="p-4 rounded-2xl bg-[#0F1117] border border-white/[0.06] text-center space-y-2">
+                  <div className="p-4 rounded-2xl bg-[#16191F] border border-white/[0.06] text-center space-y-2">
                     <ListChecks className="w-6 h-6 text-amber-400 mx-auto" />
                     <div className="text-sm font-semibold text-slate-200">
                       {activeBuzzerPlayer?.name ?? 'اللاعب'} يختار إجابته من الخيارات الأربعة الآن...
@@ -813,7 +813,7 @@ export function BuzzerGame({
                           : 'اكتب الإجابة السريعة هنا...'
                       }
                       maxLength={80}
-                      className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#0F1117] border border-emerald-400/50 focus:border-emerald-300 text-white placeholder:text-slate-500 text-base font-semibold outline-none"
+                      className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#16191F] border border-emerald-400/50 focus:border-emerald-300 text-white placeholder:text-slate-500 text-base font-semibold outline-none"
                     />
                     <motion.button
                       type="submit"
@@ -832,7 +832,7 @@ export function BuzzerGame({
                   </p>
                 </form>
               ) : (
-                <div className="p-4 rounded-2xl bg-[#0F1117] border border-white/[0.06] text-center space-y-2">
+                <div className="p-4 rounded-2xl bg-[#16191F] border border-white/[0.06] text-center space-y-2">
                   <Keyboard className="w-6 h-6 text-amber-400 mx-auto" />
                   <div className="text-sm font-semibold text-slate-200">
                     {activeBuzzerPlayer?.name ?? 'اللاعب'} يكتب إجابته الآن...
@@ -862,7 +862,7 @@ export function BuzzerGame({
                           ? 'bg-emerald-500/15 border-emerald-400 text-white'
                           : hasWrongSelections
                             ? 'bg-rose-500/12 border-rose-400/45 text-rose-100'
-                            : 'bg-[#0F1117]/60 border-white/[0.05] text-slate-400'
+                            : 'bg-[#16191F]/60 border-white/[0.05] text-slate-400'
                       }`}
                     >
                       <div className="w-full flex items-center justify-between gap-2.5">
@@ -919,14 +919,14 @@ export function BuzzerGame({
         >
           {/* Round Results Side Panel */}
           {isResults && summary && (
-            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
+            <section className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
               {/* Round / Personal Outcome Banner */}
               <div
                 className={`p-3 sm:p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 ${
                   summary.winnerId === currentPlayerId
                     ? 'bg-emerald-500/10 border-emerald-400/35'
                     : summary.winnerId
-                      ? 'bg-[#0F1117] border-amber-400/30'
+                      ? 'bg-[#16191F] border-amber-400/30'
                       : 'bg-rose-500/10 border-rose-400/30'
                 }`}
               >
@@ -965,7 +965,7 @@ export function BuzzerGame({
 
               {/* Brief Fact / Explanation */}
               {summary.explanation && (
-                <div className="p-3 sm:p-3.5 rounded-2xl bg-[#0F1117] border border-white/[0.07] flex items-start gap-2.5">
+                <div className="p-3 sm:p-3.5 rounded-2xl bg-[#16191F] border border-white/[0.07] flex items-start gap-2.5">
                   <Lightbulb className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
                     <div className="text-xs font-bold text-amber-300">معلومة سريعة</div>
@@ -992,7 +992,7 @@ export function BuzzerGame({
                 )}
 
                 {summary.attempts.length === 0 ? (
-                  <div className="p-3 rounded-xl bg-[#0F1117] border border-white/[0.06] text-xs text-slate-400 text-center">
+                  <div className="p-3 rounded-xl bg-[#16191F] border border-white/[0.06] text-xs text-slate-400 text-center">
                     لم يضغط أي لاعب الجرس في هذه الجولة.
                   </div>
                 ) : (
@@ -1028,7 +1028,7 @@ export function BuzzerGame({
                           className={`p-2.5 rounded-xl border space-y-2 ${
                             isFastestWinner
                               ? 'bg-emerald-500/10 border-emerald-400/35'
-                              : 'bg-[#0F1117] border-white/[0.06]'
+                              : 'bg-[#16191F] border-white/[0.06]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -1104,7 +1104,7 @@ export function BuzzerGame({
                           {canHostReview && (
                             <>
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
-                                <div className="rounded-lg bg-[#15171E] border border-white/[0.06] px-2 py-1">
+                                <div className="rounded-lg bg-[#1B1E26] border border-white/[0.06] px-2 py-1">
                                   <span className="text-[10px] text-slate-400 block">
                                     إجابة اللاعب
                                   </span>
@@ -1183,7 +1183,7 @@ export function BuzzerGame({
                       cancelAutoAdvance();
                       void onNextRound();
                     }}
-                    className="w-full sm:w-auto min-h-[46px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-lg shadow-[#C81E2B]/25 cursor-pointer"
+                    className="w-full sm:w-auto min-h-[46px] px-5 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm shadow-black/25 cursor-pointer"
                   >
                     <span>
                       {game.roundNumber >= game.totalRounds
@@ -1204,7 +1204,7 @@ export function BuzzerGame({
           )}
 
           {/* Live Leaderboard Sidebar */}
-          <aside className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+          <aside className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
                 <Trophy className="w-4 h-4 text-amber-400" />
@@ -1237,7 +1237,7 @@ export function BuzzerGame({
                         ? 'bg-emerald-500/15 border-emerald-400/50'
                         : isMe
                           ? 'bg-amber-400/10 border-amber-400/35'
-                          : 'bg-[#0F1117] border-white/[0.06]'
+                          : 'bg-[#16191F] border-white/[0.06]'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">

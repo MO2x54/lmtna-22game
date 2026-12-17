@@ -320,7 +320,7 @@ export const UnoActionOverlay = memo(function UnoActionOverlay({ action, activeC
                 opacity: [0, 1, 1, 0],
               }}
               transition={{ duration: 1.05, times: [0, 0.28, 0.72, 1], ease: 'easeOut' }}
-              className="px-5 py-2 rounded-2xl bg-gradient-to-l from-[#E12D39] via-[#C81E2B] to-[#F59E0B] border-2 border-amber-200 shadow-2xl"
+              className="px-5 py-2 rounded-2xl bg-gradient-to-l from-[#C9444F] via-[#B83842] to-[#F59E0B] border-2 border-amber-200 shadow-2xl"
             >
               <span className="font-display font-black text-2xl sm:text-3xl text-white tracking-wide drop-shadow">
                 {action.type === 'uno' ? 'أونو!' : 'كشف +2!'}

@@ -94,27 +94,27 @@ export function WinnerPodium({
     const palette =
       rank === 1
         ? {
-            ring: 'border-amber-400/70 bg-gradient-to-b from-amber-400/20 to-[#15171E] shadow-xl shadow-amber-500/15',
-            badge: 'bg-amber-400 text-[#0B0C10]',
+            ring: 'border-amber-400/60 bg-gradient-to-b from-amber-400/16 to-[#1B1E26] shadow-lg shadow-black/30',
+            badge: 'bg-amber-400 text-[#121418]',
             pedestal:
-              'bg-gradient-to-t from-amber-500/25 to-amber-400/10 border-t-2 border-amber-400/70',
+              'bg-gradient-to-t from-amber-500/20 to-amber-400/8 border-t-2 border-amber-400/60',
             scoreText: 'text-amber-300',
             rankLabel: 'المركز الأول',
           }
         : rank === 2
           ? {
-              ring: 'border-zinc-300/35 bg-[#15171E]',
-              badge: 'bg-zinc-200 text-[#0B0C10]',
+              ring: 'border-zinc-300/30 bg-[#1B1E26]',
+              badge: 'bg-zinc-200 text-[#121418]',
               pedestal:
-                'bg-gradient-to-t from-zinc-300/15 to-zinc-300/5 border-t-2 border-zinc-300/45',
-              scoreText: 'text-zinc-200',
+                'bg-gradient-to-t from-zinc-300/14 to-zinc-300/5 border-t-2 border-zinc-300/40',
+              scoreText: 'text-[#ECEEF2]',
               rankLabel: 'المركز الثاني',
             }
           : {
-              ring: 'border-orange-400/35 bg-[#15171E]',
-              badge: 'bg-orange-400/90 text-[#0B0C10]',
+              ring: 'border-orange-400/30 bg-[#1B1E26]',
+              badge: 'bg-orange-400/90 text-[#121418]',
               pedestal:
-                'bg-gradient-to-t from-orange-400/15 to-orange-400/5 border-t-2 border-orange-400/45',
+                'bg-gradient-to-t from-orange-400/14 to-orange-400/5 border-t-2 border-orange-400/40',
               scoreText: 'text-orange-300',
               rankLabel: 'المركز الثالث',
             };
@@ -159,7 +159,7 @@ export function WinnerPodium({
 
           <div className="space-y-0.5 min-w-0">
             <div className="flex items-center justify-center gap-1">
-              <p className="font-display font-extrabold text-sm sm:text-base text-white truncate">
+              <p className="font-display font-extrabold text-sm sm:text-base text-[#ECEEF2] truncate">
                 {entry.name}
               </p>
               {entry.isBot && <Bot className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
@@ -168,7 +168,7 @@ export function WinnerPodium({
               <span className="text-[11px] font-semibold text-amber-300/90 block">أنت</span>
             )}
             {entry.subtitle && (
-              <span className="text-[11px] text-slate-400 block truncate">
+              <span className="text-[11px] text-[#8B93A2] block truncate">
                 {entry.subtitle}
               </span>
             )}
@@ -180,7 +180,7 @@ export function WinnerPodium({
             {entry.scoreText ?? (
               <>
                 {entry.score}{' '}
-                <span className="text-xs font-semibold text-slate-400">{scoreUnit}</span>
+                <span className="text-xs font-semibold text-[#8B93A2]">{scoreUnit}</span>
               </>
             )}
           </div>
@@ -188,7 +188,7 @@ export function WinnerPodium({
 
         <div
           aria-hidden="true"
-          className={`w-full rounded-b-2xl flex items-center justify-center text-[11px] font-bold text-slate-300/80 ${pedestalHeightClass} ${palette.pedestal}`}
+          className={`w-full rounded-b-2xl flex items-center justify-center text-[11px] font-bold text-[#B4BAC6] ${pedestalHeightClass} ${palette.pedestal}`}
         >
           {palette.rankLabel}
         </div>
@@ -202,18 +202,18 @@ export function WinnerPodium({
       animate={{ opacity: 1, scale: 1 }}
       transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
       aria-label="منصة التتويج والنتائج النهائية"
-      className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-5 sm:space-y-6"
+      className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-5 sm:space-y-6"
     >
       {/* Header */}
       <div className="text-center space-y-2">
-        <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/35 text-amber-300 mx-auto">
+        <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-amber-400/14 border border-amber-400/30 text-amber-300 mx-auto">
           <Trophy className="w-7 h-7" />
         </div>
-        <h2 className="font-display font-extrabold text-xl sm:text-3xl leading-snug text-white text-balance">
+        <h2 className="font-display font-extrabold text-xl sm:text-3xl leading-snug text-[#ECEEF2] text-balance">
           {title}
         </h2>
         {subtitle && (
-          <p className="text-sm sm:text-base text-slate-300 max-w-xl mx-auto leading-relaxed text-pretty">
+          <p className="text-sm sm:text-base text-[#B4BAC6] max-w-xl mx-auto leading-relaxed text-pretty">
             {subtitle}
           </p>
         )}
@@ -252,13 +252,13 @@ export function WinnerPodium({
       {sorted.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-3xl mx-auto">
           {first && (
-            <div className="rounded-2xl bg-[#0F1117] border border-white/[0.07] px-3.5 py-2.5 flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
+            <div className="rounded-2xl bg-[#16191F] border border-white/[0.07] px-3.5 py-2.5 flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-amber-400/14 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
                 <Crown className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <span className="text-[11px] text-zinc-400 block">متصدر الجولة</span>
-                <span className="text-xs sm:text-sm font-bold text-white truncate block">
+                <span className="text-[11px] text-[#8B93A2] block">متصدر الجولة</span>
+                <span className="text-xs sm:text-sm font-bold text-[#ECEEF2] truncate block">
                   {first.name} ·{' '}
                   <span className="text-amber-300 font-mono tabular-nums">
                     {first.scoreText ?? `${first.score} ${scoreUnit}`}
@@ -269,45 +269,45 @@ export function WinnerPodium({
           )}
 
           {myEntry ? (
-            <div className="rounded-2xl bg-[#0F1117] border border-red-500/25 px-3.5 py-2.5 flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-[#C81E2B]/15 border border-[#E12D39]/30 text-red-300 flex items-center justify-center shrink-0">
+            <div className="rounded-2xl bg-[#16191F] border border-[#C9444F]/30 px-3.5 py-2.5 flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[#B83842]/15 border border-[#C9444F]/30 text-[#E07A82] flex items-center justify-center shrink-0">
                 <Award className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <span className="text-[11px] text-zinc-400 block">مركزك النهائي</span>
-                <span className="text-xs sm:text-sm font-bold text-white truncate block tabular-nums">
+                <span className="text-[11px] text-[#8B93A2] block">مركزك النهائي</span>
+                <span className="text-xs sm:text-sm font-bold text-[#ECEEF2] truncate block tabular-nums">
                   المركز #{myRankIndex + 1} من {sorted.length} ·{' '}
-                  <span className="text-red-300">
+                  <span className="text-[#E07A82]">
                     {myEntry.scoreText ?? `${myEntry.score} ${scoreUnit}`}
                   </span>
                 </span>
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl bg-[#0F1117] border border-white/[0.07] px-3.5 py-2.5 flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-[#C81E2B]/15 border border-[#E12D39]/30 text-red-300 flex items-center justify-center shrink-0">
+            <div className="rounded-2xl bg-[#16191F] border border-white/[0.07] px-3.5 py-2.5 flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[#B83842]/15 border border-[#C9444F]/30 text-[#E07A82] flex items-center justify-center shrink-0">
                 <Users className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <span className="text-[11px] text-zinc-400 block">المشاركون</span>
-                <span className="text-xs sm:text-sm font-bold text-white tabular-nums">
+                <span className="text-[11px] text-[#8B93A2] block">المشاركون</span>
+                <span className="text-xs sm:text-sm font-bold text-[#ECEEF2] tabular-nums">
                   {sorted.length} لاعبين
                 </span>
               </div>
             </div>
           )}
 
-          <div className="rounded-2xl bg-[#0F1117] border border-white/[0.07] px-3.5 py-2.5 flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
+          <div className="rounded-2xl bg-[#16191F] border border-white/[0.07] px-3.5 py-2.5 flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/14 border border-emerald-400/25 text-emerald-300 flex items-center justify-center shrink-0">
               <Sparkles className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <span className="text-[11px] text-slate-400 block">
+              <span className="text-[11px] text-[#8B93A2] block">
                 {leadDiff !== null && !first?.scoreText && !second?.scoreText
                   ? 'فارق الصدارة'
                   : 'ملخص اللعب'}
               </span>
-              <span className="text-xs sm:text-sm font-bold text-white truncate block tabular-nums">
+              <span className="text-xs sm:text-sm font-bold text-[#ECEEF2] truncate block tabular-nums">
                 {leadDiff !== null && !first?.scoreText && !second?.scoreText
                   ? leadDiff === 0
                     ? 'تعادل مثير في القمة!'
@@ -322,7 +322,7 @@ export function WinnerPodium({
       {/* Remaining Standings (4th+) */}
       {rest.length > 0 && (
         <div className="max-w-2xl mx-auto space-y-2 pt-2 border-t border-white/[0.07]">
-          <p className="text-xs font-semibold text-slate-400">بقية الترتيب</p>
+          <p className="text-xs font-semibold text-[#8B93A2]">بقية الترتيب</p>
           <ul className="space-y-1.5">
             {rest.map((entry, idx) => {
               const avatar = getAvatarById(entry.avatarId ?? 'fox');
@@ -332,12 +332,12 @@ export function WinnerPodium({
                   key={entry.id}
                   className={`rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 border ${
                     isSelf
-                      ? 'bg-[#C81E2B]/14 border-[#E12D39]/40'
-                      : 'bg-[#0F1117] border-white/[0.06]'
+                      ? 'bg-[#B83842]/14 border-[#C9444F]/40'
+                      : 'bg-[#16191F] border-white/[0.06]'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="font-mono text-xs font-bold text-zinc-400 w-5 text-center tabular-nums">
+                    <span className="font-mono text-xs font-bold text-[#8B93A2] w-5 text-center tabular-nums">
                       #{idx + 4}
                     </span>
                     <div
@@ -345,16 +345,16 @@ export function WinnerPodium({
                     >
                       {avatar.emoji}
                     </div>
-                    <span className="text-sm font-semibold text-white truncate">
+                    <span className="text-sm font-semibold text-[#ECEEF2] truncate">
                       {entry.name}
                     </span>
-                    {entry.isBot && <Bot className="w-3.5 h-3.5 text-red-300 shrink-0" />}
+                    {entry.isBot && <Bot className="w-3.5 h-3.5 text-[#E07A82] shrink-0" />}
                     {isSelf && (
-                      <span className="text-[11px] font-semibold text-red-300">أنت</span>
+                      <span className="text-[11px] font-semibold text-[#E07A82]">أنت</span>
                     )}
                   </div>
 
-                  <span className="font-display font-bold text-sm text-zinc-200 tabular-nums shrink-0">
+                  <span className="font-display font-bold text-sm text-[#D6DBE4] tabular-nums shrink-0">
                     {entry.scoreText ?? `${entry.score} ${scoreUnit}`}
                   </span>
                 </li>
@@ -381,7 +381,7 @@ export function WinnerPodium({
                     sound.click();
                     onPlayAgain();
                   }}
-                  className="min-h-[48px] px-7 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-700 disabled:text-zinc-300 text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed shadow-lg shadow-[#C81E2B]/25"
+                  className="min-h-[48px] px-7 rounded-2xl bg-[#B83842] hover:bg-[#C9444F] active:bg-[#9F2E37] disabled:bg-[#222630] disabled:text-[#646D7C] text-[#FAFBFD] font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed shadow-sm shadow-black/30"
                 >
                   <RotateCcw className={`w-4 h-4 ${isBusy ? 'animate-spin' : ''}`} />
                   <span>{playAgainLabel}</span>
@@ -396,7 +396,7 @@ export function WinnerPodium({
                     sound.click();
                     onReturnToLobby();
                   }}
-                  className="min-h-[48px] px-7 rounded-2xl bg-[#0F1117] border border-white/12 hover:border-white/25 text-zinc-100 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="min-h-[48px] px-7 rounded-2xl bg-[#16191F] border border-white/[0.1] hover:border-white/[0.18] hover:bg-[#222630] text-[#ECEEF2] font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <ArrowRight className="w-4 h-4" />
                   <span>{lobbyLabel}</span>
@@ -404,7 +404,7 @@ export function WinnerPodium({
               )}
             </div>
           ) : (
-            <p className="text-center text-xs sm:text-sm text-slate-400">{waitingMessage}</p>
+            <p className="text-center text-xs sm:text-sm text-[#8B93A2]">{waitingMessage}</p>
           )}
         </div>
       )}

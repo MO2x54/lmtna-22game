@@ -1367,9 +1367,9 @@ export function GameStageScreen({
       className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8"
     >
       {/* Selected Game Stage Card */}
-      <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] overflow-hidden">
+      <section className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] overflow-hidden">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-5 relative min-h-[220px] lg:min-h-full bg-[#0F1117]">
+          <div className="lg:col-span-5 relative min-h-[220px] lg:min-h-full bg-[#16191F]">
             <GameArtwork
               src={game.imageUrl}
               alt={`لعبة ${game.title}`}
@@ -1424,7 +1424,7 @@ export function GameStageScreen({
                   whileTap={{ scale: 0.97 }}
                   disabled={isReturningToLobby}
                   onClick={() => void handleReturnToLobby()}
-                  className="min-h-[48px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-60 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
+                  className="min-h-[48px] px-6 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] disabled:opacity-60 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
                 >
                   <ArrowRight className="w-4 h-4" />
                   <span>{isReturningToLobby ? 'جاري الرجوع للوبي...' : 'رجوع للوبي'}</span>
@@ -1442,7 +1442,7 @@ export function GameStageScreen({
       {/* Active Players Strip */}
       <section
         aria-label="اللاعبون المشاركون في الجولة"
-        className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-5 sm:p-6 space-y-4"
+        className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-5 sm:p-6 space-y-4"
       >
         <div className="flex items-center justify-between">
           <h2 className="font-display font-bold text-base text-white flex items-center gap-2">
@@ -1459,7 +1459,7 @@ export function GameStageScreen({
             return (
               <div
                 key={player.id}
-                className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-[#0F1117] border border-white/[0.06]"
+                className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-[#16191F] border border-white/[0.06]"
               >
                 <div
                   className={`w-10 h-10 rounded-xl ${avatar.bgClass} flex items-center justify-center text-lg shrink-0`}
@@ -1469,7 +1469,7 @@ export function GameStageScreen({
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1">
-                    <span className="text-sm font-semibold text-white truncate">
+                    <span className="text-sm font-semibold text-[#ECEEF2] truncate">
                       {player.name}
                     </span>
                     {playerIsHost && (
@@ -1504,14 +1504,14 @@ export function GameStageScreen({
               aria-live="polite"
               className={`px-4 py-2 rounded-2xl border shadow-xl backdrop-blur-md text-xs sm:text-sm font-display font-bold inline-flex items-center gap-2 ${
                 stageCue.tone === 'urgent'
-                  ? 'bg-rose-950/90 border-rose-400/55 text-rose-100 shadow-rose-950/40'
+                  ? 'bg-[#2A181D]/95 border-[#C9444F]/50 text-[#F3D5D8] shadow-black/40'
                   : stageCue.tone === 'buzz'
-                    ? 'bg-sky-950/90 border-sky-400/50 text-sky-100 shadow-black/40'
-                    : 'bg-[#15171E]/95 border-amber-400/60 text-amber-200 shadow-black/50'
+                    ? 'bg-[#172330]/95 border-sky-400/45 text-sky-100 shadow-black/40'
+                    : 'bg-[#1B1E26]/95 border-amber-400/50 text-amber-200 shadow-black/40'
               }`}
             >
               {stageCue.tone === 'urgent' ? (
-                <Clock className="w-4 h-4 text-rose-300 shrink-0 animate-pulse" />
+                <Clock className="w-4 h-4 text-[#E07A82] shrink-0 animate-pulse" />
               ) : stageCue.tone === 'buzz' ? (
                 <Bell className="w-4 h-4 text-sky-300 shrink-0" />
               ) : (
@@ -1560,7 +1560,7 @@ export function GameStageScreen({
           room.selectedGameId === 'spades' ||
           room.selectedGameId === 'domino';
         return (
-        <div className="shrink-0 border-b border-white/[0.06] bg-[#0E1016]/80">
+        <div className="shrink-0 border-b border-white/[0.07] bg-[#16191F]/85">
           <div
             className={`max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 ${
               isUnoPlayingBar
@@ -1572,7 +1572,7 @@ export function GameStageScreen({
           >
             <div className="flex flex-wrap items-center gap-2">
               {confirmReturnLobby ? (
-                <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-[#15171E] border border-amber-400/45 p-1 shadow-md">
+                <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-[#1B1E26] border border-amber-400/40 p-1 shadow-md">
                   <span className="text-[11px] font-bold text-amber-200 px-2">
                     تأكيد إنهاء الجولة والرجوع للوبي؟
                   </span>
@@ -1580,7 +1580,7 @@ export function GameStageScreen({
                     type="button"
                     disabled={isReturningToLobby}
                     onClick={() => void handleReturnToLobby()}
-                    className="min-h-[32px] px-3 rounded-lg bg-[#C81E2B] hover:bg-[#DC2626] text-white text-xs font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    className="min-h-[32px] px-3 rounded-lg bg-[#B83842] hover:bg-[#C9444F] text-[#FAFBFD] text-xs font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>{isReturningToLobby ? 'جاري...' : 'نعم، للوبي'}</span>
@@ -1588,7 +1588,7 @@ export function GameStageScreen({
                   <button
                     type="button"
                     onClick={() => setConfirmReturnLobby(false)}
-                    className="min-h-[32px] px-2.5 rounded-lg bg-[#0F1117] text-slate-300 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+                    className="min-h-[32px] px-2.5 rounded-lg bg-[#16191F] text-[#B4BAC6] hover:text-[#ECEEF2] text-xs font-semibold transition-colors cursor-pointer"
                   >
                     إلغاء
                   </button>
@@ -1605,9 +1605,9 @@ export function GameStageScreen({
                     isCompactStageBar
                       ? 'min-h-[32px] sm:min-h-[38px] px-2.5 sm:px-3.5'
                       : 'min-h-[38px] px-3.5'
-                  } rounded-xl bg-[#15171E] hover:bg-white/[0.08] border border-white/12 hover:border-red-500/45 text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait`}
+                  } rounded-xl bg-[#1B1E26] hover:bg-[#222630] border border-white/[0.1] hover:border-white/[0.18] text-xs font-semibold text-[#D6DBE4] hover:text-[#ECEEF2] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait`}
                 >
-                  <ArrowRight className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                  <ArrowRight className="w-3.5 h-3.5 text-[#E07A82] shrink-0" />
                   <span>{isReturningToLobby ? 'جاري الرجوع للوبي...' : 'رجوع للوبي'}</span>
                 </button>
               )}
@@ -1626,27 +1626,27 @@ export function GameStageScreen({
                     : 'min-h-[38px] px-3.5'
                 } rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   offlineHumans.length > 0
-                    ? 'bg-rose-500/15 border-rose-400/45 text-rose-100 hover:bg-rose-500/25'
+                    ? 'bg-[#B83842]/15 border-[#C9444F]/45 text-[#F3D5D8] hover:bg-[#B83842]/24'
                     : awayHumans.length > 0
-                      ? 'bg-amber-500/15 border-amber-400/45 text-amber-100 hover:bg-amber-500/25'
-                      : 'bg-[#15171E] border-white/10 hover:border-red-500/45 text-slate-200 hover:text-red-200'
+                      ? 'bg-amber-500/14 border-amber-400/40 text-amber-100 hover:bg-amber-500/22'
+                      : 'bg-[#1B1E26] border-white/[0.1] hover:border-white/[0.18] hover:bg-[#222630] text-[#D6DBE4] hover:text-[#ECEEF2]'
                 }`}
               >
                 {offlineHumans.length > 0 ? (
-                  <WifiOff className="w-3.5 h-3.5 text-rose-300 shrink-0 animate-pulse" />
+                  <WifiOff className="w-3.5 h-3.5 text-[#E07A82] shrink-0 animate-pulse" />
                 ) : awayHumans.length > 0 ? (
                   <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0 animate-pulse" />
                 ) : (
-                  <Users className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                  <Users className="w-3.5 h-3.5 text-[#8B93A2] shrink-0" />
                 )}
                 <span>إدارة اللاعبين ({safePlayers.length})</span>
                 {awayHumans.length > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-100 tabular-nums">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/22 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-100 tabular-nums">
                     {awayHumans.length} في الخارج
                   </span>
                 )}
                 {offlineHumans.length > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-100 tabular-nums">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[#B83842]/25 px-1.5 py-0.5 text-[10px] font-extrabold text-[#F3D5D8] tabular-nums">
                     {offlineHumans.length} غير متصل
                   </span>
                 )}
@@ -1661,7 +1661,7 @@ export function GameStageScreen({
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-2.5">
           <div
             role="status"
-            className="rounded-2xl bg-amber-500/12 border border-amber-400/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+            className="rounded-2xl bg-amber-500/10 border border-amber-400/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <Clock className="w-4 h-4 text-amber-300 shrink-0 animate-pulse" />
@@ -1689,7 +1689,7 @@ export function GameStageScreen({
                   setConfirmModAction(null);
                   setKickModalOpen(true);
                 }}
-                className="min-h-[32px] px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-100 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+                className="min-h-[32px] px-3 rounded-xl bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/40 text-amber-100 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
               >
                 <Users className="w-3.5 h-3.5" />
                 <span>إدارة اللاعبين</span>
@@ -1703,18 +1703,18 @@ export function GameStageScreen({
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-2.5">
           <div
             role="status"
-            className="rounded-2xl bg-rose-950/35 border border-rose-500/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+            className="rounded-2xl bg-[#B83842]/12 border border-[#C9444F]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <WifiOff className="w-4 h-4 text-rose-300 shrink-0 animate-pulse" />
-              <div className="min-w-0 text-xs text-rose-100 leading-snug">
+              <WifiOff className="w-4 h-4 text-[#E07A82] shrink-0 animate-pulse" />
+              <div className="min-w-0 text-xs text-[#F3D5D8] leading-snug">
                 <span className="font-bold">
                   غير متصل الآن ({offlineHumans.length}):{' '}
                 </span>
-                <span className="font-semibold text-rose-200">
+                <span className="font-semibold text-[#F3D5D8]">
                   {offlineHumans.map((p) => p.name).join('، ')}
                 </span>
-                <span className="hidden sm:inline text-rose-200/80">
+                <span className="hidden sm:inline text-[#D6B0B5]">
                   {' '}
                   — يمكنه العودة لمكانه عبر الرابط أو يمكنك طرده الآن.
                 </span>
@@ -1726,7 +1726,7 @@ export function GameStageScreen({
                 setConfirmModAction(null);
                 setKickModalOpen(true);
               }}
-              className="min-h-[32px] px-3 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+              className="min-h-[32px] px-3 rounded-xl bg-[#B83842] hover:bg-[#C9444F] text-[#FAFBFD] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
             >
               <UserX className="w-3.5 h-3.5" />
               <span>إدارة / طرد</span>
@@ -1782,7 +1782,7 @@ export function GameStageScreen({
               exit={{ opacity: 0, scale: 0.96, y: 10 }}
               transition={{ duration: 0.18 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/10 p-3.5 sm:p-5 space-y-3 shadow-2xl"
+              className="w-full max-w-md rounded-2xl sm:rounded-3xl bg-[#1B1E26] border border-white/[0.1] p-3.5 sm:p-5 space-y-3 shadow-2xl shadow-black/60"
               role="dialog"
               aria-modal="true"
               aria-label="إدارة اللاعبين وطرد أو حظر لاعب"
@@ -1790,8 +1790,8 @@ export function GameStageScreen({
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Users className="w-4.5 h-4.5 text-red-400 shrink-0" />
-                    <h2 className="font-display font-bold text-sm sm:text-base text-white">
+                    <Users className="w-4.5 h-4.5 text-[#E07A82] shrink-0" />
+                    <h2 className="font-display font-bold text-sm sm:text-base text-[#ECEEF2]">
                       إدارة اللاعبين أثناء اللعب
                     </h2>
                   </div>
@@ -1802,12 +1802,12 @@ export function GameStageScreen({
                       setConfirmModAction(null);
                     }}
                     aria-label="إغلاق"
-                    className="min-h-[30px] min-w-[30px] rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] flex items-center justify-center cursor-pointer"
+                    className="min-h-[30px] min-w-[30px] rounded-xl text-[#8B93A2] hover:text-[#ECEEF2] hover:bg-white/[0.06] flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-400 leading-snug">
+                <p className="text-[11px] text-[#8B93A2] leading-snug">
                   اللاعب غير المتصل يحتفظ بمكانه ونقاطه إذا عاد عبر الرابط، ويمكنك نقل الهوست أو الطرد المؤقت (60 ثانية) أو الحظر النهائي.
                 </p>
               </div>
@@ -1836,10 +1836,10 @@ export function GameStageScreen({
                       key={player.id}
                       className={`rounded-xl sm:rounded-2xl border px-2.5 sm:px-3 py-2 flex flex-col gap-1.5 ${
                         isOfflineHuman
-                          ? 'bg-rose-950/20 border-rose-500/45'
+                          ? 'bg-[#B83842]/12 border-[#C9444F]/40'
                           : isAwayHuman
-                            ? 'bg-amber-500/10 border-amber-400/45'
-                            : 'bg-[#0F1117] border-white/[0.07]'
+                            ? 'bg-amber-500/10 border-amber-400/40'
+                            : 'bg-[#16191F] border-white/[0.07]'
                       }`}
                     >
                       <div
@@ -1870,9 +1870,9 @@ export function GameStageScreen({
                                       ? `في الخارج · ${awayRemainingSec}ث`
                                       : 'متصل الآن'
                                 }
-                                className={`absolute -bottom-0.5 -left-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#0F1117] ${
+                                className={`absolute -bottom-0.5 -left-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#16191F] ${
                                   isOfflineHuman
-                                    ? 'bg-rose-500 animate-pulse'
+                                    ? 'bg-[#C9444F] animate-pulse'
                                     : isAwayHuman
                                       ? 'bg-amber-400 animate-pulse'
                                       : 'bg-emerald-400'
@@ -1884,7 +1884,7 @@ export function GameStageScreen({
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span
                                 className={`text-[13px] font-bold truncate leading-tight ${
-                                  isAwayHuman ? 'text-amber-100' : 'text-white'
+                                  isAwayHuman ? 'text-amber-100' : 'text-[#ECEEF2]'
                                 }`}
                               >
                                 {player.name}
@@ -1899,10 +1899,10 @@ export function GameStageScreen({
                             <span
                               className={`text-[10.5px] flex flex-wrap items-center gap-1 tabular-nums leading-tight mt-0.5 ${
                                 isOfflineHuman
-                                  ? 'text-rose-300 font-semibold'
+                                  ? 'text-[#E07A82] font-semibold'
                                   : isAwayHuman
                                     ? 'text-amber-300 font-semibold'
-                                    : 'text-slate-400'
+                                    : 'text-[#8B93A2]'
                               }`}
                             >
                               {isOfflineHuman ? (
@@ -1936,7 +1936,7 @@ export function GameStageScreen({
                               onClick={() =>
                                 setConfirmModAction({ playerId: player.id, mode: 'kick' })
                               }
-                              className="min-h-[28px] px-2.5 rounded-lg bg-rose-500/15 border border-rose-400/35 hover:bg-rose-500/25 text-rose-200 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                              className="min-h-[28px] px-2.5 rounded-lg bg-[#B83842]/15 border border-[#C9444F]/35 hover:bg-[#B83842]/25 text-[#F3D5D8] text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                             >
                               <UserX className="w-3 h-3 shrink-0" />
                               <span>إزالة</span>
@@ -1953,7 +1953,7 @@ export function GameStageScreen({
                                     })
                                   }
                                   title="نقل صلاحية الهوست لهذا اللاعب"
-                                  className="min-h-[28px] px-2.5 rounded-lg bg-amber-400/15 border border-amber-400/40 hover:bg-amber-400/25 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                                  className="min-h-[28px] px-2.5 rounded-lg bg-amber-400/14 border border-amber-400/35 hover:bg-amber-400/22 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                                 >
                                   <Crown className="w-3 h-3 shrink-0" />
                                   <span>نقل الهوست</span>
@@ -1967,8 +1967,8 @@ export function GameStageScreen({
                                 title="طرد مؤقت (60 ثانية)"
                                 className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                                   isOfflineHuman
-                                    ? 'bg-[#C81E2B] hover:bg-[#DC2626] border-rose-400/50 text-white'
-                                    : 'bg-amber-400/12 border-amber-400/35 hover:bg-amber-400/22 text-amber-200'
+                                    ? 'bg-[#B83842] hover:bg-[#C9444F] border-[#C9444F]/50 text-[#FAFBFD]'
+                                    : 'bg-amber-400/12 border-amber-400/35 hover:bg-amber-400/20 text-amber-200'
                                 }`}
                               >
                                 <UserX className="w-3 h-3 shrink-0" />
@@ -1980,7 +1980,7 @@ export function GameStageScreen({
                                   setConfirmModAction({ playerId: player.id, mode: 'ban' })
                                 }
                                 title="حظر نهائي من الغرفة"
-                                className="min-h-[28px] px-2.5 rounded-lg bg-rose-500/15 border border-rose-400/35 hover:bg-rose-500/25 text-rose-200 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                                className="min-h-[28px] px-2.5 rounded-lg bg-[#B83842]/15 border border-[#C9444F]/35 hover:bg-[#B83842]/25 text-[#F3D5D8] text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                               >
                                 <Ban className="w-3 h-3 shrink-0" />
                                 <span>حظر</span>
@@ -1995,7 +1995,7 @@ export function GameStageScreen({
                           <span
                             className={`text-[11px] font-bold ${
                               confirmMode === 'ban'
-                                ? 'text-rose-200'
+                                ? 'text-[#F3D5D8]'
                                 : confirmMode === 'transfer-host'
                                   ? 'text-amber-300'
                                   : 'text-amber-200'
@@ -2028,10 +2028,8 @@ export function GameStageScreen({
                               }}
                               className={`min-h-[28px] px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
                                 confirmMode === 'transfer-host'
-                                  ? 'bg-amber-500 hover:bg-amber-400 text-[#0B0C10]'
-                                  : confirmMode === 'ban'
-                                    ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                                    : 'bg-[#C81E2B] hover:bg-[#DC2626] text-white'
+                                  ? 'bg-amber-500 hover:bg-amber-400 text-[#121418]'
+                                  : 'bg-[#B83842] hover:bg-[#C9444F] text-[#FAFBFD]'
                               }`}
                             >
                               {isPermanentBot
@@ -2045,7 +2043,7 @@ export function GameStageScreen({
                             <button
                               type="button"
                               onClick={() => setConfirmModAction(null)}
-                              className="min-h-[28px] px-2.5 rounded-lg bg-[#15171E] text-slate-300 hover:text-white text-[11px] font-semibold cursor-pointer transition-colors"
+                              className="min-h-[28px] px-2.5 rounded-lg bg-[#222630] text-[#B4BAC6] hover:text-[#ECEEF2] text-[11px] font-semibold cursor-pointer transition-colors"
                             >
                               إلغاء
                             </button>

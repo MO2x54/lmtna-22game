@@ -69,7 +69,7 @@ export function WyrCustomQuestionForm({
             maxLength={110}
             placeholder="الخيار أ (مثال: تسافر القمر مجاناً...)"
             aria-label="الخيار أ للسؤال المخصص"
-            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[#0F1117] border border-white/10 focus:border-red-500 focus:outline-none text-base text-white placeholder:text-slate-500 transition-colors"
+            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[#16191F] border border-white/10 focus:border-red-500 focus:outline-none text-base text-white placeholder:text-slate-500 transition-colors"
           />
           <input
             type="text"
@@ -86,7 +86,7 @@ export function WyrCustomQuestionForm({
             maxLength={110}
             placeholder="الخيار ب (مثال: تاخد ٥ مليون جنيه...)"
             aria-label="الخيار ب للسؤال المخصص"
-            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[#0F1117] border border-white/10 focus:border-sky-400 focus:outline-none text-base text-white placeholder:text-slate-500 transition-colors"
+            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[#16191F] border border-white/10 focus:border-sky-400 focus:outline-none text-base text-white placeholder:text-slate-500 transition-colors"
           />
         </div>
 
@@ -118,7 +118,7 @@ export function WyrCustomQuestionForm({
           {customQuestions.slice(-5).map((q) => (
             <li
               key={q.id}
-              className="text-xs text-slate-300 flex items-baseline justify-between gap-2 bg-[#0F1117] rounded-xl px-3 py-2"
+              className="text-xs text-slate-300 flex items-baseline justify-between gap-2 bg-[#16191F] rounded-xl px-3 py-2"
             >
               <span className="truncate">
                 <strong className="text-amber-300">أ:</strong> {q.optionA}{' '}

@@ -402,7 +402,7 @@ export function WhoAmIGame({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
         {/* Main Hints & Guess Showcase (Right column in RTL on desktop) */}
         <section
-          className={`rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-4 ${
+          className={`rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-4 ${
             isSummary ? 'lg:col-span-6' : 'lg:col-span-7'
           }`}
         >
@@ -443,7 +443,7 @@ export function WhoAmIGame({
               </div>
 
               {!isUntimed && (
-                <div className="h-2 rounded-full bg-[#0F1117] overflow-hidden">
+                <div className="h-2 rounded-full bg-[#16191F] overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-transform duration-200 origin-right ${
                       isUrgent ? 'bg-rose-500' : 'bg-amber-400'
@@ -457,7 +457,7 @@ export function WhoAmIGame({
 
           {/* Header / Revealed Identity Showcase */}
           {isSummary && summary ? (
-            <div className="p-4 sm:p-5 rounded-2xl bg-[#0F1117] border border-white/[0.07] text-center space-y-1.5">
+            <div className="p-4 sm:p-5 rounded-2xl bg-[#16191F] border border-white/[0.07] text-center space-y-1.5">
               <p className="text-xs font-semibold text-slate-400">الإجابة السرية كانت</p>
               <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-amber-300">
                 {summary.characterName}
@@ -479,7 +479,7 @@ export function WhoAmIGame({
 
               {/* Descending Points Tiers (400 -> 300 -> 200 -> 100) */}
               <div
-                className="flex items-center gap-1 bg-[#0F1117] border border-white/[0.06] rounded-xl px-2 py-1 tabular-nums"
+                className="flex items-center gap-1 bg-[#16191F] border border-white/[0.06] rounded-xl px-2 py-1 tabular-nums"
                 aria-label="سلم النقاط التنازلي حسب التلميح"
               >
                 {WHO_AM_I_HINT_POINTS.map((pts, idx) => {
@@ -524,9 +524,9 @@ export function WhoAmIGame({
                   className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
                     isRevealed
                       ? !isSummary && hintNum === revealedCount
-                        ? 'bg-[#0F1117] border-amber-400/45'
-                        : 'bg-[#0F1117] border-white/[0.07]'
-                      : 'bg-[#0F1117]/50 border-white/[0.04]'
+                        ? 'bg-[#16191F] border-amber-400/45'
+                        : 'bg-[#16191F] border-white/[0.07]'
+                      : 'bg-[#16191F]/50 border-white/[0.04]'
                   }`}
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
@@ -621,7 +621,7 @@ export function WhoAmIGame({
                       ? 'اكتب الإجابة السرية...'
                       : 'استنفدت تخميناتك الثلاثة لهذه الجولة'
                   }
-                  className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#0F1117] border border-white/15 focus:border-red-500 focus:outline-none text-white placeholder:text-slate-500 text-base font-semibold disabled:opacity-50"
+                  className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#16191F] border border-white/15 focus:border-red-500 focus:outline-none text-white placeholder:text-slate-500 text-base font-semibold disabled:opacity-50"
                 />
                 <motion.button
                   type="submit"
@@ -629,7 +629,7 @@ export function WhoAmIGame({
                   onPointerDown={(e) => e.preventDefault()}
                   whileTap={{ scale: 0.97 }}
                   disabled={isBusy || myRemainingGuesses <= 0 || !guessInput.trim()}
-                  className="min-h-[50px] px-6 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                  className="min-h-[50px] px-6 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] disabled:bg-zinc-800 disabled:text-slate-400 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                 >
                   <Send className="w-4 h-4" />
                   <span>إرسال التخمين</span>
@@ -700,7 +700,7 @@ export function WhoAmIGame({
         >
           {/* Round Results Card (Summary Phase) */}
           {isSummary && summary && (
-            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
+            <section className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3.5">
               {/* Outcome Banner */}
               {summary.solved && winner ? (
                 <div className="p-3 sm:p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-400/35 flex flex-wrap items-center justify-between gap-2.5">
@@ -767,7 +767,7 @@ export function WhoAmIGame({
                               ? 'bg-emerald-500/12 border-emerald-400/35'
                               : g.isClose
                                 ? 'bg-amber-400/10 border-amber-400/30'
-                                : 'bg-[#0F1117] border-white/[0.06]'
+                                : 'bg-[#16191F] border-white/[0.06]'
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
@@ -810,7 +810,7 @@ export function WhoAmIGame({
 
               {/* Non-host clean summary note */}
               {!isHost && game.guesses.length > 0 && (
-                <div className="p-3 rounded-2xl bg-[#0F1117] border border-white/[0.06] flex items-center justify-between text-xs text-slate-300 tabular-nums">
+                <div className="p-3 rounded-2xl bg-[#16191F] border border-white/[0.06] flex items-center justify-between text-xs text-slate-300 tabular-nums">
                   <span>إجمالي محاولات الجولة</span>
                   <strong className="text-white">{game.guesses.length} محاولة</strong>
                 </div>
@@ -820,7 +820,7 @@ export function WhoAmIGame({
               <div
                 className={
                   isHost
-                    ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#15171E]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:static sm:mx-0 sm:px-0 sm:py-0 sm:pt-2.5 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-white/[0.06] sm:shadow-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2'
+                    ? 'sticky bottom-2 z-30 -mx-1 px-3 py-2.5 rounded-2xl bg-[#1B1E26]/95 backdrop-blur-md border border-white/12 shadow-[0_-10px_28px_rgba(0,0,0,0.5)] flex flex-col sm:static sm:mx-0 sm:px-0 sm:py-0 sm:pt-2.5 sm:rounded-none sm:bg-transparent sm:backdrop-blur-none sm:border-0 sm:border-t sm:border-white/[0.06] sm:shadow-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2'
                     : 'pt-2.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5'
                 }
               >
@@ -845,7 +845,7 @@ export function WhoAmIGame({
                       cancelAutoAdvance();
                       void onNextTurn();
                     }}
-                    className="w-full sm:w-auto min-h-[46px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-lg shadow-[#C81E2B]/25"
+                    className="w-full sm:w-auto min-h-[46px] px-5 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm shadow-black/25"
                   >
                     <span>
                       {roundNumber >= totalRounds
@@ -867,14 +867,14 @@ export function WhoAmIGame({
 
           {/* Active Side Panel: Tabbed Live Guesses & Anti-Spoiler Chat */}
           {!isSummary && (
-            <section className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#0F1117] border border-white/[0.06]">
+            <section className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#16191F] border border-white/[0.06]">
                 <button
                   type="button"
                   onClick={() => setActiveSideTab('guesses')}
                   className={`min-h-[36px] px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                     activeSideTab === 'guesses'
-                      ? 'bg-[#C81E2B] text-white'
+                      ? 'bg-[#B83842] text-white'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -886,7 +886,7 @@ export function WhoAmIGame({
                   onClick={() => setActiveSideTab('chat')}
                   className={`min-h-[36px] px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                     activeSideTab === 'chat'
-                      ? 'bg-[#C81E2B] text-white'
+                      ? 'bg-[#B83842] text-white'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -912,7 +912,7 @@ export function WhoAmIGame({
                           className={`rounded-2xl px-3 py-2 border flex items-center justify-between gap-2 ${
                             g.isClose
                               ? 'bg-amber-400/10 border-amber-400/35'
-                              : 'bg-[#0F1117] border-white/[0.06]'
+                              : 'bg-[#16191F] border-white/[0.06]'
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
@@ -966,7 +966,7 @@ export function WhoAmIGame({
                         return (
                           <div
                             key={m.id}
-                            className="rounded-xl bg-[#0F1117] border border-white/[0.06] px-2.5 py-2 flex items-start gap-2"
+                            className="rounded-xl bg-[#16191F] border border-white/[0.06] px-2.5 py-2 flex items-start gap-2"
                           >
                             <span
                               className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs shrink-0 mt-0.5 ${
@@ -1016,7 +1016,7 @@ export function WhoAmIGame({
                       }}
                       onFocus={(e) => handleInputFocusScroll(e.currentTarget)}
                       placeholder="رسالة سريعة (ممنوع كشف الإجابة)..."
-                      className="flex-1 min-h-[40px] px-3 rounded-xl bg-[#0F1117] border border-white/10 focus:border-red-500 focus:outline-none text-white placeholder:text-slate-500 text-xs sm:text-sm"
+                      className="flex-1 min-h-[40px] px-3 rounded-xl bg-[#16191F] border border-white/10 focus:border-red-500 focus:outline-none text-white placeholder:text-slate-500 text-xs sm:text-sm"
                     />
                     <button
                       type="submit"
@@ -1035,7 +1035,7 @@ export function WhoAmIGame({
           )}
 
           {/* Live Leaderboard Sidebar */}
-          <aside className="rounded-3xl bg-[#15171E] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+          <aside className="rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
                 <Trophy className="w-4 h-4 text-amber-400" />
@@ -1066,7 +1066,7 @@ export function WhoAmIGame({
                     className={`flex items-center justify-between gap-2 p-2.5 rounded-2xl border ${
                       isMe
                         ? 'bg-amber-400/10 border-amber-400/35'
-                        : 'bg-[#0F1117] border-white/[0.06]'
+                        : 'bg-[#16191F] border-white/[0.06]'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">

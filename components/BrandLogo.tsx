@@ -42,11 +42,11 @@ export function BrandLogo({
   return (
     <div className={`inline-flex items-center ${cfg.gap} whitespace-nowrap shrink-0 select-none`}>
       <div
-        className={`${cfg.box} relative bg-gradient-to-b from-[#1E212B] via-[#151821] to-[#0E1016] border border-white/[0.13] ring-1 ring-[#C81E2B]/35 shadow-[0_6px_18px_-6px_rgba(200,30,43,0.6)] flex items-center justify-center shrink-0 overflow-hidden`}
+        className={`${cfg.box} relative bg-[#1D2029] border border-white/[0.11] shadow-sm shadow-black/35 flex items-center justify-center shrink-0 overflow-hidden`}
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-[#C81E2B]/18 to-transparent"
+          className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/[0.04] to-transparent"
         />
         {!imgError ? (
           <img

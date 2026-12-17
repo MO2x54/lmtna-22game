@@ -481,7 +481,7 @@ export function DominoGame({
       className="max-w-7xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4"
     >
       {/* Top Bar */}
-      <header className="rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/[0.08] px-3.5 sm:px-6 py-2.5 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5">
+      <header className="rounded-2xl sm:rounded-3xl bg-[#1B1E26] border border-white/[0.08] px-3.5 sm:px-6 py-2.5 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300">
             <Layers className="w-5 h-5" />
@@ -544,7 +544,7 @@ export function DominoGame({
                 className={`rounded-2xl p-3 border transition-all flex flex-col justify-between gap-2 ${
                   isTurn
                     ? 'bg-[#1B171D] border-amber-400/60 shadow-lg shadow-amber-500/10'
-                    : 'bg-[#15171E] border-white/[0.07]'
+                    : 'bg-[#1B1E26] border-white/[0.07]'
                 } ${isDisconnected ? 'opacity-55' : ''}`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -610,11 +610,11 @@ export function DominoGame({
         <div
           className={`${
             game.mode === 'teams' ? 'lg:col-span-4' : 'lg:col-span-3'
-          } rounded-2xl bg-[#15171E] border border-white/[0.08] p-3.5 flex flex-col justify-between gap-2`}
+          } rounded-2xl bg-[#1B1E26] border border-white/[0.08] p-3.5 flex flex-col justify-between gap-2`}
         >
           {game.mode === 'teams' ? (
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="rounded-xl bg-[#0F1117] border border-cyan-400/25 p-2.5 text-center">
+              <div className="rounded-xl bg-[#16191F] border border-cyan-400/25 p-2.5 text-center">
                 <p className="text-[11px] text-cyan-300 font-semibold flex items-center justify-center gap-1">
                   <Users className="w-3 h-3" />
                   <span>الفريق أ</span>
@@ -624,7 +624,7 @@ export function DominoGame({
                   <span className="text-xs text-slate-400 font-normal"> / {game.targetScore}</span>
                 </p>
               </div>
-              <div className="rounded-xl bg-[#0F1117] border border-rose-400/25 p-2.5 text-center">
+              <div className="rounded-xl bg-[#16191F] border border-rose-400/25 p-2.5 text-center">
                 <p className="text-[11px] text-rose-300 font-semibold flex items-center justify-center gap-1">
                   <Users className="w-3 h-3" />
                   <span>الفريق ب</span>
@@ -717,7 +717,7 @@ export function DominoGame({
                         className={`rounded-2xl p-3 border space-y-2 ${
                           isRoundWinner
                             ? 'bg-emerald-500/10 border-emerald-400/40'
-                            : 'bg-[#0B0C10]/75 border-white/[0.07]'
+                            : 'bg-[#121418]/75 border-white/[0.07]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -789,7 +789,7 @@ export function DominoGame({
                     className={`rounded-2xl p-3 border space-y-2 ${
                       isRoundWinner
                         ? 'bg-emerald-500/10 border-emerald-400/40'
-                        : 'bg-[#0B0C10]/75 border-white/[0.07]'
+                        : 'bg-[#121418]/75 border-white/[0.07]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -828,7 +828,7 @@ export function DominoGame({
                 <button
                   type="button"
                   onClick={onNextRound}
-                  className="min-h-[48px] px-7 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  className="min-h-[48px] px-7 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-extrabold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   <span>الجولة التالية</span>
@@ -1019,7 +1019,7 @@ export function DominoGame({
                   type="button"
                   disabled={actionBusy}
                   onClick={() => handleConfirmSide('right')}
-                  className="min-h-[38px] px-4 rounded-xl bg-[#C81E2B] hover:bg-[#DC2626] text-white font-display font-bold text-xs cursor-pointer transition-colors"
+                  className="min-h-[38px] px-4 rounded-xl bg-[#B83842] hover:bg-[#DC2626] text-white font-display font-bold text-xs cursor-pointer transition-colors"
                 >
                   الطرف الأيمن ({game.rightEnd})
                 </button>
@@ -1039,7 +1039,7 @@ export function DominoGame({
 
       {/* Player Hand & Action Tray */}
       {game.phase === 'playing' && game.turnOrder.includes(currentPlayerId) && (
-        <section className="rounded-2xl sm:rounded-3xl bg-[#15171E] border border-white/[0.08] p-3 sm:p-5 space-y-3 sm:space-y-4">
+        <section className="rounded-2xl sm:rounded-3xl bg-[#1B1E26] border border-white/[0.08] p-3 sm:p-5 space-y-3 sm:space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Hand className="w-5 h-5 text-amber-400" />
@@ -1068,7 +1068,7 @@ export function DominoGame({
                   whileTap={{ scale: 0.96 }}
                   disabled={actionBusy}
                   onClick={handleDrawClick}
-                  className="min-h-[46px] px-5 rounded-2xl bg-[#C81E2B] hover:bg-[#DC2626] disabled:opacity-50 text-white font-display font-extrabold text-sm inline-flex items-center gap-2 shadow-lg shadow-[#C81E2B]/25 cursor-pointer"
+                  className="min-h-[46px] px-5 rounded-2xl bg-[#B83842] hover:bg-[#DC2626] disabled:opacity-50 text-white font-display font-extrabold text-sm inline-flex items-center gap-2 shadow-sm shadow-black/25 cursor-pointer"
                 >
                   <Layers className="w-4 h-4" />
                   <span>اسحب من السوق ({game.boneyard.length})</span>
