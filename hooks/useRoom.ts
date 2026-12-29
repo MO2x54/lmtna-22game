@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AVATARS } from '../data/avatars';
 import { hasPendingBotAction } from '../lib/botEngine';
 import { getServerNow } from '../lib/serverTime';
+import { getSkruMoveAnimDurationMs } from '../lib/skruEngine';
 import {
   subscribeToFirebaseConnection,
   type RealtimeConnectionStatus,
@@ -50,6 +51,10 @@ import type {
   MazadSettings,
   MeenElaqrabSettings,
   MeenSettings,
+  MiniGolfSettings,
+  SkruPlayerAction,
+  SkruSettings,
+  SkruTeamId,
   Player,
   PlayerProfile,
   ProverbsSettings,
@@ -3418,6 +3423,154 @@ export function useRoom() {
     }
   }, [activeRoomCode, profile.id, service]);
 
+  // ---------- Mini Golf (ميني جولف) ----------
+
+  const updateMiniGolfSettings = useCallback(
+    async (settings: MiniGolfSettings) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.updateMiniGolfSettings(activeRoomCode, profile.id, settings);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const syncMiniGolfAim = useCallback(
+    async (aim: { angle: number; power: number } | null) => {
+      if (!activeRoomCode) return;
+      await service.syncMiniGolfAim(activeRoomCode, profile.id, aim);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const placeMiniGolfBall = useCallback(
+    async (x: number, y: number) => {
+      if (!activeRoomCode) return;
+      await service.placeMiniGolfBall(activeRoomCode, profile.id, x, y);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const takeMiniGolfShot = useCallback(
+    async (payload: { angle: number; power: number; clockStartSec: number }) => {
+      if (!activeRoomCode) return;
+      await service.takeMiniGolfShot(activeRoomCode, profile.id, payload);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const commitMiniGolfShot = useCallback(
+    async (shotId: string) => {
+      if (!activeRoomCode) return;
+      await service.commitMiniGolfShot(activeRoomCode, profile.id, shotId);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const passMiniGolfTurnTimeout = useCallback(async () => {
+    if (!activeRoomCode) return;
+    await service.passMiniGolfTurnTimeout(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const nextMiniGolfHole = useCallback(async () => {
+    if (!activeRoomCode) return;
+    await service.nextMiniGolfHole(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const restartMiniGolfGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.restartMiniGolfGame(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء مباراة جديدة.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
+  // ---------- SKRU (سكرو) ----------
+
+  const updateSkruSettings = useCallback(
+    async (settings: SkruSettings) => {
+      if (!activeRoomCode) return;
+      sound.click();
+      await service.updateSkruSettings(activeRoomCode, profile.id, settings);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const setSkruPlayerTeam = useCallback(
+    async (targetPlayerId: string, team: SkruTeamId | null) => {
+      if (!activeRoomCode) return;
+      setError(null);
+      try {
+        sound.click();
+        await service.setSkruPlayerTeam(
+          activeRoomCode,
+          profile.id,
+          targetPlayerId,
+          team,
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'تعذر تغيير التيم.');
+      }
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const autoBalanceSkruTeams = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      sound.click();
+      await service.autoBalanceSkruTeams(activeRoomCode, profile.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر توزيع التيمات.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
+  const fillSkruTeamBots = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      sound.click();
+      await service.fillSkruTeamBots(activeRoomCode, profile.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر إكمال الخانات بالبوتات.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
+  const readySkruPeek = useCallback(
+    async (forceStart = false) => {
+      if (!activeRoomCode) return;
+      await service.readySkruPeek(activeRoomCode, profile.id, forceStart);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const skruAction = useCallback(
+    async (action: SkruPlayerAction) => {
+      if (!activeRoomCode) return;
+      await service.skruAction(activeRoomCode, profile.id, action);
+    },
+    [activeRoomCode, profile.id, service],
+  );
+
+  const nextSkruRound = useCallback(async () => {
+    if (!activeRoomCode) return;
+    await service.nextSkruRound(activeRoomCode, profile.id);
+  }, [activeRoomCode, profile.id, service]);
+
+  const restartSkruGame = useCallback(async () => {
+    if (!activeRoomCode) return;
+    setError(null);
+    try {
+      await service.restartSkruGame(activeRoomCode, profile.id);
+      sound.startGame();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر بدء مباراة جديدة.');
+    }
+  }, [activeRoomCode, profile.id, service]);
+
   // ---------- Lobby & Moderation ----------
 
   const returnToLobby = useCallback(async () => {
@@ -3596,6 +3749,8 @@ export function useRoom() {
     const isWordRush = room.selectedGameId === 'word-rush';
     const isReversedWords = room.selectedGameId === 'reversed-words';
     const isBilliards = room.selectedGameId === 'billiards';
+    const isMiniGolf = room.selectedGameId === 'minigolf';
+    const isSkru = room.selectedGameId === 'skru';
     let baseDelay = 2000;
     let jitterMax = 1400;
     if (isProgressiveDraw) {
@@ -3669,6 +3824,55 @@ export function useRoom() {
         baseDelay = 1200;
         jitterMax = 600;
       }
+    } else if (isMiniGolf) {
+      const mg = room.miniGolfGame;
+      if (mg?.phase === 'hole-summary' && typeof mg.holeSummaryEndsAt === 'number') {
+        baseDelay = Math.max(120, mg.holeSummaryEndsAt - getServerNow() + 120);
+        jitterMax = 1;
+      } else if (mg?.activeShot) {
+        baseDelay = Math.max(
+          140,
+          mg.activeShot.firedAt + mg.activeShot.simDurationMs + 200 - getServerNow(),
+        );
+        jitterMax = 1;
+      } else {
+        baseDelay = 950;
+        jitterMax = 450;
+      }
+    } else if (isSkru) {
+      const sk = room.skruGame;
+      if (sk?.phase === 'peek-start') {
+        const hasUnreadyBot = sk.playerOrder.some((pid) => {
+          const p = room.players?.[pid];
+          return Boolean(p && (p.isBot || p.isTemporaryBot)) && !sk.peekReadyIds[pid];
+        });
+        if (hasUnreadyBot) {
+          baseDelay = 900;
+          jitterMax = 400;
+        } else if (typeof sk.peekEndsAt === 'number') {
+          baseDelay = Math.max(250, sk.peekEndsAt - getServerNow() + 120);
+          jitterMax = 1;
+        }
+      } else if (
+        sk?.turnStep === 'viewing-peek' &&
+        typeof sk.activePeek?.expiresAt === 'number'
+      ) {
+        baseDelay = Math.max(150, sk.activePeek.expiresAt - getServerNow() + 60);
+        jitterMax = 1;
+      } else {
+        const animAt = sk?.lastMoveAnim?.at ?? 0;
+        const animDuration = getSkruMoveAnimDurationMs(sk?.lastMoveAnim?.kind);
+        const remainingAnimMs =
+          animAt > 0 ? Math.max(0, animAt + animDuration - getServerNow()) : 0;
+        // Wait for the active card animation to land, then add a calm 1.28s–1.60s breathing pause
+        if (sk?.turnStep === 'deciding-drawn' || sk?.turnStep.startsWith('action-')) {
+          baseDelay = remainingAnimMs + 1250;
+          jitterMax = 350;
+        } else {
+          baseDelay = remainingAnimMs + 1320;
+          jitterMax = 330;
+        }
+      }
     } else if (isBuzzer) {
       if (room.buzzerGame?.phase === 'answering') {
         baseDelay = 1100;
@@ -3693,6 +3897,8 @@ export function useRoom() {
             isMazad ||
             isReversedWords ||
             isBilliards ||
+            isMiniGolf ||
+            isSkru ||
             isUno ||
             isConnect4 ||
             isXo ||
@@ -3801,6 +4007,11 @@ export function useRoom() {
     updateReversedWordsSettings,
     updateBilliardsSettings,
     setBilliardsPlayerTeam,
+    updateMiniGolfSettings,
+    updateSkruSettings,
+    setSkruPlayerTeam,
+    autoBalanceSkruTeams,
+    fillSkruTeamBots,
     startGame,
     startNextBaraRound,
     markBaraReady,
@@ -4002,6 +4213,17 @@ export function useRoom() {
     passBilliardsTurnTimeout,
     finishBilliardsSpeedTimer,
     restartBilliardsGame,
+    syncMiniGolfAim,
+    placeMiniGolfBall,
+    takeMiniGolfShot,
+    commitMiniGolfShot,
+    passMiniGolfTurnTimeout,
+    nextMiniGolfHole,
+    restartMiniGolfGame,
+    readySkruPeek,
+    skruAction,
+    nextSkruRound,
+    restartSkruGame,
     returnToLobby,
     kickPlayer,
     banPlayer,

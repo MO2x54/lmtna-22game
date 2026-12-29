@@ -28,7 +28,9 @@ export type GameId =
   | 'connect4'
   | 'xo'
   | 'chess'
-  | 'with-or-against';
+  | 'with-or-against'
+  | 'minigolf'
+  | 'skru';
 
 export type RoomStatus = 'lobby' | 'playing';
 
@@ -966,7 +968,9 @@ export interface UnoGameState {
   totalRounds: number;
   allowStacking: boolean;
   turnDurationSec: number;
+  turnDurationMs?: number;
   turnEndsAt: number | null;
+  turnExpiresAt?: number | null;
   turnOrder: string[];
   currentTurnId: string;
   direction: 1 | -1;
@@ -2545,12 +2549,16 @@ export interface BilliardsGameState {
 
 // ---------- Core Room & Player Types ----------
 
+export type AvatarCategory = 'default' | 'marvel';
+
 export interface AvatarOption {
   id: string;
   emoji: ReactNode;
   imageUrl?: string;
+  imageFit?: 'contain' | 'cover';
   label: string;
   bgClass: string;
+  category?: AvatarCategory;
 }
 
 export type PlayerDeviceType = 'mobile' | 'desktop';
@@ -2591,6 +2599,371 @@ export interface RoomChatMessage {
   senderAvatarId: string;
   text: string;
   createdAt: number;
+}
+
+// ---------- Mini Golf (ميني جولف) Types ----------
+
+export type MiniGolfHoleCount = 1 | 3 | 6 | 9 | 12 | 17 | 18 | 23 | 24;
+export type MiniGolfCourseOrder = 'sequential' | 'random';
+export type MiniGolfDifficultyFilter = 'test' | 'all' | 'featured' | 'easy' | 'medium' | 'hard';
+export type MiniGolfScoringMode = 'descending' | 'winner-only';
+export type MiniGolfRoundPoints = 1 | 3 | 5 | 10;
+export type MiniGolfTurnDuration = 20 | 30 | 45 | 0;
+export type MiniGolfPhase = 'playing' | 'hole-summary' | 'finished';
+
+export interface MiniGolfSettings {
+  holeCount: MiniGolfHoleCount;
+  courseOrder: MiniGolfCourseOrder;
+  difficultyFilter: MiniGolfDifficultyFilter;
+  scoringMode: MiniGolfScoringMode;
+  roundPoints: MiniGolfRoundPoints;
+  turnDurationSec: MiniGolfTurnDuration;
+}
+
+export interface MiniGolfBallState {
+  playerId: string;
+  x: number;
+  y: number;
+  lastSafeX: number;
+  lastSafeY: number;
+  placed?: boolean;
+  strokes: number;
+  finished: boolean;
+  sunk: boolean;
+  gaveUp?: boolean;
+  finishRank?: number | null;
+  colorIndex: number;
+}
+
+export interface MiniGolfActiveShot {
+  id: string;
+  shooterId: string;
+  angle: number;
+  power: number;
+  startX: number;
+  startY: number;
+  /** Snapshot of all other placed, unsunk balls at launch for deterministic ball-to-ball collisions */
+  otherBalls?: Record<string, { x: number; y: number }>;
+  clockStartSec: number;
+  firedAt: number;
+  simDurationMs: number;
+}
+
+export interface MiniGolfLiveAim {
+  playerId: string;
+  angle: number;
+  power: number;
+  updatedAt: number;
+}
+
+export interface MiniGolfShotEventSummary {
+  id: string;
+  shooterId: string;
+  shooterName: string;
+  sunk: boolean;
+  holeInOne: boolean;
+  waterHazard: boolean;
+  reachedMaxStrokes: boolean;
+  timedOut?: boolean;
+  strokesAfter: number;
+  pointsEarnedNow?: number;
+  message: string;
+  at: number;
+}
+
+export interface MiniGolfHoleResult {
+  holeIndex: number;
+  courseId: string;
+  courseName: string;
+  par: number;
+  finishOrder: string[];
+  strokesByPlayer: Record<string, number>;
+  pointsAwarded: Record<string, number>;
+  sunkByPlayer: Record<string, boolean>;
+}
+
+// ---------- SKRU (سكرو) Types ----------
+
+export type SkruCardKind =
+  | 'num'
+  | 'spy-own'
+  | 'spy-other'
+  | 'skru0'
+  | 'minus1'
+  | 'skull20'
+  | 'red25'
+  | 'swap'
+  | 'give-only'
+  | 'kaab-dayer'
+  | 'basra'
+  | 'see-and-swap'
+  | 'ala-kefak'
+  | 'thief'
+  | 'ping'
+  | 'pong'
+  // Legacy aliases kept for graceful normalization of older snapshots
+  | 'eye-master'
+  | 'replica';
+
+export interface SkruCard {
+  id: string;
+  kind: SkruCardKind;
+  value: number;
+}
+
+export type SkruRoundCount = 3 | 5 | 7;
+export type SkruTurnDuration = 20 | 30 | 45 | 0;
+export type SkruGameMode = 'classic' | 'thief' | 'teams';
+export type SkruTeamId = 'A' | 'B';
+export type SkruTeamSize = 2 | 3;
+
+export interface SkruSettings {
+  totalRounds: SkruRoundCount;
+  turnDurationSec: SkruTurnDuration;
+  gameMode: SkruGameMode;
+  teamSize: SkruTeamSize;
+  teamAssignments?: Record<string, SkruTeamId>;
+}
+
+export type SkruPhase =
+  | 'peek-start'
+  | 'playing'
+  | 'thief-guess'
+  | 'round-reveal'
+  | 'finished';
+
+export type SkruAlaKefakCommand =
+  | 'spy-own'
+  | 'spy-other'
+  | 'swap'
+  | 'give-only'
+  | 'kaab-dayer'
+  | 'basra'
+  | 'see-and-swap'
+  | 'ping-pong';
+
+export type SkruTurnStep =
+  | 'choose-action'
+  | 'deciding-drawn'
+  | 'action-spy-own'
+  | 'action-spy-other'
+  | 'action-eye-master-choice'
+  | 'action-eye-master-own'
+  | 'action-eye-master-others'
+  | 'action-swap-own'
+  | 'action-swap-other'
+  | 'action-give-own'
+  | 'action-give-target'
+  | 'action-replica-discard'
+  | 'action-see-swap-peek'
+  | 'action-see-swap-decide'
+  | 'action-see-swap-second'
+  | 'action-ala-kefak-choice'
+  | 'viewing-peek';
+
+export interface SkruPeekTarget {
+  ownerId: string;
+  cardIndex: number;
+  card: SkruCard;
+}
+
+export interface SkruActivePeek {
+  viewerId: string;
+  reason: 'spy-own' | 'spy-other' | 'eye-master' | 'see-and-swap';
+  targets: SkruPeekTarget[];
+  expiresAt: number;
+}
+
+export interface SkruPublicEyeMarker {
+  id: string;
+  ownerId: string;
+  cardIndex: number;
+  expiresAt: number;
+}
+
+export interface SkruThiefOutcome {
+  callerId: string;
+  guessedPlayerId: string;
+  thiefHolderIds: string[];
+  correctGuess: boolean;
+  swappedWithId: string | null;
+  callerWasLowestBeforeSwap: boolean;
+  forcedSkruNoSteal?: boolean;
+}
+
+export interface SkruRoundPlayerBreakdown {
+  playerId: string;
+  teamId?: SkruTeamId | null;
+  rawScore: number;
+  roundPoints: number;
+  gotZeroLowest: boolean;
+  doubledPenalty: boolean;
+  hadThief: boolean;
+}
+
+export interface SkruTeamRoundBreakdown {
+  teamId: SkruTeamId;
+  memberIds: string[];
+  rawSum: number;
+  roundSum: number;
+  teamPoints: number;
+  wonRound: boolean;
+}
+
+export interface SkruRoundSummary {
+  roundNumber: number;
+  gameMode?: SkruGameMode;
+  skruCalledBy: string | null;
+  lowestPlayerIds: string[];
+  thiefOutcome: SkruThiefOutcome | null;
+  breakdown: Record<string, SkruRoundPlayerBreakdown>;
+  winningTeamIds?: SkruTeamId[];
+  callerTeamWasLowest?: boolean | null;
+  teamBreakdown?: Record<SkruTeamId, SkruTeamRoundBreakdown> | null;
+}
+
+export interface SkruLastEvent {
+  id: string;
+  actorId: string;
+  message: string;
+  tone: 'neutral' | 'good' | 'warn' | 'special';
+  at: number;
+}
+
+export type SkruMoveAnimKind =
+  | 'draw'
+  | 'replace-from-draw'
+  | 'throw-drawn'
+  | 'replace-from-center'
+  | 'replicate-success'
+  | 'replicate-fail'
+  | 'swap-cards'
+  | 'give-card'
+  | 'replica-discard'
+  | 'burn-zero';
+
+export interface SkruCardAnimationEvent {
+  id: string;
+  kind: SkruMoveAnimKind;
+  actorId: string;
+  at: number;
+  actorHandIndex?: number;
+  targetPlayerId?: string;
+  targetHandIndex?: number;
+  sourcePlayerId?: string;
+  sourceHandIndex?: number;
+  publicCard?: SkruCard | null;
+  secondaryPublicCard?: SkruCard | null;
+}
+
+export type SkruPlayerAction =
+  | { type: 'draw' }
+  | { type: 'replace-from-draw'; handIndex: number }
+  | { type: 'throw-drawn' }
+  | { type: 'replace-from-center'; handIndex: number }
+  | { type: 'replicate'; handIndex: number }
+  | { type: 'call-skru'; knownAllOwn?: boolean }
+  | { type: 'record-start-peek'; handIndices: number[] }
+  | { type: 'spy-own'; handIndex: number }
+  | { type: 'spy-other'; targetPlayerId: string; cardIndex: number }
+  | { type: 'eye-master-mode'; mode: 'own2' | 'others1' }
+  | { type: 'eye-master-pick'; targetPlayerId: string; cardIndex: number }
+  | { type: 'swap-pick-own'; handIndex: number }
+  | { type: 'swap-pick-other'; targetPlayerId: string; cardIndex: number }
+  | { type: 'give-pick-own'; handIndex: number }
+  | { type: 'give-pick-target'; targetPlayerId: string }
+  | { type: 'replica-discard'; handIndex: number }
+  | { type: 'see-swap-peek'; targetPlayerId: string; cardIndex: number }
+  | { type: 'see-swap-choice'; mode: 'skip' | 'swap-own' | 'swap-other' }
+  | { type: 'see-swap-second'; targetPlayerId: string; cardIndex: number }
+  | { type: 'ala-kefak-select'; command: SkruAlaKefakCommand }
+  | { type: 'confirm-peek' }
+  | { type: 'guess-thief'; suspectPlayerId: string }
+  | { type: 'timeout' };
+
+export interface SkruGameState {
+  phase: SkruPhase;
+  settings: SkruSettings;
+  gameMode: SkruGameMode;
+  teamSize: SkruTeamSize;
+  playerTeams: Record<string, SkruTeamId>;
+  teamCumulativeScores: Record<SkruTeamId, number>;
+  winnerTeamId: SkruTeamId | 'tie' | null;
+  roundNumber: number;
+  totalRounds: number;
+  playerOrder: string[];
+  turnIndex: number;
+  turnPlayerId: string;
+  turnCount: number;
+  turnStep: SkruTurnStep;
+  turnStartedAt: number;
+  turnDurationMs: number;
+  turnExpiresAt: number | null;
+  peekEndsAt: number | null;
+  peekReadyIds: Record<string, boolean>;
+  deck: SkruCard[];
+  discardPile: SkruCard[];
+  hands: Record<string, SkruCard[]>;
+  drawnCard: SkruCard | null;
+  swapSelectedOwnIndex: number | null;
+  giveSelectedOwnIndex?: number | null;
+  seeSwapFirstTarget?: SkruPeekTarget | null;
+  seeSwapMode?: 'swap-own' | 'swap-other' | null;
+  eyeMasterPickedTargets: SkruPeekTarget[];
+  activePeek: SkruActivePeek | null;
+  /** Per-player array of own hand indices they have peeked/seen (for slot-memory indicators & forced-Skru detection) */
+  knownOwnIndices?: Record<string, number[]>;
+  /** Per-player array of hand indices that another player has publicly spied on (legacy fallback) */
+  publicSpiedSlots?: Record<string, number[]>;
+  /** Transient public eye markers shown on opponent cards after a peek action, auto-expiring at expiresAt */
+  publicEyeMarkers?: SkruPublicEyeMarker[];
+  skruCalledBy: string | null;
+  /** Synchronized broadcast event when any player/bot calls "سكرو!" (drives horn audio + brief caller pulse) */
+  skruCallEvent?: {
+    id: string;
+    callerId: string;
+    at: number;
+  } | null;
+  skruCallerPeekedAll?: boolean;
+  remainingFinalTurns: string[];
+  thiefHolderIds: string[];
+  thiefOutcome: SkruThiefOutcome | null;
+  cumulativeScores: Record<string, number>;
+  roundHistory: SkruRoundSummary[];
+  lastRoundSummary: SkruRoundSummary | null;
+  lastEvent: SkruLastEvent | null;
+  lastMoveAnim?: SkruCardAnimationEvent | null;
+  /** Bot memory of known cards per bot playerId -> `${ownerId}:${cardIndex}` -> SkruCard */
+  botMemory?: Record<string, Record<string, SkruCard>>;
+  winnerId: string | null;
+}
+
+export interface MiniGolfGameState {
+  settings: MiniGolfSettings;
+  phase: MiniGolfPhase;
+  courseIds: string[];
+  currentHoleIndex: number;
+  totalHoles: number;
+  maxStrokesForHole: number;
+  playerOrder: string[];
+  turnPlayerId: string;
+  turnStartedAt: number | null;
+  turnEndsAt: number | null;
+  holeStartedAt: number;
+  holeSummaryEndsAt: number | null;
+  balls: Record<string, MiniGolfBallState>;
+  finishOrder: string[];
+  totalPoints: Record<string, number>;
+  totalStrokes: Record<string, number>;
+  holeHistory: MiniGolfHoleResult[];
+  activeShot: MiniGolfActiveShot | null;
+  liveAim?: MiniGolfLiveAim | null;
+  lastEvent: MiniGolfShotEventSummary | null;
+  winnerIds: string[];
+  isTie: boolean;
+  winReason: string | null;
+  shotCount: number;
+  startedAt: number;
 }
 
 export interface RoomState {
@@ -2669,6 +3042,10 @@ export interface RoomState {
   chessGame?: ChessGameState | null;
   withOrAgainstSettings?: WithOrAgainstSettings;
   withOrAgainstGame?: WithOrAgainstGameState | null;
+  miniGolfSettings?: MiniGolfSettings;
+  miniGolfGame?: MiniGolfGameState | null;
+  skruSettings?: SkruSettings;
+  skruGame?: SkruGameState | null;
   scores?: Record<string, number>;
   usedBaraWords?: string[];
   usedMeenQuestionIds?: string[];
@@ -3355,6 +3732,62 @@ export interface RoomService {
   passBilliardsTurnTimeout(code: string, actorId: string): Promise<void>;
   finishBilliardsSpeedTimer(code: string, actorId: string): Promise<void>;
   restartBilliardsGame(code: string, hostId: string): Promise<void>;
+  // Mini Golf (ميني جولف) actions
+  updateMiniGolfSettings(
+    code: string,
+    hostId: string,
+    settings: MiniGolfSettings,
+  ): Promise<void>;
+  syncMiniGolfAim(
+    code: string,
+    playerId: string,
+    aim: { angle: number; power: number } | null,
+  ): Promise<void>;
+  placeMiniGolfBall(
+    code: string,
+    playerId: string,
+    x: number,
+    y: number,
+  ): Promise<void>;
+  takeMiniGolfShot(
+    code: string,
+    playerId: string,
+    payload: { angle: number; power: number; clockStartSec: number },
+  ): Promise<void>;
+  commitMiniGolfShot(
+    code: string,
+    actorId: string,
+    shotId: string,
+  ): Promise<void>;
+  passMiniGolfTurnTimeout(code: string, actorId: string): Promise<void>;
+  nextMiniGolfHole(code: string, actorId: string): Promise<void>;
+  restartMiniGolfGame(code: string, hostId: string): Promise<void>;
+  // SKRU (سكرو) actions
+  updateSkruSettings(
+    code: string,
+    hostId: string,
+    settings: SkruSettings,
+  ): Promise<void>;
+  setSkruPlayerTeam(
+    code: string,
+    actorId: string,
+    targetPlayerId: string,
+    team: SkruTeamId | null,
+  ): Promise<void>;
+  autoBalanceSkruTeams(code: string, hostId: string): Promise<void>;
+  fillSkruTeamBots(code: string, hostId: string): Promise<void>;
+  readySkruPeek(
+    code: string,
+    playerId: string,
+    forceStart?: boolean,
+  ): Promise<void>;
+  skruAction(
+    code: string,
+    playerId: string,
+    action: SkruPlayerAction,
+  ): Promise<void>;
+  nextSkruRound(code: string, actorId: string): Promise<void>;
+  restartSkruGame(code: string, hostId: string): Promise<void>;
   // Room lifecycle & Bot actions
   returnToLobby(code: string, hostId: string): Promise<void>;
   kickPlayer(code: string, hostId: string, targetPlayerId: string): Promise<void>;

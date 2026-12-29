@@ -163,6 +163,20 @@ import {
   applyBilliardsTurnTimeout,
   chooseBilliardsBotShot,
 } from './billiardsEngine';
+import {
+  applySkruAction,
+  applySkruPeekReady,
+  computeSkruBotAction,
+} from './skruEngine';
+import {
+  applyMiniGolfBallPlacement,
+  applyMiniGolfShotCommit,
+  applyMiniGolfShotStart,
+  applyMiniGolfTurnTimeout,
+  applyNextMiniGolfHole,
+  computeMiniGolfBotPlacement,
+  computeMiniGolfBotShot,
+} from './miniGolfEngine';
 import { getServerNow } from './serverTime';
 
 export interface BotDifficultyOption {
@@ -804,6 +818,67 @@ export function hasPendingBotAction(room: RoomState | null): boolean {
     if (!activeId) return false;
     return !players[activeId] || isAutomatedPlayer(players[activeId]);
   }
+  if (room.selectedGameId === 'minigolf' && room.miniGolfGame) {
+    const game = room.miniGolfGame;
+    const nowMs = getServerNow();
+    if (game.phase === 'hole-summary') {
+      return (
+        typeof game.holeSummaryEndsAt === 'number' &&
+        nowMs >= game.holeSummaryEndsAt
+      );
+    }
+    if (game.phase !== 'playing') return false;
+    if (game.activeShot) {
+      return nowMs >= game.activeShot.firedAt + game.activeShot.simDurationMs + 160;
+    }
+    const activeId = game.turnPlayerId;
+    if (!activeId) return false;
+    if (
+      game.settings.turnDurationSec > 0 &&
+      typeof game.turnEndsAt === 'number' &&
+      nowMs >= game.turnEndsAt
+    ) {
+      return true;
+    }
+    return !players[activeId] || isAutomatedPlayer(players[activeId]);
+  }
+  if (room.selectedGameId === 'skru' && room.skruGame) {
+    const game = room.skruGame;
+    const nowMs = getServerNow();
+    if (game.phase === 'peek-start') {
+      if (typeof game.peekEndsAt === 'number' && nowMs >= game.peekEndsAt) {
+        return true;
+      }
+      return game.playerOrder.some(
+        (pid) => isAutomatedPlayer(players[pid]) && !game.peekReadyIds[pid],
+      );
+    }
+    if (game.phase === 'playing') {
+      const activeId = game.turnPlayerId;
+      if (!activeId) return false;
+      if (
+        game.settings.turnDurationSec > 0 &&
+        typeof game.turnExpiresAt === 'number' &&
+        nowMs >= game.turnExpiresAt
+      ) {
+        return true;
+      }
+      return !players[activeId] || isAutomatedPlayer(players[activeId]);
+    }
+    if (game.phase === 'thief-guess') {
+      const callerId = game.skruCalledBy;
+      if (!callerId) return false;
+      if (
+        game.settings.turnDurationSec > 0 &&
+        typeof game.turnExpiresAt === 'number' &&
+        nowMs >= game.turnExpiresAt
+      ) {
+        return true;
+      }
+      return !players[callerId] || isAutomatedPlayer(players[callerId]);
+    }
+    return false;
+  }
   const bots = Object.values(players).filter(isAutomatedPlayer);
   if (bots.length === 0) return false;
 
@@ -1267,6 +1342,254 @@ export function applySingleBotTick(room: RoomState): {
         updatedAt: Date.now(),
       },
     };
+  }
+
+  // ---------------- 0c) MINI GOLF (ميني جولف) — Bot Shots, Commit Watchdog & Auto-Advance ----------------
+  if (room.selectedGameId === 'minigolf' && room.miniGolfGame) {
+    const game = room.miniGolfGame;
+    const nowMs = getServerNow();
+
+    if (game.phase === 'hole-summary') {
+      if (
+        typeof game.holeSummaryEndsAt === 'number' &&
+        nowMs >= game.holeSummaryEndsAt
+      ) {
+        const nextGame = applyNextMiniGolfHole(room, game, nowMs);
+        if (nextGame !== game) {
+          return {
+            changed: true,
+            nextRoom: {
+              ...room,
+              miniGolfGame: nextGame,
+              updatedAt: Date.now(),
+            },
+          };
+        }
+      }
+      return { changed: false, nextRoom: room };
+    }
+
+    if (game.phase !== 'playing') {
+      return { changed: false, nextRoom: room };
+    }
+
+    if (game.activeShot) {
+      if (nowMs >= game.activeShot.firedAt + game.activeShot.simDurationMs + 160) {
+        const committed = applyMiniGolfShotCommit(
+          room,
+          game,
+          game.activeShot.id,
+          nowMs,
+        );
+        if (committed.miniGolfGame === game) {
+          return { changed: false, nextRoom: room };
+        }
+        return {
+          changed: true,
+          nextRoom: {
+            ...room,
+            miniGolfGame: committed.miniGolfGame,
+            scores: committed.scores ?? room.scores,
+            updatedAt: Date.now(),
+          },
+        };
+      }
+      return { changed: false, nextRoom: room };
+    }
+
+    const activeId = game.turnPlayerId;
+    if (!activeId) return { changed: false, nextRoom: room };
+    const seatPlayer = players[activeId];
+    const isBotOrMissing = !seatPlayer || isAutomatedPlayer(seatPlayer);
+
+    if (!isBotOrMissing) {
+      if (
+        game.settings.turnDurationSec > 0 &&
+        typeof game.turnEndsAt === 'number' &&
+        nowMs >= game.turnEndsAt
+      ) {
+        const timed = applyMiniGolfTurnTimeout(room, game, nowMs);
+        if (timed.miniGolfGame !== game) {
+          return {
+            changed: true,
+            nextRoom: {
+              ...room,
+              miniGolfGame: timed.miniGolfGame,
+              scores: timed.scores ?? room.scores,
+              updatedAt: Date.now(),
+            },
+          };
+        }
+      }
+      return { changed: false, nextRoom: room };
+    }
+
+    const difficulty = seatPlayer ? getEffectiveBotDifficulty(seatPlayer) : 'medium';
+    const clockStartSec = Math.max(0, (nowMs - game.holeStartedAt) / 1000);
+
+    // If this stage allows manual start placement and bot hasn't placed yet, pick a valid spot in startZone first
+    let workingGame = game;
+    const activeBall = workingGame.balls[activeId];
+    if (activeBall && activeBall.strokes === 0 && !activeBall.placed) {
+      const spot = computeMiniGolfBotPlacement(workingGame);
+      workingGame = applyMiniGolfBallPlacement(room, workingGame, activeId, spot.x, spot.y);
+    }
+
+    const shotPayload = computeMiniGolfBotShot(
+      workingGame,
+      activeId,
+      difficulty,
+      clockStartSec,
+    );
+    const nextGame = applyMiniGolfShotStart(
+      room,
+      workingGame,
+      activeId,
+      shotPayload,
+      nowMs,
+    );
+    if (nextGame === game) return { changed: false, nextRoom: room };
+
+    return {
+      changed: true,
+      nextRoom: {
+        ...room,
+        miniGolfGame: nextGame,
+        updatedAt: Date.now(),
+      },
+    };
+  }
+
+  // ---------------- SKRU (سكرو) ----------------
+  if (room.selectedGameId === 'skru' && room.skruGame) {
+    const game = room.skruGame;
+    const nowMs = getServerNow();
+
+    if (game.phase === 'peek-start') {
+      const expired = typeof game.peekEndsAt === 'number' && nowMs >= game.peekEndsAt;
+      const unreadyBots = game.playerOrder.filter(
+        (pid) => isAutomatedPlayer(players[pid]) && !game.peekReadyIds[pid],
+      );
+      if (expired || unreadyBots.length > 0) {
+        let nextGame = game;
+        if (unreadyBots.length > 0) {
+          for (const botId of unreadyBots) {
+            nextGame = applySkruPeekReady(nextGame, botId, true, false, nowMs);
+          }
+        }
+        if (expired && nextGame.phase === 'peek-start') {
+          nextGame = applySkruPeekReady(
+            nextGame,
+            game.playerOrder[0] ?? '',
+            true,
+            false,
+            nowMs,
+          );
+        }
+        if (nextGame !== game) {
+          return {
+            changed: true,
+            nextRoom: {
+              ...room,
+              skruGame: nextGame,
+              updatedAt: Date.now(),
+            },
+          };
+        }
+      }
+      return { changed: false, nextRoom: room };
+    }
+
+    if (game.phase === 'thief-guess') {
+      const callerId = game.skruCalledBy;
+      if (!callerId) return { changed: false, nextRoom: room };
+      const callerPlayer = players[callerId];
+      const expired =
+        game.settings.turnDurationSec > 0 &&
+        typeof game.turnExpiresAt === 'number' &&
+        nowMs >= game.turnExpiresAt;
+
+      if (!callerPlayer || isAutomatedPlayer(callerPlayer)) {
+        const difficulty = callerPlayer ? getEffectiveBotDifficulty(callerPlayer) : 'medium';
+        const action = computeSkruBotAction(game, callerId, difficulty) ?? {
+          type: 'timeout' as const,
+        };
+        const nextGame = applySkruAction(game, players, callerId, action, nowMs);
+        if (nextGame !== game) {
+          return {
+            changed: true,
+            nextRoom: {
+              ...room,
+              skruGame: nextGame,
+              updatedAt: Date.now(),
+            },
+          };
+        }
+      } else if (expired) {
+        const nextGame = applySkruAction(game, players, callerId, { type: 'timeout' }, nowMs);
+        if (nextGame !== game) {
+          return {
+            changed: true,
+            nextRoom: {
+              ...room,
+              skruGame: nextGame,
+              updatedAt: Date.now(),
+            },
+          };
+        }
+      }
+      return { changed: false, nextRoom: room };
+    }
+
+    if (game.phase === 'playing') {
+      const activeId = game.turnPlayerId;
+      if (!activeId) return { changed: false, nextRoom: room };
+      const seatPlayer = players[activeId];
+      const expired =
+        game.settings.turnDurationSec > 0 &&
+        typeof game.turnExpiresAt === 'number' &&
+        nowMs >= game.turnExpiresAt;
+
+      if (!seatPlayer || isAutomatedPlayer(seatPlayer)) {
+        if (
+          game.turnStep === 'viewing-peek' &&
+          game.activePeek &&
+          nowMs < game.activePeek.expiresAt
+        ) {
+          return { changed: false, nextRoom: room };
+        }
+        const difficulty = seatPlayer ? getEffectiveBotDifficulty(seatPlayer) : 'medium';
+        const action = computeSkruBotAction(game, activeId, difficulty);
+        if (action) {
+          const nextGame = applySkruAction(game, players, activeId, action, nowMs);
+          if (nextGame !== game) {
+            return {
+              changed: true,
+              nextRoom: {
+                ...room,
+                skruGame: nextGame,
+                updatedAt: Date.now(),
+              },
+            };
+          }
+        }
+      } else if (expired) {
+        const nextGame = applySkruAction(game, players, activeId, { type: 'timeout' }, nowMs);
+        if (nextGame !== game) {
+          return {
+            changed: true,
+            nextRoom: {
+              ...room,
+              skruGame: nextGame,
+              updatedAt: Date.now(),
+            },
+          };
+        }
+      }
+      return { changed: false, nextRoom: room };
+    }
+
+    return { changed: false, nextRoom: room };
   }
 
   const bots = Object.values(players).filter(isAutomatedPlayer);
@@ -2129,6 +2452,7 @@ export function applySingleBotTick(room: RoomState): {
   if (room.selectedGameId === 'uno' && room.unoGame) {
     const game = room.unoGame;
     if (game.phase !== 'playing') return { changed: false, nextRoom: room };
+    const now = getServerNow();
 
     // If a bot itself is vulnerable, it might remember to press UNO after a brief pause
     if (
@@ -2137,13 +2461,13 @@ export function applySingleBotTick(room: RoomState): {
     ) {
       const vulnBot = players[game.unoVulnerablePlayerId];
       const diff = getEffectiveBotDifficulty(vulnBot);
-      const elapsed = Date.now() - (game.lastAction?.timestamp ?? 0);
+      const elapsed = now - (game.lastAction?.timestamp ?? 0);
       if (elapsed >= 2200 && Math.random() < (diff === 'hard' ? 0.8 : diff === 'medium' ? 0.5 : 0.25)) {
-        const called = applyUnoCall(room, game, vulnBot.id);
+        const called = applyUnoCall(room, game, vulnBot.id, undefined, now);
         if (called !== game) {
           return {
             changed: true,
-            nextRoom: { ...room, unoGame: called, updatedAt: Date.now() },
+            nextRoom: { ...room, unoGame: called, updatedAt: now },
           };
         }
       }
@@ -2151,7 +2475,7 @@ export function applySingleBotTick(room: RoomState): {
 
     // If a human (or other player) forgot to call UNO, give them a fair ~2.6s window before a participating bot catches them
     if (game.unoVulnerablePlayerId && game.turnOrder.includes(game.unoVulnerablePlayerId)) {
-      const elapsed = Date.now() - (game.lastAction?.timestamp ?? 0);
+      const elapsed = now - (game.lastAction?.timestamp ?? 0);
       const catcherBot = bots.find(
         (b) =>
           b.id !== game.unoVulnerablePlayerId &&
@@ -2165,11 +2489,13 @@ export function applySingleBotTick(room: RoomState): {
             game,
             catcherBot.id,
             game.unoVulnerablePlayerId,
+            undefined,
+            now,
           );
           if (caught !== game) {
             return {
               changed: true,
-              nextRoom: { ...room, unoGame: caught, updatedAt: Date.now() },
+              nextRoom: { ...room, unoGame: caught, updatedAt: now },
             };
           }
         }
@@ -2192,6 +2518,8 @@ export function applySingleBotTick(room: RoomState): {
         move.cardId,
         move.chosenColor,
         move.declareUno,
+        undefined,
+        now,
       );
       if (resolved.unoGame !== game) {
         return {
@@ -2200,24 +2528,24 @@ export function applySingleBotTick(room: RoomState): {
             ...room,
             unoGame: resolved.unoGame,
             scores: resolved.scores,
-            updatedAt: Date.now(),
+            updatedAt: now,
           },
         };
       }
     } else if (move.type === 'draw') {
-      const nextGame = applyUnoDrawCard(room, game, activeId);
+      const nextGame = applyUnoDrawCard(room, game, activeId, undefined, now);
       if (nextGame !== game) {
         return {
           changed: true,
-          nextRoom: { ...room, unoGame: nextGame, updatedAt: Date.now() },
+          nextRoom: { ...room, unoGame: nextGame, updatedAt: now },
         };
       }
     } else if (move.type === 'pass') {
-      const nextGame = applyUnoPassAfterDraw(room, game, activeId);
+      const nextGame = applyUnoPassAfterDraw(room, game, activeId, undefined, now);
       if (nextGame !== game) {
         return {
           changed: true,
-          nextRoom: { ...room, unoGame: nextGame, updatedAt: Date.now() },
+          nextRoom: { ...room, unoGame: nextGame, updatedAt: now },
         };
       }
     }

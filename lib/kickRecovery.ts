@@ -54,6 +54,8 @@ import { recoverRoyalRumbleAfterPlayerRemoval } from './royalRumbleEngine';
 import { recoverReversedWordsAfterPlayerRemoval } from './reversedWordsEngine';
 import { recoverTriviaAfterPlayerRemoval } from './triviaEngine';
 import { recoverBilliardsAfterPlayerRemoval } from './billiardsEngine';
+import { recoverMiniGolfAfterPlayerRemoval } from './miniGolfEngine';
+import { applySkruPeekReady, resolveSkruRound } from './skruEngine';
 import {
   haveAllActiveWyrPlayersVoted,
   resolveWyrRoundReveal,
@@ -435,6 +437,112 @@ export function sanitizeActiveGamesAfterPlayerRemoval(
       patch.billiardsGame = res.billiardsGame;
       if (res.scores) {
         currentScores = res.scores;
+      }
+    }
+  }
+
+  // 11j) Mini Golf (ميني جولف)
+  if (
+    roomAfterRemoval.selectedGameId === 'minigolf' &&
+    roomAfterRemoval.miniGolfGame
+  ) {
+    const res = recoverMiniGolfAfterPlayerRemoval(
+      roomAfterRemoval,
+      roomAfterRemoval.miniGolfGame,
+      removedPlayerId,
+    );
+    if (res) {
+      patch.miniGolfGame = res.miniGolfGame;
+      if (res.scores) {
+        currentScores = res.scores;
+      }
+    }
+  }
+
+  // 11k) SKRU (سكرو)
+  if (
+    roomAfterRemoval.selectedGameId === 'skru' &&
+    roomAfterRemoval.skruGame &&
+    roomAfterRemoval.skruGame.phase !== 'finished'
+  ) {
+    const game = roomAfterRemoval.skruGame;
+    if (game.playerOrder.includes(removedPlayerId)) {
+      const nextOrder = game.playerOrder.filter(
+        (id) => id !== removedPlayerId && Boolean(players[id]),
+      );
+      const nextHands = { ...game.hands };
+      delete nextHands[removedPlayerId];
+      const nextPeekReady = { ...game.peekReadyIds };
+      delete nextPeekReady[removedPlayerId];
+      const nextRemaining = game.remainingFinalTurns.filter(
+        (id) => id !== removedPlayerId,
+      );
+      const nextThiefHolders = game.thiefHolderIds.filter(
+        (id) => id !== removedPlayerId,
+      );
+
+      if (nextOrder.length <= 1) {
+        const winnerId = nextOrder[0] ?? null;
+        patch.skruGame = {
+          ...game,
+          phase: 'finished',
+          playerOrder: nextOrder,
+          hands: nextHands,
+          peekReadyIds: nextPeekReady,
+          remainingFinalTurns: [],
+          drawnCard: null,
+          activePeek: null,
+          turnExpiresAt: null,
+          winnerId,
+        };
+      } else {
+        const nextIdx = Math.min(game.turnIndex, nextOrder.length - 1);
+        const nextTurnPlayerId =
+          game.turnPlayerId === removedPlayerId
+            ? nextOrder[nextIdx]
+            : game.turnPlayerId;
+        const turnDurMs =
+          game.settings.turnDurationSec > 0
+            ? game.settings.turnDurationSec * 1000
+            : 0;
+        const now = Date.now();
+        let recovered = {
+          ...game,
+          playerOrder: nextOrder,
+          hands: nextHands,
+          peekReadyIds: nextPeekReady,
+          remainingFinalTurns: nextRemaining,
+          thiefHolderIds: nextThiefHolders,
+          turnIndex: Math.max(0, nextOrder.indexOf(nextTurnPlayerId)),
+          turnPlayerId: nextTurnPlayerId,
+          turnStep:
+            game.turnPlayerId === removedPlayerId
+              ? ('choose-action' as const)
+              : game.turnStep,
+          drawnCard:
+            game.turnPlayerId === removedPlayerId ? null : game.drawnCard,
+          activePeek:
+            game.activePeek?.viewerId === removedPlayerId ? null : game.activePeek,
+          turnStartedAt: now,
+          turnDurationMs: turnDurMs,
+          turnExpiresAt: turnDurMs > 0 ? now + turnDurMs : null,
+        };
+        if (recovered.phase === 'peek-start') {
+          recovered = applySkruPeekReady(recovered, nextOrder[0], true, false, now);
+        } else if (
+          recovered.phase === 'thief-guess' &&
+          (recovered.skruCalledBy === removedPlayerId ||
+            recovered.thiefHolderIds.length === 0)
+        ) {
+          recovered = resolveSkruRound(recovered, players, null, now);
+        } else if (
+          recovered.phase === 'playing' &&
+          recovered.skruCalledBy &&
+          recovered.remainingFinalTurns.length === 0
+        ) {
+          recovered = resolveSkruRound(recovered, players, null, now);
+        }
+        patch.skruGame = recovered;
       }
     }
   }

@@ -183,6 +183,188 @@ class SoundManager {
       this.playTone(1318.51, 0.03, 'sine', 0.024, 0.035);
     }
   }
+
+  golfPutt(power = 0.5) {
+    const clamped = Math.max(0.1, Math.min(1, power));
+    this.playTone(260 + clamped * 160, 0.055, 'triangle', 0.028 + clamped * 0.045, 0, 115);
+  }
+
+  golfWallBounce(intensity = 0.5) {
+    const clamped = Math.max(0.08, Math.min(1, intensity));
+    this.playTone(220 + clamped * 120, 0.04, 'sine', 0.016 + clamped * 0.036, 0, 110);
+  }
+
+  golfBumperBounce(intensity = 0.6) {
+    const clamped = Math.max(0.1, Math.min(1, intensity));
+    this.playTone(540 + clamped * 220, 0.07, 'triangle', 0.025 + clamped * 0.04, 0, 340);
+  }
+
+  golfSandDrag() {
+    this.playTone(145, 0.09, 'sawtooth', 0.014, 0, 92);
+  }
+
+  golfSludgeDrag() {
+    this.playTone(110, 0.13, 'triangle', 0.024, 0, 68);
+  }
+
+  golfWaterSplash() {
+    this.playTone(340, 0.11, 'sine', 0.045, 0, 140);
+    this.playTone(220, 0.16, 'triangle', 0.035, 0.06, 95);
+  }
+
+  golfHoleIn(holeInOne = false) {
+    this.playTone(320, 0.06, 'sine', 0.05, 0, 180);
+    this.playTone(587.33, 0.09, 'triangle', 0.055, 0.05);
+    this.playTone(783.99, 0.12, 'triangle', 0.06, 0.12);
+    if (holeInOne) {
+      this.playTone(1046.5, 0.22, 'triangle', 0.068, 0.2);
+      this.playTone(1318.51, 0.2, 'sine', 0.045, 0.3);
+    }
+  }
+
+  golfPortalWarp() {
+    this.playTone(420, 0.08, 'sine', 0.04, 0, 880);
+    this.playTone(680, 0.11, 'triangle', 0.036, 0.05, 1180);
+  }
+
+  golfSpinnerKick() {
+    this.playTone(460, 0.065, 'triangle', 0.048, 0, 740);
+    this.playTone(620, 0.05, 'sine', 0.032, 0.03, 390);
+  }
+
+  golfBallPlace() {
+    this.playTone(520, 0.045, 'sine', 0.032, 0, 660);
+  }
+
+  golfBallCollide(intensity = 0.6) {
+    const clamped = Math.max(0.12, Math.min(1, intensity));
+    this.playTone(740 + clamped * 320, 0.032, 'triangle', 0.025 + clamped * 0.042, 0, 420);
+    this.playTone(1180 + clamped * 260, 0.02, 'sine', 0.015 + clamped * 0.022, 0.005, 680);
+  }
+
+  cardFlip() {
+    this.playTone(340, 0.045, 'triangle', 0.032, 0, 620);
+    this.playTone(760, 0.035, 'sine', 0.022, 0.022, 480);
+  }
+
+  cardSlide() {
+    this.playTone(240, 0.06, 'sine', 0.024, 0, 175);
+  }
+
+  /** Crisp dual-tone game-show buzzer for wrong replicate penalty in SKRU */
+  skruWrongBuzzer() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(920, now);
+      filter.frequency.exponentialRampToValueAtTime(340, now + 0.36);
+
+      const master = ctx.createGain();
+      master.gain.setValueAtTime(0.0001, now);
+      master.gain.exponentialRampToValueAtTime(0.095, now + 0.018);
+      master.gain.setValueAtTime(0.088, now + 0.24);
+      master.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+
+      filter.connect(master);
+      master.connect(ctx.destination);
+
+      const freqs: Array<[number, number, OscillatorType]> = [
+        [152, 134, 'sawtooth'],
+        [114, 98, 'square'],
+      ];
+      for (const [startF, endF, oscType] of freqs) {
+        const osc = ctx.createOscillator();
+        osc.type = oscType;
+        osc.frequency.setValueAtTime(startF, now);
+        osc.frequency.exponentialRampToValueAtTime(endF, now + 0.36);
+        osc.connect(filter);
+        osc.start(now);
+        osc.stop(now + 0.4);
+      }
+    } catch {
+      // Fallback to basic tones if BiquadFilter is unavailable
+      this.playTone(150, 0.22, 'sawtooth', 0.075, 0, 118);
+      this.playTone(115, 0.28, 'square', 0.065, 0.03, 92);
+    }
+  }
+
+  /** Punchy, celebratory dual-blast stadium horn / megaphone cue when any player calls "سكرو!" */
+  skruHorn() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const baseTime = ctx.currentTime + 0.005;
+      // Two punchy brass blasts: quick alert tap + fuller celebratory call ("BAA-BAAA!")
+      const blasts: Array<{ start: number; dur: number; peak: number }> = [
+        { start: 0, dur: 0.135, peak: 0.095 },
+        { start: 0.175, dur: 0.38, peak: 0.115 },
+      ];
+      // Layered detuned brass horn chord (Bb4 + slight detune + F5 fifth + Bb5 bright overtone)
+      const voices: Array<{
+        freq: number;
+        scoop: number;
+        type: OscillatorType;
+        gain: number;
+      }> = [
+        { freq: 466.16, scoop: 446, type: 'sawtooth', gain: 0.36 },
+        { freq: 469.6, scoop: 449.5, type: 'sawtooth', gain: 0.34 },
+        { freq: 698.46, scoop: 672, type: 'sawtooth', gain: 0.2 },
+        { freq: 932.33, scoop: 904, type: 'triangle', gain: 0.12 },
+      ];
+
+      for (const blast of blasts) {
+        const t0 = baseTime + blast.start;
+        const tEnd = t0 + blast.dur;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1450, t0);
+        filter.frequency.exponentialRampToValueAtTime(1950, t0 + 0.045);
+        filter.frequency.exponentialRampToValueAtTime(1320, tEnd);
+        filter.Q.setValueAtTime(1.35, t0);
+
+        const bodyFilter = ctx.createBiquadFilter();
+        bodyFilter.type = 'lowpass';
+        bodyFilter.frequency.setValueAtTime(2800, t0);
+        bodyFilter.frequency.exponentialRampToValueAtTime(1900, tEnd);
+
+        const master = ctx.createGain();
+        master.gain.setValueAtTime(0.0001, t0);
+        master.gain.exponentialRampToValueAtTime(blast.peak, t0 + 0.018);
+        master.gain.setValueAtTime(blast.peak * 0.92, Math.max(t0 + 0.025, tEnd - 0.055));
+        master.gain.exponentialRampToValueAtTime(0.0001, tEnd);
+
+        filter.connect(bodyFilter);
+        bodyFilter.connect(master);
+        master.connect(ctx.destination);
+
+        for (const v of voices) {
+          const osc = ctx.createOscillator();
+          const vGain = ctx.createGain();
+          osc.type = v.type;
+          osc.frequency.setValueAtTime(v.scoop, t0);
+          osc.frequency.exponentialRampToValueAtTime(v.freq, t0 + 0.032);
+          osc.frequency.setValueAtTime(v.freq, Math.max(t0 + 0.04, tEnd - 0.04));
+          osc.frequency.exponentialRampToValueAtTime(v.freq * 0.985, tEnd);
+
+          vGain.gain.setValueAtTime(v.gain, t0);
+          osc.connect(vGain);
+          vGain.connect(filter);
+          osc.start(t0);
+          osc.stop(tEnd + 0.025);
+        }
+      }
+    } catch {
+      // Safe Web Audio fallback if BiquadFilter is unavailable
+      this.playTone(466.16, 0.13, 'sawtooth', 0.065, 0, 470);
+      this.playTone(698.46, 0.13, 'triangle', 0.045, 0, 702);
+      this.playTone(466.16, 0.34, 'sawtooth', 0.075, 0.17, 460);
+      this.playTone(698.46, 0.34, 'triangle', 0.05, 0.17, 690);
+    }
+  }
 }
 
 export const sound = new SoundManager();

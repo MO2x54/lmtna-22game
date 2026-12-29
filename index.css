@@ -250,6 +250,39 @@
   animation: wordInputShake 260ms ease-out;
 }
 
+@keyframes skruMismatchShake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  16% {
+    transform: translate3d(-7px, -2px, 0) rotate(-3deg);
+  }
+  32% {
+    transform: translate3d(7px, 1px, 0) rotate(3deg);
+  }
+  48% {
+    transform: translate3d(-6px, 0, 0) rotate(-2.5deg);
+  }
+  64% {
+    transform: translate3d(5px, 0, 0) rotate(2deg);
+  }
+  80% {
+    transform: translate3d(-3px, 0, 0) rotate(-1deg);
+  }
+}
+
+.skru-mismatch-shake {
+  animation: skruMismatchShake 480ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.skru-felt-surface {
+  background-color: #071222;
+  background-image:
+    radial-gradient(ellipse 78% 70% at 50% 46%, rgba(22, 54, 92, 0.72) 0%, rgba(12, 30, 53, 0.86) 54%, rgba(7, 18, 34, 0.98) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Cg fill='none' stroke='%23c8dff5' stroke-opacity='0.055' stroke-width='0.85'%3E%3Cpath d='M28 2L54 28L28 54L2 28Z'/%3E%3Cpath d='M28 11L45 28L28 45L11 28Z'/%3E%3Ccircle cx='28' cy='28' r='2.2' fill='%23c8dff5' fill-opacity='0.045'/%3E%3Cpath d='M0 0L10 10M56 0L46 10M0 56L10 46M56 56L46 46'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 100% 100%, 44px 44px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

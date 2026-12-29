@@ -38,6 +38,7 @@ import type {
   Player,
   RoomState,
   RoyalRumbleJudgeAction,
+  SkruPlayerAction,
   UnoColor,
   WithOrAgainstChoice,
   WyrChoice,
@@ -71,6 +72,8 @@ import { WouldYouRatherGame } from './wyr/WouldYouRatherGame';
 import { XoGame } from './xo/XoGame';
 import { ChessGame } from './chess/ChessGame';
 import { WithOrAgainstGame } from './withoragainst/WithOrAgainstGame';
+import { MiniGolfGame } from './minigolf/MiniGolfGame';
+import { SkruGame } from './skru/SkruGame';
 
 interface GameStageScreenProps {
   room: RoomState;
@@ -318,6 +321,21 @@ interface GameStageScreenProps {
   onSkipWithOrAgainstQuestion: () => Promise<void> | void;
   onNextWithOrAgainstRound: () => Promise<void> | void;
   onRestartWithOrAgainstGame: () => Promise<void> | void;
+  onSyncMiniGolfAim: (aim: { angle: number; power: number } | null) => Promise<void> | void;
+  onPlaceMiniGolfBall: (x: number, y: number) => Promise<void> | void;
+  onTakeMiniGolfShot: (payload: {
+    angle: number;
+    power: number;
+    clockStartSec: number;
+  }) => Promise<void> | void;
+  onCommitMiniGolfShot: (shotId: string) => Promise<void> | void;
+  onPassMiniGolfTurnTimeout: () => Promise<void> | void;
+  onNextMiniGolfHole: () => Promise<void> | void;
+  onRestartMiniGolfGame: () => Promise<void> | void;
+  onReadySkruPeek: (forceStart?: boolean) => Promise<void>;
+  onSkruAction: (action: SkruPlayerAction) => Promise<void>;
+  onNextSkruRound: () => Promise<void>;
+  onRestartSkruGame: () => Promise<void>;
   onReturnToLobby: () => Promise<void> | void;
   onLeaveRoom?: () => void;
   onKickPlayer: (targetPlayerId: string) => Promise<void> | void;
@@ -508,6 +526,17 @@ export function GameStageScreen({
   onSkipWithOrAgainstQuestion,
   onNextWithOrAgainstRound,
   onRestartWithOrAgainstGame,
+  onSyncMiniGolfAim,
+  onPlaceMiniGolfBall,
+  onTakeMiniGolfShot,
+  onCommitMiniGolfShot,
+  onPassMiniGolfTurnTimeout,
+  onNextMiniGolfHole,
+  onRestartMiniGolfGame,
+  onReadySkruPeek,
+  onSkruAction,
+  onNextSkruRound,
+  onRestartSkruGame,
   onReturnToLobby,
   onLeaveRoom,
   onKickPlayer,
@@ -685,6 +714,28 @@ export function GameStageScreen({
         key: `uno:${room.unoGame.roundNumber}:${room.unoGame.turnCount}:${room.unoGame.currentTurnId}`,
       };
     }
+    if (
+      gid === 'minigolf' &&
+      room.miniGolfGame &&
+      room.miniGolfGame.phase === 'playing' &&
+      !room.miniGolfGame.activeShot
+    ) {
+      return {
+        playerId: room.miniGolfGame.turnPlayerId,
+        key: `minigolf:${room.miniGolfGame.currentHoleIndex}:${room.miniGolfGame.shotCount}:${room.miniGolfGame.turnPlayerId}`,
+      };
+    }
+    if (
+      gid === 'skru' &&
+      room.skruGame &&
+      room.skruGame.phase === 'playing' &&
+      room.skruGame.turnStep === 'choose-action'
+    ) {
+      return {
+        playerId: room.skruGame.turnPlayerId,
+        key: `skru:${room.skruGame.roundNumber}:${room.skruGame.turnCount}:${room.skruGame.turnPlayerId}`,
+      };
+    }
     return null;
   }, [room]);
 
@@ -793,13 +844,26 @@ export function GameStageScreen({
     if (
       gid === 'uno' &&
       room.unoGame?.phase === 'playing' &&
-      room.unoGame.currentTurnId === currentPlayerId &&
-      room.unoGame.turnEndsAt
+      room.unoGame.currentTurnId === currentPlayerId
     ) {
-      return {
-        endsAt: room.unoGame.turnEndsAt,
-        key: `uno:${room.unoGame.roundNumber}:${room.unoGame.turnCount}:${room.unoGame.turnEndsAt}`,
-      };
+      const unoDeadline =
+        typeof room.unoGame.turnExpiresAt === 'number'
+          ? room.unoGame.turnExpiresAt
+          : room.unoGame.turnEndsAt;
+      const maxDurationMs =
+        (room.unoGame.turnDurationSec || room.unoSettings?.turnDurationSec || 30) * 1000;
+      const syncedNow = getSyncedServerNow();
+      if (
+        typeof unoDeadline === 'number' &&
+        Number.isFinite(unoDeadline) &&
+        unoDeadline > 0 &&
+        unoDeadline <= syncedNow + maxDurationMs + 5000
+      ) {
+        return {
+          endsAt: unoDeadline,
+          key: `uno:${room.unoGame.roundNumber}:${room.unoGame.turnCount}:${unoDeadline}`,
+        };
+      }
     }
     if (
       gid === 'connect4' &&
@@ -823,6 +887,29 @@ export function GameStageScreen({
         key: `xo:${room.xoGame.roundNumber}:${room.xoGame.turnCount}:${room.xoGame.turnEndsAt}`,
       };
     }
+    if (
+      gid === 'minigolf' &&
+      room.miniGolfGame?.phase === 'playing' &&
+      !room.miniGolfGame.activeShot &&
+      room.miniGolfGame.turnPlayerId === currentPlayerId &&
+      room.miniGolfGame.turnEndsAt
+    ) {
+      return {
+        endsAt: room.miniGolfGame.turnEndsAt,
+        key: `minigolf:${room.miniGolfGame.currentHoleIndex}:${room.miniGolfGame.shotCount}:${room.miniGolfGame.turnEndsAt}`,
+      };
+    }
+    if (
+      gid === 'skru' &&
+      (room.skruGame?.phase === 'playing' || room.skruGame?.phase === 'thief-guess') &&
+      room.skruGame.turnPlayerId === currentPlayerId &&
+      room.skruGame.turnExpiresAt
+    ) {
+      return {
+        endsAt: room.skruGame.turnExpiresAt,
+        key: `skru:${room.skruGame.roundNumber}:${room.skruGame.turnCount}:${room.skruGame.turnExpiresAt}`,
+      };
+    }
     return null;
   }, [room, currentPlayerId]);
 
@@ -830,7 +917,7 @@ export function GameStageScreen({
     if (!activeUrgentCheck) return;
     const check = () => {
       if (lastUrgentKeyRef.current === activeUrgentCheck.key) return;
-      const remainingMs = activeUrgentCheck.endsAt - Date.now();
+      const remainingMs = activeUrgentCheck.endsAt - getSyncedServerNow();
       if (remainingMs > 700 && remainingMs <= 5200) {
         lastUrgentKeyRef.current = activeUrgentCheck.key;
         showCue('الوقت يوشك على الانتهاء!', 'urgent');
@@ -1355,6 +1442,41 @@ export function GameStageScreen({
         onReturnToLobby={onReturnToLobby}
       />
     );
+  } else if (room.selectedGameId === 'minigolf' && room.miniGolfGame) {
+    stageContent = (
+      <MiniGolfGame
+        room={room}
+        game={room.miniGolfGame}
+        players={players}
+        currentPlayerId={currentPlayerId}
+        isHost={isHost}
+        onSyncAim={onSyncMiniGolfAim}
+        onPlaceBall={onPlaceMiniGolfBall}
+        onTakeShot={onTakeMiniGolfShot}
+        onCommitShot={onCommitMiniGolfShot}
+        onPassTurnTimeout={onPassMiniGolfTurnTimeout}
+        onNextHole={onNextMiniGolfHole}
+        onRestartGame={onRestartMiniGolfGame}
+        onReturnToLobby={onReturnToLobby}
+      />
+    );
+  } else if (room.selectedGameId === 'skru' && room.skruGame) {
+    stageContent = (
+      <SkruGame
+        room={room}
+        game={room.skruGame}
+        players={players}
+        currentPlayerId={currentPlayerId}
+        isHost={isHost}
+        onReadyPeek={onReadySkruPeek}
+        onAction={onSkruAction}
+        onNextRound={onNextSkruRound}
+        onRestartGame={onRestartSkruGame}
+        onReturnToLobby={async () => {
+          await onReturnToLobby();
+        }}
+      />
+    );
   } else {
     const game = getGameById(room.selectedGameId);
 
@@ -1546,9 +1668,16 @@ export function GameStageScreen({
             (room.royalRumbleGame?.phase === 'writing' ||
               room.royalRumbleGame?.phase === 'review')) ||
           (room.selectedGameId === 'reversed-words' &&
-            room.reversedWordsGame?.phase === 'playing');
+            room.reversedWordsGame?.phase === 'playing') ||
+          (room.selectedGameId === 'minigolf' &&
+            (room.miniGolfGame?.phase === 'playing' ||
+              room.miniGolfGame?.phase === 'hole-summary')) ||
+          (room.selectedGameId === 'skru' &&
+            room.skruGame?.phase !== 'finished');
         const isCompactStageBar =
           room.selectedGameId === 'billiards' ||
+          room.selectedGameId === 'minigolf' ||
+          room.selectedGameId === 'skru' ||
           room.selectedGameId === 'uno' ||
           room.selectedGameId === 'connect4' ||
           room.selectedGameId === 'xo' ||
@@ -1564,9 +1693,9 @@ export function GameStageScreen({
           <div
             className={`max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 ${
               isUnoPlayingBar
-                ? 'px-2 sm:px-6 py-1 sm:py-2'
+                ? 'px-2 sm:px-6 py-1 sm:py-1.5 [@media(max-height:500px)]:py-0.5'
                 : isCompactStageBar
-                  ? 'px-2.5 sm:px-6 py-1.5 sm:py-2.5'
+                  ? 'px-2.5 sm:px-6 py-1.5 sm:py-2.5 [@media(max-height:500px)]:py-0.5'
                   : 'px-3.5 sm:px-6 py-2.5 sm:py-3'
             }`}
           >
@@ -1580,7 +1709,7 @@ export function GameStageScreen({
                     type="button"
                     disabled={isReturningToLobby}
                     onClick={() => void handleReturnToLobby()}
-                    className="min-h-[32px] px-3 rounded-lg bg-[#B83842] hover:bg-[#C9444F] text-[#FAFBFD] text-xs font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    className="min-h-[30px] px-3 rounded-lg bg-[#B83842] hover:bg-[#C9444F] text-[#FAFBFD] text-xs font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>{isReturningToLobby ? 'جاري...' : 'نعم، للوبي'}</span>
@@ -1588,7 +1717,7 @@ export function GameStageScreen({
                   <button
                     type="button"
                     onClick={() => setConfirmReturnLobby(false)}
-                    className="min-h-[32px] px-2.5 rounded-lg bg-[#16191F] text-[#B4BAC6] hover:text-[#ECEEF2] text-xs font-semibold transition-colors cursor-pointer"
+                    className="min-h-[30px] px-2.5 rounded-lg bg-[#16191F] text-[#B4BAC6] hover:text-[#ECEEF2] text-xs font-semibold transition-colors cursor-pointer"
                   >
                     إلغاء
                   </button>
@@ -1603,7 +1732,7 @@ export function GameStageScreen({
                   }}
                   className={`${
                     isCompactStageBar
-                      ? 'min-h-[32px] sm:min-h-[38px] px-2.5 sm:px-3.5'
+                      ? 'min-h-[30px] sm:min-h-[34px] [@media(max-height:500px)]:min-h-[26px] px-2.5 sm:px-3'
                       : 'min-h-[38px] px-3.5'
                   } rounded-xl bg-[#1B1E26] hover:bg-[#222630] border border-white/[0.1] hover:border-white/[0.18] text-xs font-semibold text-[#D6DBE4] hover:text-[#ECEEF2] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait`}
                 >
@@ -1622,7 +1751,7 @@ export function GameStageScreen({
                 }}
                 className={`${
                   isCompactStageBar
-                    ? 'min-h-[32px] sm:min-h-[38px] px-2.5 sm:px-3.5'
+                    ? 'min-h-[30px] sm:min-h-[34px] [@media(max-height:500px)]:min-h-[26px] px-2.5 sm:px-3'
                     : 'min-h-[38px] px-3.5'
                 } rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   offlineHumans.length > 0

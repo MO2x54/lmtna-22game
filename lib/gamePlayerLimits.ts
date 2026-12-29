@@ -20,7 +20,7 @@ export function getMaxPlayersForGame(
     );
   }
   const game = getGameById(gameId);
-  if (gameId === 'codenames' || game.unlimitedMaxPlayers) {
+  if (gameId === 'codenames' || gameId === 'minigolf' || game.unlimitedMaxPlayers) {
     return Number.POSITIVE_INFINITY;
   }
   return game.maxPlayers;

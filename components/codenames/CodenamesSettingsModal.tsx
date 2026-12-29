@@ -23,7 +23,8 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AVATARS, getAvatarById, getUsedAvatarIds } from '../../data/avatars';
+import { getAvatarById, getUsedAvatarIds } from '../../data/avatars';
+import { AvatarPicker } from '../AvatarPicker';
 import { getCodenamesWordPackLabel } from '../../data/codenamesWords';
 import {
   CODENAMES_TIMER_DURATION_OPTIONS,
@@ -902,34 +903,16 @@ export function CodenamesSettingsModal({
                         إغلاق
                       </button>
                     </div>
-                    <div className="grid grid-cols-7 gap-1.5 max-h-[150px] overflow-y-auto p-0.5">
-                      {AVATARS.map((av) => {
-                        const taken = usedAvatars.has(av.id);
-                        const selected = currentPlayer?.avatarId === av.id;
-                        return (
-                          <button
-                            key={av.id}
-                            type="button"
-                            disabled={taken}
-                            title={taken ? 'مستخدمة من لاعب آخر' : av.label}
-                            onClick={() => {
-                              sound.click();
-                              onUpdatePlayerAvatar(av.id);
-                              setAvatarPickerOpen(false);
-                            }}
-                            className={`aspect-square rounded-xl flex items-center justify-center text-lg border transition-all ${
-                              selected
-                                ? 'bg-amber-400/20 border-amber-400 scale-105'
-                                : taken
-                                  ? 'bg-white/[0.02] border-white/[0.04] opacity-30 cursor-not-allowed'
-                                  : 'bg-[#1B1E26] border-white/[0.08] hover:border-white/30 cursor-pointer'
-                            }`}
-                          >
-                            {av.emoji}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <AvatarPicker
+                      compact
+                      selectedAvatarId={currentPlayer?.avatarId ?? 'fox'}
+                      takenAvatarIds={usedAvatars}
+                      onSelect={(avatarId) => {
+                        sound.click();
+                        onUpdatePlayerAvatar(avatarId);
+                        setAvatarPickerOpen(false);
+                      }}
+                    />
                   </div>
                 )}
 

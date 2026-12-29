@@ -62,6 +62,11 @@ export default function App() {
     updateReversedWordsSettings,
     updateBilliardsSettings,
     setBilliardsPlayerTeam,
+    updateMiniGolfSettings,
+    updateSkruSettings,
+    setSkruPlayerTeam,
+    autoBalanceSkruTeams,
+    fillSkruTeamBots,
     startGame,
     startNextBaraRound,
     markBaraReady,
@@ -236,6 +241,17 @@ export default function App() {
     skipWithOrAgainstQuestion,
     nextWithOrAgainstRound,
     restartWithOrAgainstGame,
+    syncMiniGolfAim,
+    placeMiniGolfBall,
+    takeMiniGolfShot,
+    commitMiniGolfShot,
+    passMiniGolfTurnTimeout,
+    nextMiniGolfHole,
+    restartMiniGolfGame,
+    readySkruPeek,
+    skruAction,
+    nextSkruRound,
+    restartSkruGame,
     returnToLobby,
     kickPlayer,
     banPlayer,
@@ -344,7 +360,13 @@ export default function App() {
         room?.codenamesGame?.phase === 'playing') ||
       (room?.selectedGameId === 'royal-rumble' &&
         (room?.royalRumbleGame?.phase === 'writing' ||
-          room?.royalRumbleGame?.phase === 'review')));
+          room?.royalRumbleGame?.phase === 'review')) ||
+      (room?.selectedGameId === 'minigolf' &&
+        (room?.miniGolfGame?.phase === 'playing' ||
+          room?.miniGolfGame?.phase === 'hole-summary')) ||
+      (room?.selectedGameId === 'skru' &&
+        Boolean(room?.skruGame) &&
+        room?.skruGame?.phase !== 'finished'));
 
   const isCompactBoardPlaying =
     isStrictFullViewport ||
@@ -551,6 +573,11 @@ export default function App() {
               onUpdateReversedWordsSettings={updateReversedWordsSettings}
               onUpdateBilliardsSettings={updateBilliardsSettings}
               onSetBilliardsPlayerTeam={setBilliardsPlayerTeam}
+              onUpdateMiniGolfSettings={updateMiniGolfSettings}
+              onUpdateSkruSettings={updateSkruSettings}
+              onSetSkruPlayerTeam={setSkruPlayerTeam}
+              onAutoBalanceSkruTeams={autoBalanceSkruTeams}
+              onFillSkruTeamBots={fillSkruTeamBots}
               onAddCustomWyrQuestion={addCustomWyrQuestion}
               onStartGame={startGame}
               onKickPlayer={kickPlayer}
@@ -566,7 +593,7 @@ export default function App() {
           {activeScreen === 'game' && room && (
             <ErrorBoundary
               key="game-stage-error-boundary"
-              resetKey={`${room.code}:${room.status}:${room.selectedGameId}:${room.billiardsGame?.phase ?? ''}`}
+              resetKey={`${room.code}:${room.status}:${room.selectedGameId}:${room.billiardsGame?.phase ?? ''}:${room.miniGolfGame?.phase ?? ''}:${room.skruGame?.phase ?? ''}`}
               onReturnToLobby={isHost ? returnToLobby : leaveRoom}
               returnLabel={isHost ? 'العودة للوبي' : 'العودة للرئيسية'}
             >
@@ -751,6 +778,17 @@ export default function App() {
                 onSkipWithOrAgainstQuestion={skipWithOrAgainstQuestion}
                 onNextWithOrAgainstRound={nextWithOrAgainstRound}
                 onRestartWithOrAgainstGame={restartWithOrAgainstGame}
+                onSyncMiniGolfAim={syncMiniGolfAim}
+                onPlaceMiniGolfBall={placeMiniGolfBall}
+                onTakeMiniGolfShot={takeMiniGolfShot}
+                onCommitMiniGolfShot={commitMiniGolfShot}
+                onPassMiniGolfTurnTimeout={passMiniGolfTurnTimeout}
+                onNextMiniGolfHole={nextMiniGolfHole}
+                onRestartMiniGolfGame={restartMiniGolfGame}
+                onReadySkruPeek={readySkruPeek}
+                onSkruAction={skruAction}
+                onNextSkruRound={nextSkruRound}
+                onRestartSkruGame={restartSkruGame}
                 onReturnToLobby={returnToLobby}
                 onLeaveRoom={leaveRoom}
                 onKickPlayer={kickPlayer}

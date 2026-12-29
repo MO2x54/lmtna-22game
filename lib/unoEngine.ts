@@ -12,6 +12,7 @@ import type {
   UnoTurnDurationOption,
 } from '../types/game';
 import { getConnectedOrBotPlayerIds, isPlayerOffline } from './playerPresence';
+import { getServerNow } from './serverTime';
 
 export const UNO_MIN_PLAYERS = 1;
 export const UNO_MAX_PLAYERS = 8;
@@ -101,8 +102,145 @@ function shuffleArray<T>(items: T[]): T[] {
   return arr;
 }
 
-function computeTurnEndsAt(now: number, turnDurationSec: number): number | null {
-  return turnDurationSec > 0 ? now + turnDurationSec * 1000 : null;
+export const UNO_TURN_DEADLINE_DRIFT_TOLERANCE_MS = 5000;
+
+export interface UnoTurnDeadlinePatch {
+  turnDurationSec: number;
+  turnDurationMs: number;
+  turnEndsAt: number | null;
+  turnExpiresAt: number | null;
+}
+
+export function buildUnoTurnDeadline(
+  now: number,
+  turnDurationSec: number,
+): UnoTurnDeadlinePatch {
+  const safeSec =
+    typeof turnDurationSec === 'number' &&
+    Number.isFinite(turnDurationSec) &&
+    turnDurationSec > 0
+      ? Math.round(turnDurationSec)
+      : 0;
+  const turnDurationMs = safeSec * 1000;
+  const safeNow = Number.isFinite(now) && now > 0 ? now : getServerNow();
+  const expiresAt = turnDurationMs > 0 ? safeNow + turnDurationMs : null;
+  return {
+    turnDurationSec: safeSec,
+    turnDurationMs,
+    turnEndsAt: expiresAt,
+    turnExpiresAt: expiresAt,
+  };
+}
+
+export function isValidUnoTurnDeadline(
+  expiresAt: number | null | undefined,
+  syncedNow: number,
+  turnDurationMs: number,
+  isFreshTurn = false,
+): expiresAt is number {
+  if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= 0) {
+    return false;
+  }
+  if (expiresAt > syncedNow + turnDurationMs + UNO_TURN_DEADLINE_DRIFT_TOLERANCE_MS) {
+    return false;
+  }
+  if (isFreshTurn && expiresAt <= syncedNow) {
+    return false;
+  }
+  return true;
+}
+
+export interface ClampedUnoTimerResult {
+  maxSec: number;
+  turnDurationMs: number;
+  effectiveExpiresAt: number;
+  rawSec: number;
+  displaySec: number;
+  remainingMs: number;
+  progressPct: number;
+  isCorrupted: boolean;
+}
+
+/**
+ * Guaranteed hard-clamped UNO turn timer calculation.
+ * Never returns values outside [0, maxSec] or progress outside [0, 100]%,
+ * even if stale or corrupted Firebase timestamps arrive.
+ */
+export function resolveClampedUnoTimer(params: {
+  turnExpiresAt?: number | null;
+  turnEndsAt?: number | null;
+  roomTurnDurationSec?: number | null;
+  turnDurationMs?: number | null;
+  syncedNow: number;
+  fallbackExpiresAt?: number | null;
+  isFreshTurn?: boolean;
+}): ClampedUnoTimerResult {
+  const {
+    turnExpiresAt,
+    turnEndsAt,
+    roomTurnDurationSec,
+    turnDurationMs: rawDurationMs,
+    syncedNow,
+    fallbackExpiresAt,
+    isFreshTurn = false,
+  } = params;
+
+  const maxSec =
+    typeof roomTurnDurationSec === 'number' &&
+    Number.isFinite(roomTurnDurationSec) &&
+    roomTurnDurationSec > 0
+      ? Math.round(roomTurnDurationSec)
+      : 30;
+
+  const turnDurationMs =
+    typeof rawDurationMs === 'number' &&
+    Number.isFinite(rawDurationMs) &&
+    rawDurationMs > 0
+      ? Math.min(maxSec * 1000, rawDurationMs)
+      : maxSec * 1000;
+
+  const candidateExpiresAt =
+    typeof turnExpiresAt === 'number' ? turnExpiresAt : turnEndsAt;
+
+  const isValid = isValidUnoTurnDeadline(
+    candidateExpiresAt,
+    syncedNow,
+    turnDurationMs,
+    isFreshTurn,
+  );
+
+  const effectiveExpiresAt = isValid
+    ? candidateExpiresAt
+    : typeof fallbackExpiresAt === 'number' && Number.isFinite(fallbackExpiresAt) && fallbackExpiresAt > 0
+      ? fallbackExpiresAt
+      : syncedNow + turnDurationMs;
+
+  const rawSec = Math.ceil((effectiveExpiresAt - syncedNow) / 1000);
+  const displaySec = Number.isFinite(rawSec)
+    ? Math.min(maxSec, Math.max(0, rawSec))
+    : maxSec;
+
+  const rawRemainingMs = effectiveExpiresAt - syncedNow;
+  const remainingMs = Number.isFinite(rawRemainingMs)
+    ? Math.min(turnDurationMs, Math.max(0, rawRemainingMs))
+    : turnDurationMs;
+
+  const rawProgressPct =
+    turnDurationMs > 0 ? (remainingMs / turnDurationMs) * 100 : 0;
+  const progressPct = Number.isFinite(rawProgressPct)
+    ? Math.min(100, Math.max(0, rawProgressPct))
+    : 0;
+
+  return {
+    maxSec,
+    turnDurationMs,
+    effectiveExpiresAt,
+    rawSec,
+    displaySec,
+    remainingMs,
+    progressPct,
+    isCorrupted: !isValid,
+  };
 }
 
 export function createUnoDeck(): UnoCard[] {
@@ -370,6 +508,7 @@ export function createUnoGamePatch(
   room: RoomState,
   roundNumber = 1,
   previousMatchScores?: Record<string, number>,
+  now = getServerNow(),
 ): { unoGame: UnoGameState } {
   const settings = normalizeUnoSettings(room.unoSettings);
   const effectiveTurnDurationSec =
@@ -432,8 +571,9 @@ export function createUnoGamePatch(
     turnOrder[0] ??
     '';
 
-  const now = Date.now();
+  const syncedNow = Number.isFinite(now) && now > 0 ? now : getServerNow();
   const handCounts = computeHandCounts(turnOrder, hands);
+  const deadlinePatch = buildUnoTurnDeadline(syncedNow, effectiveTurnDurationSec);
 
   const openingAction: UnoLastAction = {
     id: makeActionId(),
@@ -442,7 +582,7 @@ export function createUnoGamePatch(
     card: topCard,
     chosenColor: activeColor,
     message: `بدأت الجولة ${roundNumber} · الكرت الافتتاحي ${getUnoCardLabelAr(topCard)}`,
-    timestamp: now,
+    timestamp: syncedNow,
   };
 
   const unoGame: UnoGameState = {
@@ -450,8 +590,7 @@ export function createUnoGamePatch(
     roundNumber,
     totalRounds: settings.totalRounds,
     allowStacking: settings.allowStacking,
-    turnDurationSec: effectiveTurnDurationSec,
-    turnEndsAt: computeTurnEndsAt(now, effectiveTurnDurationSec),
+    ...deadlinePatch,
     turnOrder,
     currentTurnId: firstPlayerId,
     direction: 1,
@@ -475,8 +614,8 @@ export function createUnoGamePatch(
     roundScoreAwarded: 0,
     matchScores,
     turnCount: 0,
-    startedAt: now,
-    turnStartedAt: now,
+    startedAt: syncedNow,
+    turnStartedAt: syncedNow,
   };
 
   return { unoGame };
@@ -490,6 +629,7 @@ export function applyUnoPlayCard(
   chosenColor?: UnoColor,
   declareUno?: boolean,
   forcedActionId?: string,
+  now = getServerNow(),
 ): { unoGame: UnoGameState; scores: Record<string, number> } {
   const baseScores = { ...(room.scores ?? {}) };
   if (game.phase !== 'playing') {
@@ -548,7 +688,7 @@ export function applyUnoPlayCard(
   let nextDirection: 1 | -1 = game.direction;
 
   const actorName = getPlayerName(room.players, actorId);
-  const now = Date.now();
+  const syncedNow = Number.isFinite(now) && now > 0 ? now : getServerNow();
   const nextUnoCalledBy: Record<string, boolean> = {
     ...(game.unoCalledBy ?? {}),
   };
@@ -591,7 +731,7 @@ export function applyUnoPlayCard(
       card,
       chosenColor: nextColor,
       message: `فاز ${actorName} بالجولة ${game.roundNumber} (+${awarded} نقطة)!`,
-      timestamp: now,
+      timestamp: syncedNow,
     };
     return {
       unoGame: {
@@ -599,6 +739,7 @@ export function applyUnoPlayCard(
         phase: isFinalRound ? 'finished' : 'round-end',
         turnOrder: activeOrder,
         turnEndsAt: null,
+        turnExpiresAt: null,
         topCard: card,
         activeColor: nextColor,
         hands: nextHands,
@@ -617,7 +758,7 @@ export function applyUnoPlayCard(
         roundScoreAwarded: awarded,
         matchScores: nextMatchScores,
         turnCount: game.turnCount + 1,
-        turnStartedAt: now,
+        turnStartedAt: syncedNow,
         lastAction: winAction,
         recentActions: pushRecentAction(game.recentActions, winAction),
       },
@@ -704,7 +845,7 @@ export function applyUnoPlayCard(
         message: game.allowStacking
           ? `سحب ${targetName} ${totalPenalty} كروت إجبارياً لعدم امتلاكه كارت دفاع`
           : `سحب ${targetName} ${totalPenalty} كروت إجبارياً وخسر دوره`,
-        timestamp: now + 1,
+        timestamp: syncedNow + 1,
       });
     }
   } else if (card.value === 'wild') {
@@ -751,7 +892,7 @@ export function applyUnoPlayCard(
         message: game.allowStacking
           ? `سحب ${targetName} ${totalPenalty} كروت إجبارياً لعدم امتلاكه كارت دفاع`
           : `سحب ${targetName} ${totalPenalty} كروت إجبارياً وخسر دوره`,
-        timestamp: now + 1,
+        timestamp: syncedNow + 1,
       });
     }
   }
@@ -790,7 +931,7 @@ export function applyUnoPlayCard(
     forcedDrawTargetId,
     ...(forcedDrawCount !== undefined ? { forcedDrawCount } : {}),
     message,
-    timestamp: now,
+    timestamp: syncedNow,
   };
 
   let nextRecent = pushRecentAction(game.recentActions, playAction);
@@ -818,8 +959,8 @@ export function applyUnoPlayCard(
       unoCalledBy: nextUnoCalledBy,
       unoVulnerablePlayerId: nextVulnerableId,
       turnCount: game.turnCount + 1,
-      turnStartedAt: now,
-      turnEndsAt: computeTurnEndsAt(now, game.turnDurationSec ?? 0),
+      turnStartedAt: syncedNow,
+      ...buildUnoTurnDeadline(syncedNow, game.turnDurationSec ?? 0),
       lastAction: playAction,
       recentActions: nextRecent,
     },
@@ -832,6 +973,7 @@ export function applyUnoDrawCard(
   game: UnoGameState,
   actorId: string,
   forcedActionId?: string,
+  now = getServerNow(),
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
   const activeOrder = getActiveUnoTurnOrder(room.players, game);
@@ -842,7 +984,7 @@ export function applyUnoDrawCard(
   if (effectiveCurrentTurnId !== actorId) return game;
   if (game.pendingDrawnCardId) return game;
 
-  const now = Date.now();
+  const syncedNow = Number.isFinite(now) && now > 0 ? now : getServerNow();
   const actorName = getPlayerName(room.players, actorId);
   const pendingDrawCount = game.pendingDrawCount ?? 0;
 
@@ -890,7 +1032,7 @@ export function applyUnoDrawCard(
       message: hadDefense
         ? `${actorName} سحب ${pendingDrawCount} كروت من التراكم`
         : `سحب ${actorName} ${pendingDrawCount} كروت إجبارياً لعدم امتلاكه كارت دفاع`,
-      timestamp: now,
+      timestamp: syncedNow,
     };
     return {
       ...game,
@@ -911,8 +1053,8 @@ export function applyUnoDrawCard(
       },
       unoVulnerablePlayerId: null,
       turnCount: game.turnCount + 1,
-      turnStartedAt: now,
-      turnEndsAt: computeTurnEndsAt(now, game.turnDurationSec ?? 0),
+      turnStartedAt: syncedNow,
+      ...buildUnoTurnDeadline(syncedNow, game.turnDurationSec ?? 0),
       lastAction: stackDrawAction,
       recentActions: pushRecentAction(game.recentActions, stackDrawAction),
     };
@@ -957,7 +1099,7 @@ export function applyUnoDrawCard(
       actorId,
       count: 1,
       message: `${actorName} سحب كرتاً (قابل للعب الآن)`,
-      timestamp: now,
+      timestamp: syncedNow,
     };
     return {
       ...game,
@@ -972,8 +1114,8 @@ export function applyUnoDrawCard(
       pendingDrawnCardId: drawnCard.id,
       unoCalledBy: nextUnoCalledBy,
       unoVulnerablePlayerId: null,
-      turnStartedAt: now,
-      turnEndsAt: computeTurnEndsAt(now, game.turnDurationSec ?? 0),
+      turnStartedAt: syncedNow,
+      ...buildUnoTurnDeadline(syncedNow, game.turnDurationSec ?? 0),
       lastAction: drawPlayableAction,
       recentActions: pushRecentAction(game.recentActions, drawPlayableAction),
     };
@@ -993,7 +1135,7 @@ export function applyUnoDrawCard(
     actorId,
     count: 1,
     message: `${actorName} سحب كرتاً من الكومة`,
-    timestamp: now,
+    timestamp: syncedNow,
   };
 
   return {
@@ -1010,8 +1152,8 @@ export function applyUnoDrawCard(
     unoCalledBy: nextUnoCalledBy,
     unoVulnerablePlayerId: null,
     turnCount: game.turnCount + 1,
-    turnStartedAt: now,
-    turnEndsAt: computeTurnEndsAt(now, game.turnDurationSec ?? 0),
+    turnStartedAt: syncedNow,
+    ...buildUnoTurnDeadline(syncedNow, game.turnDurationSec ?? 0),
     lastAction: drawPassAction,
     recentActions: pushRecentAction(game.recentActions, drawPassAction),
   };
@@ -1022,6 +1164,7 @@ export function applyUnoPassAfterDraw(
   game: UnoGameState,
   actorId: string,
   forcedActionId?: string,
+  now = getServerNow(),
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
   const activeOrder = getActiveUnoTurnOrder(room.players, game);
@@ -1032,7 +1175,7 @@ export function applyUnoPassAfterDraw(
   if (effectiveCurrentTurnId !== actorId) return game;
   if (!game.pendingDrawnCardId) return game;
 
-  const now = Date.now();
+  const syncedNow = Number.isFinite(now) && now > 0 ? now : getServerNow();
   const nextTurnId = getNextTurnPlayerId(
     activeOrder,
     actorId,
@@ -1045,7 +1188,7 @@ export function applyUnoPassAfterDraw(
     type: 'pass',
     actorId,
     message: `${getPlayerName(room.players, actorId)} احتفظ بالكرت وتخطى الدور`,
-    timestamp: now,
+    timestamp: syncedNow,
   };
   return {
     ...game,
@@ -1053,8 +1196,8 @@ export function applyUnoPassAfterDraw(
     currentTurnId: nextTurnId,
     pendingDrawnCardId: null,
     turnCount: game.turnCount + 1,
-    turnStartedAt: now,
-    turnEndsAt: computeTurnEndsAt(now, game.turnDurationSec ?? 0),
+    turnStartedAt: syncedNow,
+    ...buildUnoTurnDeadline(syncedNow, game.turnDurationSec ?? 0),
     lastAction: passAction,
     recentActions: pushRecentAction(game.recentActions, passAction),
   };
@@ -1063,11 +1206,47 @@ export function applyUnoPassAfterDraw(
 export function applyUnoTimeoutTurn(
   room: RoomState,
   game: UnoGameState,
-  now = Date.now(),
+  now = getServerNow(),
   forcedActionId?: string,
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
-  if (!game.turnEndsAt || now < game.turnEndsAt) return game;
+
+  const syncedNow = Number.isFinite(now) && now > 0 ? now : getServerNow();
+  const durationSec =
+    typeof game.turnDurationSec === 'number' && Number.isFinite(game.turnDurationSec)
+      ? game.turnDurationSec
+      : 0;
+  const durationMs =
+    typeof game.turnDurationMs === 'number' &&
+    Number.isFinite(game.turnDurationMs) &&
+    game.turnDurationMs > 0
+      ? game.turnDurationMs
+      : durationSec * 1000;
+  if (durationMs <= 0) return game;
+
+  const rawExpiresAt =
+    typeof game.turnExpiresAt === 'number' ? game.turnExpiresAt : game.turnEndsAt;
+  const hasValidDeadline = isValidUnoTurnDeadline(
+    rawExpiresAt,
+    syncedNow,
+    durationMs,
+    false,
+  );
+
+  if (hasValidDeadline) {
+    if (syncedNow < rawExpiresAt - 250) return game;
+  } else {
+    // Corrupted / far-future / NaN deadline: guard using turnStartedAt if sane, otherwise allow recovery
+    const startedAt = game.turnStartedAt;
+    if (
+      typeof startedAt === 'number' &&
+      Number.isFinite(startedAt) &&
+      startedAt > 0 &&
+      startedAt <= syncedNow + UNO_TURN_DEADLINE_DRIFT_TOLERANCE_MS
+    ) {
+      if (syncedNow < startedAt + durationMs - 250) return game;
+    }
+  }
 
   const activeOrder = getActiveUnoTurnOrder(room.players, game);
   if (activeOrder.length === 0) return game;
@@ -1090,7 +1269,7 @@ export function applyUnoTimeoutTurn(
       type: 'timeout',
       actorId,
       message: `انتهى وقت ${actorName}! تم تمرير الدور تلقائياً`,
-      timestamp: now,
+      timestamp: syncedNow,
     };
     return {
       ...game,
@@ -1098,8 +1277,8 @@ export function applyUnoTimeoutTurn(
       currentTurnId: nextTurnId,
       pendingDrawnCardId: null,
       turnCount: game.turnCount + 1,
-      turnStartedAt: now,
-      turnEndsAt: computeTurnEndsAt(now, game.turnDurationSec ?? 0),
+      turnStartedAt: syncedNow,
+      ...buildUnoTurnDeadline(syncedNow, durationSec),
       lastAction: timeoutPassAction,
       recentActions: pushRecentAction(game.recentActions, timeoutPassAction),
     };
@@ -1131,7 +1310,7 @@ export function applyUnoTimeoutTurn(
       drawCount > 1
         ? `انتهى وقت ${actorName}! سحب ${drawCount} بطاقات`
         : `انتهى وقت ${actorName}! سحب كرتاً ومرّ الدور`,
-    timestamp: now,
+    timestamp: syncedNow,
   };
 
   return {
@@ -1153,8 +1332,8 @@ export function applyUnoTimeoutTurn(
     },
     unoVulnerablePlayerId: null,
     turnCount: game.turnCount + 1,
-    turnStartedAt: now,
-    turnEndsAt: computeTurnEndsAt(now, game.turnDurationSec ?? 0),
+    turnStartedAt: syncedNow,
+    ...buildUnoTurnDeadline(syncedNow, durationSec),
     lastAction: timeoutDrawAction,
     recentActions: pushRecentAction(game.recentActions, timeoutDrawAction),
   };
@@ -1165,6 +1344,7 @@ export function applyUnoCall(
   game: UnoGameState,
   actorId: string,
   forcedActionId?: string,
+  now = getServerNow(),
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
   const activeOrder = getActiveUnoTurnOrder(room.players, game);
@@ -1188,13 +1368,13 @@ export function applyUnoCall(
     return game;
   }
 
-  const now = Date.now();
+  const syncedNow = Number.isFinite(now) && now > 0 ? now : getServerNow();
   const unoAction: UnoLastAction = {
     id: makeActionId(forcedActionId),
     type: 'uno',
     actorId,
     message: `${getPlayerName(room.players, actorId)} صاح: أونو!`,
-    timestamp: now,
+    timestamp: syncedNow,
   };
   return {
     ...game,
@@ -1215,6 +1395,7 @@ export function applyUnoCatchPenalty(
   catcherId: string,
   targetId?: string,
   forcedActionId?: string,
+  now = getServerNow(),
 ): UnoGameState {
   if (game.phase !== 'playing') return game;
   const activeOrder = getActiveUnoTurnOrder(room.players, game);
@@ -1244,7 +1425,7 @@ export function applyUnoCatchPenalty(
     [vulnerableId]: sortUnoHand([...targetHand, ...drawRes.drawn]),
   };
   const handCounts = computeHandCounts(activeOrder, nextHands);
-  const now = Date.now();
+  const syncedNow = Number.isFinite(now) && now > 0 ? now : getServerNow();
   const catchAction: UnoLastAction = {
     id: makeActionId(forcedActionId),
     type: 'uno-penalty',
@@ -1252,7 +1433,7 @@ export function applyUnoCatchPenalty(
     targetId: vulnerableId,
     count: 2,
     message: `${getPlayerName(room.players, catcherId)} كشف ${getPlayerName(room.players, vulnerableId)} بدون أونو (+2)!`,
-    timestamp: now,
+    timestamp: syncedNow,
   };
 
   return {

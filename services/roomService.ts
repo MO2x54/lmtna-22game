@@ -407,11 +407,33 @@ import {
   normalizeBilliardsSettings,
   resolveBilliardsSpeedTimeout,
 } from '../lib/billiardsEngine';
+import {
+  applyMiniGolfBallPlacement,
+  applyMiniGolfShotCommit,
+  applyMiniGolfShotStart,
+  applyMiniGolfTurnTimeout,
+  applyNextMiniGolfHole,
+  createMiniGolfGamePatch,
+  DEFAULT_MINIGOLF_SETTINGS,
+  normalizeMiniGolfGame,
+  normalizeMiniGolfSettings,
+} from '../lib/miniGolfEngine';
+import {
+  applySkruAction,
+  applySkruPeekReady,
+  applySkruTeamAssignment,
+  buildAutoBalancedSkruAssignments,
+  createSkruGamePatch,
+  DEFAULT_SKRU_SETTINGS,
+  normalizeSkruGame,
+  normalizeSkruSettings,
+  resolveSkruTeamRoster,
+} from '../lib/skruEngine';
 
 function getRoomMaxPlayersLimit(
   room: Pick<RoomState, 'selectedGameId' | 'billiardsSettings'>,
 ): number {
-  if (room.selectedGameId === 'codenames') {
+  if (room.selectedGameId === 'codenames' || room.selectedGameId === 'minigolf') {
     return Number.POSITIVE_INFINITY;
   }
   if (room.selectedGameId === 'billiards') {
@@ -482,6 +504,10 @@ import type {
   BaraSettings,
   BilliardsSettings,
   BilliardsTeamId,
+  MiniGolfSettings,
+  SkruPlayerAction,
+  SkruSettings,
+  SkruTeamId,
   BotDifficulty,
   BuzzerAttemptEntry,
   BuzzerGameState,
@@ -3223,7 +3249,26 @@ function normalizeUnoGame(
       typeof game.turnDurationSec === 'number' && game.turnDurationSec >= 0
         ? game.turnDurationSec
         : 0,
-    turnEndsAt: typeof game.turnEndsAt === 'number' ? game.turnEndsAt : null,
+    turnDurationMs:
+      typeof game.turnDurationMs === 'number' &&
+      Number.isFinite(game.turnDurationMs) &&
+      game.turnDurationMs >= 0
+        ? game.turnDurationMs
+        : typeof game.turnDurationSec === 'number' && game.turnDurationSec > 0
+          ? game.turnDurationSec * 1000
+          : 0,
+    turnEndsAt:
+      typeof game.turnEndsAt === 'number' && Number.isFinite(game.turnEndsAt)
+        ? game.turnEndsAt
+        : typeof game.turnExpiresAt === 'number' && Number.isFinite(game.turnExpiresAt)
+          ? game.turnExpiresAt
+          : null,
+    turnExpiresAt:
+      typeof game.turnExpiresAt === 'number' && Number.isFinite(game.turnExpiresAt)
+        ? game.turnExpiresAt
+        : typeof game.turnEndsAt === 'number' && Number.isFinite(game.turnEndsAt)
+          ? game.turnEndsAt
+          : null,
     turnOrder,
     currentTurnId:
       game.currentTurnId && turnOrder.includes(game.currentTurnId)
@@ -3504,6 +3549,128 @@ function ensurePlayersForUno(room: RoomState): {
       ...room,
       players,
       scores,
+    },
+  };
+}
+
+function ensurePlayersForSkru(room: RoomState): {
+  players: Record<string, Player>;
+  scores: Record<string, number>;
+  skruSettings: SkruSettings;
+  roomForSkru: RoomState;
+} {
+  const settings = normalizeSkruSettings(room.skruSettings);
+  const players = { ...(room.players ?? {}) };
+  const scores = { ...(room.scores ?? {}) };
+
+  if (settings.gameMode === 'teams') {
+    const roster = resolveSkruTeamRoster(players, settings);
+    if (!roster.canStart) {
+      throw new Error(
+        roster.blockReason ??
+          'تأكد من توازن التيم الأزرق والتيم الأحمر قبل بدء اللعبة.',
+      );
+    }
+    return {
+      players,
+      scores,
+      skruSettings: settings,
+      roomForSkru: {
+        ...room,
+        players,
+        scores,
+        skruSettings: settings,
+      },
+    };
+  }
+
+  // Solo mode: if playing solo (1 player), auto-fill 3 bots to create a lively 4-player SKRU table.
+  if (Object.keys(players).length < 2) {
+    while (Object.keys(players).length < 4) {
+      const bot = createBotPlayerRecord(players, 'medium');
+      players[bot.id] = bot;
+      scores[bot.id] = scores[bot.id] ?? 0;
+    }
+  }
+  return {
+    players,
+    scores,
+    skruSettings: settings,
+    roomForSkru: {
+      ...room,
+      players,
+      scores,
+      skruSettings: settings,
+    },
+  };
+}
+
+function buildFilledSkruTeamBotsPatch(room: RoomState): {
+  players: Record<string, Player>;
+  scores: Record<string, number>;
+  skruSettings: SkruSettings;
+} {
+  const settings = normalizeSkruSettings(room.skruSettings);
+  const teamSize = settings.teamSize;
+  const players = { ...(room.players ?? {}) };
+  const scores = { ...(room.scores ?? {}) };
+  const assignments: Record<string, SkruTeamId> = {};
+
+  // Keep valid existing assignments up to teamSize each
+  let countA = 0;
+  let countB = 0;
+  const sortedPlayers = Object.values(players).sort(
+    (a, b) => a.joinedAt - b.joinedAt,
+  );
+  const unassigned: Player[] = [];
+  for (const p of sortedPlayers) {
+    const tid = settings.teamAssignments?.[p.id];
+    if (tid === 'A' && countA < teamSize) {
+      assignments[p.id] = 'A';
+      countA++;
+    } else if (tid === 'B' && countB < teamSize) {
+      assignments[p.id] = 'B';
+      countB++;
+    } else {
+      unassigned.push(p);
+    }
+  }
+  // Place any unassigned human/bot players into open slots first
+  for (const p of unassigned) {
+    if (countA <= countB && countA < teamSize) {
+      assignments[p.id] = 'A';
+      countA++;
+    } else if (countB < teamSize) {
+      assignments[p.id] = 'B';
+      countB++;
+    } else if (countA < teamSize) {
+      assignments[p.id] = 'A';
+      countA++;
+    }
+  }
+  // Fill remaining empty slots in Team A and Team B with bots
+  while (countA < teamSize) {
+    const bot = createBotPlayerRecord(players, 'medium');
+    players[bot.id] = bot;
+    scores[bot.id] = scores[bot.id] ?? 0;
+    assignments[bot.id] = 'A';
+    countA++;
+  }
+  while (countB < teamSize) {
+    const bot = createBotPlayerRecord(players, 'medium');
+    players[bot.id] = bot;
+    scores[bot.id] = scores[bot.id] ?? 0;
+    assignments[bot.id] = 'B';
+    countB++;
+  }
+
+  return {
+    players,
+    scores,
+    skruSettings: {
+      ...settings,
+      gameMode: 'teams',
+      teamAssignments: assignments,
     },
   };
 }
@@ -4251,6 +4418,10 @@ function normalizeRoom(data: RoomState): RoomState {
     reversedWordsGame: normalizeReversedWordsGame(data.reversedWordsGame),
     billiardsSettings: normalizeBilliardsSettings(data.billiardsSettings),
     billiardsGame: normalizeBilliardsGame(data.billiardsGame),
+    miniGolfSettings: normalizeMiniGolfSettings(data.miniGolfSettings),
+    miniGolfGame: normalizeMiniGolfGame(data.miniGolfGame),
+    skruSettings: normalizeSkruSettings(data.skruSettings),
+    skruGame: normalizeSkruGame(data.skruGame),
     scores:
       data.scores && typeof data.scores === 'object' && !Array.isArray(data.scores)
         ? data.scores
@@ -4634,6 +4805,10 @@ class FirebaseRoomService implements RoomService {
         chessGame: null,
         withOrAgainstSettings: { ...DEFAULT_WITH_OR_AGAINST_SETTINGS },
         withOrAgainstGame: null,
+        miniGolfSettings: { ...DEFAULT_MINIGOLF_SETTINGS },
+        miniGolfGame: null,
+        skruSettings: { ...DEFAULT_SKRU_SETTINGS },
+        skruGame: null,
         usedWithOrAgainstIds: [],
         scores: { [player.id]: 0 },
         usedBaraWords: [],
@@ -5815,6 +5990,38 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  async updateMiniGolfSettings(
+    code: string,
+    hostId: string,
+    settings: MiniGolfSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      miniGolfSettings: normalizeMiniGolfSettings(settings),
+      updatedAt: Date.now(),
+    });
+  }
+
+  async updateSkruSettings(
+    code: string,
+    hostId: string,
+    settings: SkruSettings,
+  ): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    await this.safeUpdate(code, {
+      skruSettings: normalizeSkruSettings(settings),
+      updatedAt: Date.now(),
+    });
+  }
+
   async startGame(code: string, hostId: string): Promise<void> {
     const snap = await get(this.roomRef(code));
     if (!snap.exists()) return;
@@ -5863,6 +6070,8 @@ class FirebaseRoomService implements RoomService {
       xoGame: null,
       chessGame: null,
       withOrAgainstGame: null,
+      miniGolfGame: null,
+      skruGame: null,
     };
 
     if (room.selectedGameId === 'bara-elsalfa') {
@@ -6045,14 +6254,15 @@ class FirebaseRoomService implements RoomService {
 
     if (room.selectedGameId === 'uno') {
       const filled = ensurePlayersForUno(room);
-      const unoPatch = createUnoGamePatch(filled.roomForUno, 1);
+      const now = this.getServerNow();
+      const unoPatch = createUnoGamePatch(filled.roomForUno, 1, undefined, now);
       await this.safeUpdate(code, {
         ...resetAllGames,
         status: 'playing',
         players: filled.players,
         scores: filled.scores,
         unoGame: unoPatch.unoGame,
-        updatedAt: Date.now(),
+        updatedAt: now,
       });
       return;
     }
@@ -6256,6 +6466,40 @@ class FirebaseRoomService implements RoomService {
         billiardsSettings: billiardsPatch.billiardsSettings,
         billiardsGame: billiardsPatch.billiardsGame,
         updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'minigolf') {
+      const golfPatch = createMiniGolfGamePatch(room, this.getServerNow());
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        miniGolfSettings: golfPatch.miniGolfSettings,
+        miniGolfGame: golfPatch.miniGolfGame,
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+
+    if (room.selectedGameId === 'skru') {
+      const filled = ensurePlayersForSkru(room);
+      const now = this.getServerNow();
+      const skruPatch = createSkruGamePatch(
+        filled.roomForSkru,
+        1,
+        undefined,
+        undefined,
+        now,
+      );
+      await this.safeUpdate(code, {
+        ...resetAllGames,
+        status: 'playing',
+        players: filled.players,
+        scores: filled.scores,
+        skruSettings: filled.skruSettings,
+        skruGame: skruPatch.skruGame,
+        updatedAt: now,
       });
       return;
     }
@@ -8144,6 +8388,7 @@ class FirebaseRoomService implements RoomService {
         const game = room.unoGame;
         if (!game || game.phase !== 'playing') return;
 
+        const now = this.getServerNow();
         const resolved = applyUnoPlayCard(
           room,
           game,
@@ -8152,6 +8397,7 @@ class FirebaseRoomService implements RoomService {
           chosenColor,
           declareUno,
           actionId,
+          now,
         );
         if (resolved.unoGame === game) return;
 
@@ -8159,7 +8405,7 @@ class FirebaseRoomService implements RoomService {
           ...room,
           unoGame: resolved.unoGame,
           scores: resolved.scores,
-          updatedAt: Date.now(),
+          updatedAt: now,
         });
       },
       { applyLocally: false },
@@ -8176,13 +8422,14 @@ class FirebaseRoomService implements RoomService {
         const game = room.unoGame;
         if (!game || game.phase !== 'playing') return;
 
-        const nextGame = applyUnoDrawCard(room, game, actorId, actionId);
+        const now = this.getServerNow();
+        const nextGame = applyUnoDrawCard(room, game, actorId, actionId, now);
         if (nextGame === game) return;
 
         return stripUndefined({
           ...room,
           unoGame: nextGame,
-          updatedAt: Date.now(),
+          updatedAt: now,
         });
       },
       { applyLocally: false },
@@ -8199,13 +8446,14 @@ class FirebaseRoomService implements RoomService {
         const game = room.unoGame;
         if (!game || game.phase !== 'playing') return;
 
-        const nextGame = applyUnoPassAfterDraw(room, game, actorId, actionId);
+        const now = this.getServerNow();
+        const nextGame = applyUnoPassAfterDraw(room, game, actorId, actionId, now);
         if (nextGame === game) return;
 
         return stripUndefined({
           ...room,
           unoGame: nextGame,
-          updatedAt: Date.now(),
+          updatedAt: now,
         });
       },
       { applyLocally: false },
@@ -8222,13 +8470,14 @@ class FirebaseRoomService implements RoomService {
         const game = room.unoGame;
         if (!game || game.phase !== 'playing') return;
 
-        const nextGame = applyUnoCall(room, game, actorId, actionId);
+        const now = this.getServerNow();
+        const nextGame = applyUnoCall(room, game, actorId, actionId, now);
         if (nextGame === game) return;
 
         return stripUndefined({
           ...room,
           unoGame: nextGame,
-          updatedAt: Date.now(),
+          updatedAt: now,
         });
       },
       { applyLocally: false },
@@ -8249,19 +8498,21 @@ class FirebaseRoomService implements RoomService {
         const game = room.unoGame;
         if (!game || game.phase !== 'playing') return;
 
+        const now = this.getServerNow();
         const nextGame = applyUnoCatchPenalty(
           room,
           game,
           catcherId,
           targetId,
           actionId,
+          now,
         );
         if (nextGame === game) return;
 
         return stripUndefined({
           ...room,
           unoGame: nextGame,
-          updatedAt: Date.now(),
+          updatedAt: now,
         });
       },
       { applyLocally: false },
@@ -8278,13 +8529,14 @@ class FirebaseRoomService implements RoomService {
         const game = room.unoGame;
         if (!game || game.phase !== 'playing') return;
 
-        const nextGame = applyUnoTimeoutTurn(room, game, Date.now(), actionId);
+        const now = this.getServerNow();
+        const nextGame = applyUnoTimeoutTurn(room, game, now, actionId);
         if (nextGame === game) return;
 
         return stripUndefined({
           ...room,
           unoGame: nextGame,
-          updatedAt: Date.now(),
+          updatedAt: now,
         });
       },
       { applyLocally: false },
@@ -8300,17 +8552,19 @@ class FirebaseRoomService implements RoomService {
 
     const filled = ensurePlayersForUno(room);
     const nextRound = (room.unoGame.roundNumber ?? 1) + 1;
+    const now = this.getServerNow();
     const patch = createUnoGamePatch(
       filled.roomForUno,
       nextRound,
       room.unoGame.matchScores,
+      now,
     );
     await this.safeUpdate(code, {
       status: 'playing',
       players: filled.players,
       scores: filled.scores,
       unoGame: patch.unoGame,
-      updatedAt: Date.now(),
+      updatedAt: now,
     });
   }
 
@@ -8328,13 +8582,14 @@ class FirebaseRoomService implements RoomService {
     }
 
     const filled = ensurePlayersForUno(room);
-    const patch = createUnoGamePatch(filled.roomForUno, 1);
+    const now = this.getServerNow();
+    const patch = createUnoGamePatch(filled.roomForUno, 1, undefined, now);
     await this.safeUpdate(code, {
       status: 'playing',
       players: filled.players,
       scores: filled.scores,
       unoGame: patch.unoGame,
-      updatedAt: Date.now(),
+      updatedAt: now,
     });
   }
 
@@ -10596,6 +10851,370 @@ class FirebaseRoomService implements RoomService {
     });
   }
 
+  // ---------- Mini Golf (ميني جولف) ----------
+
+  async syncMiniGolfAim(
+    code: string,
+    playerId: string,
+    aim: { angle: number; power: number } | null,
+  ): Promise<void> {
+    if (!aim) {
+      await this.safeUpdate(code, {
+        'miniGolfGame/liveAim': null,
+      });
+      return;
+    }
+    const payload = stripUndefined({
+      playerId,
+      angle: Number.isFinite(aim.angle) ? Math.round(aim.angle * 1000) / 1000 : 0,
+      power: Number.isFinite(aim.power)
+        ? Math.max(0, Math.min(1, Math.round(aim.power * 100) / 100))
+        : 0,
+      updatedAt: this.getServerNow(),
+    });
+    await this.safeUpdate(code, {
+      'miniGolfGame/liveAim': payload,
+    });
+  }
+
+  async placeMiniGolfBall(
+    code: string,
+    playerId: string,
+    x: number,
+    y: number,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.miniGolfGame;
+      if (!game || game.phase !== 'playing') return;
+      const nextGame = applyMiniGolfBallPlacement(room, game, playerId, x, y);
+      if (nextGame === game) return;
+      return stripUndefined({
+        ...room,
+        miniGolfGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async takeMiniGolfShot(
+    code: string,
+    playerId: string,
+    payload: { angle: number; power: number; clockStartSec: number },
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.miniGolfGame;
+      if (!game || game.phase !== 'playing') return;
+      const nextGame = applyMiniGolfShotStart(
+        room,
+        game,
+        playerId,
+        payload,
+        this.getServerNow(),
+      );
+      if (nextGame === game) return;
+      return stripUndefined({
+        ...room,
+        miniGolfGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async commitMiniGolfShot(
+    code: string,
+    actorId: string,
+    shotId: string,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.miniGolfGame;
+      if (!game || game.phase !== 'playing' || !game.activeShot) return;
+      const now = this.getServerNow();
+      const canCommit =
+        game.activeShot.shooterId === actorId ||
+        ((room.hostId === actorId || Boolean(room.players?.[actorId])) &&
+          now >= game.activeShot.firedAt + game.activeShot.simDurationMs);
+      if (!canCommit) return;
+      const res = applyMiniGolfShotCommit(room, game, shotId, now);
+      if (res.miniGolfGame === game) return;
+      return stripUndefined({
+        ...room,
+        miniGolfGame: res.miniGolfGame,
+        scores: res.scores ?? room.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async passMiniGolfTurnTimeout(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.miniGolfGame;
+      if (!game || game.phase !== 'playing' || game.activeShot) return;
+      if (
+        room.hostId !== actorId &&
+        game.turnPlayerId !== actorId &&
+        !room.players?.[actorId]
+      ) {
+        return;
+      }
+      const res = applyMiniGolfTurnTimeout(room, game, this.getServerNow());
+      if (res.miniGolfGame === game) return;
+      return stripUndefined({
+        ...room,
+        miniGolfGame: res.miniGolfGame,
+        scores: res.scores ?? room.scores,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async nextMiniGolfHole(code: string, actorId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.miniGolfGame;
+      if (!game || game.phase !== 'hole-summary') return;
+      const now = this.getServerNow();
+      const autoExpired =
+        typeof game.holeSummaryEndsAt === 'number' && now >= game.holeSummaryEndsAt;
+      if (room.hostId !== actorId && !(autoExpired && room.players?.[actorId])) {
+        return;
+      }
+      const nextGame = applyNextMiniGolfHole(room, game, now);
+      if (nextGame === game) return;
+      return stripUndefined({
+        ...room,
+        miniGolfGame: nextGame,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async restartMiniGolfGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const patch = createMiniGolfGamePatch(room, this.getServerNow());
+    await this.safeUpdate(code, {
+      status: 'playing',
+      miniGolfSettings: patch.miniGolfSettings,
+      miniGolfGame: patch.miniGolfGame,
+      updatedAt: Date.now(),
+    });
+  }
+
+  // ---------- SKRU (سكرو) ----------
+
+  async setSkruPlayerTeam(
+    code: string,
+    actorId: string,
+    targetPlayerId: string,
+    team: SkruTeamId | null,
+  ): Promise<void> {
+    let validationError: Error | null = null;
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      validationError = null;
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      if (room.status !== 'lobby') return;
+      try {
+        const nextSettings = applySkruTeamAssignment(
+          room,
+          actorId,
+          targetPlayerId,
+          team,
+        );
+        return stripUndefined({
+          ...room,
+          skruSettings: nextSettings,
+          updatedAt: Date.now(),
+        });
+      } catch (err) {
+        validationError =
+          err instanceof Error ? err : new Error('تعذر تحديث التيم.');
+        return;
+      }
+    });
+    if (validationError) {
+      throw validationError;
+    }
+  }
+
+  async autoBalanceSkruTeams(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      if (room.hostId !== hostId || room.status !== 'lobby') return;
+      const settings = normalizeSkruSettings(room.skruSettings);
+      const assignments = buildAutoBalancedSkruAssignments(
+        room.players,
+        settings.teamSize,
+      );
+      return stripUndefined({
+        ...room,
+        skruSettings: {
+          ...settings,
+          gameMode: 'teams',
+          teamAssignments: assignments,
+        },
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async fillSkruTeamBots(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      if (room.hostId !== hostId || room.status !== 'lobby') return;
+      const filled = buildFilledSkruTeamBotsPatch(room);
+      return stripUndefined({
+        ...room,
+        players: filled.players,
+        scores: filled.scores,
+        skruSettings: filled.skruSettings,
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  async readySkruPeek(
+    code: string,
+    playerId: string,
+    forceStart = false,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.skruGame;
+      if (!game || game.phase !== 'peek-start') return;
+      const now = this.getServerNow();
+      const nextGame = applySkruPeekReady(
+        game,
+        playerId,
+        room.hostId === playerId,
+        forceStart,
+        now,
+      );
+      if (nextGame === game) return;
+      return stripUndefined({
+        ...room,
+        skruGame: nextGame,
+        updatedAt: now,
+      });
+    });
+  }
+
+  async skruAction(
+    code: string,
+    playerId: string,
+    action: SkruPlayerAction,
+  ): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      const game = room.skruGame;
+      if (!game) return;
+      const now = this.getServerNow();
+      const nextGame = applySkruAction(game, room.players, playerId, action, now);
+      if (nextGame === game) return;
+      return stripUndefined({
+        ...room,
+        skruGame: nextGame,
+        updatedAt: now,
+      });
+    });
+  }
+
+  async nextSkruRound(code: string, hostId: string): Promise<void> {
+    await runTransaction(this.roomRef(code), (currentRaw: RoomState | null) => {
+      if (!currentRaw) return;
+      const room = normalizeRoom(currentRaw);
+      if (room.hostId !== hostId) return;
+      const game = room.skruGame;
+      if (!game || game.phase !== 'round-reveal') return;
+      const now = this.getServerNow();
+      if (game.roundNumber >= game.totalRounds) {
+        const sorted = [...game.playerOrder].sort(
+          (a, b) =>
+            (game.cumulativeScores[a] ?? 0) - (game.cumulativeScores[b] ?? 0),
+        );
+        let winnerTeamId: SkruTeamId | 'tie' | null = null;
+        if (game.gameMode === 'teams') {
+          const scoreA = game.teamCumulativeScores?.A ?? 0;
+          const scoreB = game.teamCumulativeScores?.B ?? 0;
+          winnerTeamId = scoreA < scoreB ? 'A' : scoreB < scoreA ? 'B' : 'tie';
+        }
+        return stripUndefined({
+          ...room,
+          skruGame: {
+            ...game,
+            phase: 'finished',
+            winnerId: sorted[0] ?? null,
+            winnerTeamId,
+          },
+          updatedAt: now,
+        });
+      }
+      const nextPatch = createSkruGamePatch(
+        {
+          ...room,
+          skruSettings: {
+            ...game.settings,
+            teamAssignments:
+              game.gameMode === 'teams'
+                ? game.playerTeams
+                : game.settings.teamAssignments,
+          },
+        },
+        game.roundNumber + 1,
+        game.cumulativeScores,
+        game.roundHistory,
+        now,
+        game.teamCumulativeScores,
+      );
+      return stripUndefined({
+        ...room,
+        skruGame: nextPatch.skruGame,
+        updatedAt: now,
+      });
+    });
+  }
+
+  async restartSkruGame(code: string, hostId: string): Promise<void> {
+    const snap = await get(this.roomRef(code));
+    if (!snap.exists()) return;
+    const room = normalizeRoom(snap.val() as RoomState);
+    if (room.hostId !== hostId) return;
+
+    const filled = ensurePlayersForSkru(room);
+    const now = this.getServerNow();
+    const patch = createSkruGamePatch(
+      filled.roomForSkru,
+      1,
+      undefined,
+      undefined,
+      now,
+    );
+    await this.safeUpdate(code, {
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      skruSettings: filled.skruSettings,
+      skruGame: patch.skruGame,
+      updatedAt: now,
+    });
+  }
+
   // ---------- Lobby & Moderation ----------
 
   async returnToLobby(code: string, hostId: string): Promise<void> {
@@ -10641,6 +11260,8 @@ class FirebaseRoomService implements RoomService {
         xoGame: null,
         chessGame: null,
         withOrAgainstGame: null,
+        miniGolfGame: null,
+        skruGame: null,
         updatedAt: Date.now(),
       });
     });
@@ -11124,6 +11745,10 @@ class LocalRoomService implements RoomService {
       chessGame: null,
       withOrAgainstSettings: { ...DEFAULT_WITH_OR_AGAINST_SETTINGS },
       withOrAgainstGame: null,
+      miniGolfSettings: { ...DEFAULT_MINIGOLF_SETTINGS },
+      miniGolfGame: null,
+      skruSettings: { ...DEFAULT_SKRU_SETTINGS },
+      skruGame: null,
       usedWithOrAgainstIds: [],
       scores: { [player.id]: 0 },
       usedBaraWords: [],
@@ -12285,6 +12910,44 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  async updateMiniGolfSettings(
+    code: string,
+    hostId: string,
+    settings: MiniGolfSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      miniGolfSettings: normalizeMiniGolfSettings(settings),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async updateSkruSettings(
+    code: string,
+    hostId: string,
+    settings: SkruSettings,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    rooms[code] = {
+      ...existing,
+      skruSettings: normalizeSkruSettings(settings),
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   async startGame(code: string, hostId: string): Promise<void> {
     const rooms = this.readAllRooms();
     const existingRaw = rooms[code];
@@ -12328,6 +12991,8 @@ class LocalRoomService implements RoomService {
       xoGame: null,
       chessGame: null,
       withOrAgainstGame: null,
+      miniGolfGame: null,
+      skruGame: null,
     };
 
     if (existing.selectedGameId === 'bara-elsalfa') {
@@ -12532,7 +13197,8 @@ class LocalRoomService implements RoomService {
 
     if (existing.selectedGameId === 'uno') {
       const filled = ensurePlayersForUno(existing);
-      const unoPatch = createUnoGamePatch(filled.roomForUno, 1);
+      const now = this.getServerNow();
+      const unoPatch = createUnoGamePatch(filled.roomForUno, 1, undefined, now);
       rooms[code] = {
         ...existing,
         ...resetAllGames,
@@ -12540,7 +13206,7 @@ class LocalRoomService implements RoomService {
         players: filled.players,
         scores: filled.scores,
         unoGame: unoPatch.unoGame,
-        updatedAt: Date.now(),
+        updatedAt: now,
       };
       this.writeAllRooms(rooms, code);
       return;
@@ -12772,6 +13438,44 @@ class LocalRoomService implements RoomService {
         billiardsSettings: billiardsPatch.billiardsSettings,
         billiardsGame: billiardsPatch.billiardsGame,
         updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'minigolf') {
+      const golfPatch = createMiniGolfGamePatch(existing, Date.now());
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        miniGolfSettings: golfPatch.miniGolfSettings,
+        miniGolfGame: golfPatch.miniGolfGame,
+        updatedAt: Date.now(),
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+
+    if (existing.selectedGameId === 'skru') {
+      const filled = ensurePlayersForSkru(existing);
+      const now = Date.now();
+      const skruPatch = createSkruGamePatch(
+        filled.roomForSkru,
+        1,
+        undefined,
+        undefined,
+        now,
+      );
+      rooms[code] = {
+        ...existing,
+        ...resetAllGames,
+        status: 'playing',
+        players: filled.players,
+        scores: filled.scores,
+        skruSettings: filled.skruSettings,
+        skruGame: skruPatch.skruGame,
+        updatedAt: now,
       };
       this.writeAllRooms(rooms, code);
       return;
@@ -14945,6 +15649,7 @@ class LocalRoomService implements RoomService {
     const game = existing.unoGame;
     if (!game || game.phase !== 'playing') return;
 
+    const now = this.getServerNow();
     const resolved = applyUnoPlayCard(
       existing,
       game,
@@ -14952,6 +15657,8 @@ class LocalRoomService implements RoomService {
       cardId,
       chosenColor,
       declareUno,
+      undefined,
+      now,
     );
     if (resolved.unoGame === game) return;
 
@@ -14959,7 +15666,7 @@ class LocalRoomService implements RoomService {
       ...existing,
       unoGame: resolved.unoGame,
       scores: resolved.scores,
-      updatedAt: Date.now(),
+      updatedAt: now,
     };
     this.writeAllRooms(rooms, code);
   }
@@ -14972,13 +15679,14 @@ class LocalRoomService implements RoomService {
     const game = existing.unoGame;
     if (!game || game.phase !== 'playing') return;
 
-    const nextGame = applyUnoDrawCard(existing, game, actorId);
+    const now = this.getServerNow();
+    const nextGame = applyUnoDrawCard(existing, game, actorId, undefined, now);
     if (nextGame === game) return;
 
     rooms[code] = {
       ...existing,
       unoGame: nextGame,
-      updatedAt: Date.now(),
+      updatedAt: now,
     };
     this.writeAllRooms(rooms, code);
   }
@@ -14991,13 +15699,14 @@ class LocalRoomService implements RoomService {
     const game = existing.unoGame;
     if (!game || game.phase !== 'playing') return;
 
-    const nextGame = applyUnoPassAfterDraw(existing, game, actorId);
+    const now = this.getServerNow();
+    const nextGame = applyUnoPassAfterDraw(existing, game, actorId, undefined, now);
     if (nextGame === game) return;
 
     rooms[code] = {
       ...existing,
       unoGame: nextGame,
-      updatedAt: Date.now(),
+      updatedAt: now,
     };
     this.writeAllRooms(rooms, code);
   }
@@ -15010,13 +15719,14 @@ class LocalRoomService implements RoomService {
     const game = existing.unoGame;
     if (!game || game.phase !== 'playing') return;
 
-    const nextGame = applyUnoCall(existing, game, actorId);
+    const now = this.getServerNow();
+    const nextGame = applyUnoCall(existing, game, actorId, undefined, now);
     if (nextGame === game) return;
 
     rooms[code] = {
       ...existing,
       unoGame: nextGame,
-      updatedAt: Date.now(),
+      updatedAt: now,
     };
     this.writeAllRooms(rooms, code);
   }
@@ -15033,13 +15743,21 @@ class LocalRoomService implements RoomService {
     const game = existing.unoGame;
     if (!game || game.phase !== 'playing') return;
 
-    const nextGame = applyUnoCatchPenalty(existing, game, catcherId, targetId);
+    const now = this.getServerNow();
+    const nextGame = applyUnoCatchPenalty(
+      existing,
+      game,
+      catcherId,
+      targetId,
+      undefined,
+      now,
+    );
     if (nextGame === game) return;
 
     rooms[code] = {
       ...existing,
       unoGame: nextGame,
-      updatedAt: Date.now(),
+      updatedAt: now,
     };
     this.writeAllRooms(rooms, code);
   }
@@ -15052,13 +15770,14 @@ class LocalRoomService implements RoomService {
     const game = existing.unoGame;
     if (!game || game.phase !== 'playing') return;
 
-    const nextGame = applyUnoTimeoutTurn(existing, game, Date.now());
+    const now = this.getServerNow();
+    const nextGame = applyUnoTimeoutTurn(existing, game, now);
     if (nextGame === game) return;
 
     rooms[code] = {
       ...existing,
       unoGame: nextGame,
-      updatedAt: Date.now(),
+      updatedAt: now,
     };
     this.writeAllRooms(rooms, code);
   }
@@ -15073,10 +15792,12 @@ class LocalRoomService implements RoomService {
 
     const filled = ensurePlayersForUno(existing);
     const nextRound = (existing.unoGame.roundNumber ?? 1) + 1;
+    const now = this.getServerNow();
     const patch = createUnoGamePatch(
       filled.roomForUno,
       nextRound,
       existing.unoGame.matchScores,
+      now,
     );
     rooms[code] = {
       ...existing,
@@ -15084,7 +15805,7 @@ class LocalRoomService implements RoomService {
       players: filled.players,
       scores: filled.scores,
       unoGame: patch.unoGame,
-      updatedAt: Date.now(),
+      updatedAt: now,
     };
     this.writeAllRooms(rooms, code);
   }
@@ -15104,14 +15825,15 @@ class LocalRoomService implements RoomService {
     }
 
     const filled = ensurePlayersForUno(existing);
-    const patch = createUnoGamePatch(filled.roomForUno, 1);
+    const now = this.getServerNow();
+    const patch = createUnoGamePatch(filled.roomForUno, 1, undefined, now);
     rooms[code] = {
       ...existing,
       status: 'playing',
       players: filled.players,
       scores: filled.scores,
       unoGame: patch.unoGame,
-      updatedAt: Date.now(),
+      updatedAt: now,
     };
     this.writeAllRooms(rooms, code);
   }
@@ -17431,6 +18153,387 @@ class LocalRoomService implements RoomService {
     this.writeAllRooms(rooms, code);
   }
 
+  // ---------- Mini Golf (ميني جولف) ----------
+
+  async syncMiniGolfAim(
+    code: string,
+    playerId: string,
+    aim: { angle: number; power: number } | null,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.miniGolfGame;
+    if (!game || game.phase !== 'playing' || game.activeShot) return;
+    if (game.turnPlayerId !== playerId) return;
+    rooms[code] = {
+      ...existing,
+      miniGolfGame: {
+        ...game,
+        liveAim: aim
+          ? {
+              playerId,
+              angle: Number.isFinite(aim.angle) ? Math.round(aim.angle * 1000) / 1000 : 0,
+              power: Number.isFinite(aim.power)
+                ? Math.max(0, Math.min(1, Math.round(aim.power * 100) / 100))
+                : 0,
+              updatedAt: Date.now(),
+            }
+          : null,
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async placeMiniGolfBall(
+    code: string,
+    playerId: string,
+    x: number,
+    y: number,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.miniGolfGame;
+    if (!game || game.phase !== 'playing') return;
+    const nextGame = applyMiniGolfBallPlacement(existing, game, playerId, x, y);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      miniGolfGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async takeMiniGolfShot(
+    code: string,
+    playerId: string,
+    payload: { angle: number; power: number; clockStartSec: number },
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.miniGolfGame;
+    if (!game || game.phase !== 'playing') return;
+    const nextGame = applyMiniGolfShotStart(
+      existing,
+      game,
+      playerId,
+      payload,
+      Date.now(),
+    );
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      miniGolfGame: nextGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async commitMiniGolfShot(
+    code: string,
+    actorId: string,
+    shotId: string,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.miniGolfGame;
+    if (!game || game.phase !== 'playing' || !game.activeShot) return;
+    const now = Date.now();
+    const canCommit =
+      game.activeShot.shooterId === actorId ||
+      ((existing.hostId === actorId || Boolean(existing.players?.[actorId])) &&
+        now >= game.activeShot.firedAt + game.activeShot.simDurationMs);
+    if (!canCommit) return;
+    const res = applyMiniGolfShotCommit(existing, game, shotId, now);
+    if (res.miniGolfGame === game) return;
+    rooms[code] = {
+      ...existing,
+      miniGolfGame: res.miniGolfGame,
+      scores: res.scores ?? existing.scores,
+      updatedAt: now,
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async passMiniGolfTurnTimeout(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.miniGolfGame;
+    if (!game || game.phase !== 'playing' || game.activeShot) return;
+    if (
+      existing.hostId !== actorId &&
+      game.turnPlayerId !== actorId &&
+      !existing.players?.[actorId]
+    ) {
+      return;
+    }
+    const now = Date.now();
+    const res = applyMiniGolfTurnTimeout(existing, game, now);
+    if (res.miniGolfGame === game) return;
+    rooms[code] = {
+      ...existing,
+      miniGolfGame: res.miniGolfGame,
+      scores: res.scores ?? existing.scores,
+      updatedAt: now,
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextMiniGolfHole(code: string, actorId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.miniGolfGame;
+    if (!game || game.phase !== 'hole-summary') return;
+    const now = Date.now();
+    const autoExpired =
+      typeof game.holeSummaryEndsAt === 'number' && now >= game.holeSummaryEndsAt;
+    if (existing.hostId !== actorId && !(autoExpired && existing.players?.[actorId])) {
+      return;
+    }
+    const nextGame = applyNextMiniGolfHole(existing, game, now);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      miniGolfGame: nextGame,
+      updatedAt: now,
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartMiniGolfGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const patch = createMiniGolfGamePatch(existing, Date.now());
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      miniGolfSettings: patch.miniGolfSettings,
+      miniGolfGame: patch.miniGolfGame,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  // ---------- SKRU (سكرو) ----------
+
+  async readySkruPeek(
+    code: string,
+    playerId: string,
+    forceStart = false,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.skruGame;
+    if (!game || game.phase !== 'peek-start') return;
+    const now = Date.now();
+    const nextGame = applySkruPeekReady(
+      game,
+      playerId,
+      existing.hostId === playerId,
+      forceStart,
+      now,
+    );
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      skruGame: nextGame,
+      updatedAt: now,
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async skruAction(
+    code: string,
+    playerId: string,
+    action: SkruPlayerAction,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    const game = existing.skruGame;
+    if (!game) return;
+    const now = Date.now();
+    const nextGame = applySkruAction(game, existing.players, playerId, action, now);
+    if (nextGame === game) return;
+    rooms[code] = {
+      ...existing,
+      skruGame: nextGame,
+      updatedAt: now,
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async setSkruPlayerTeam(
+    code: string,
+    actorId: string,
+    targetPlayerId: string,
+    team: SkruTeamId | null,
+  ): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.status !== 'lobby') return;
+    const nextSettings = applySkruTeamAssignment(
+      existing,
+      actorId,
+      targetPlayerId,
+      team,
+    );
+    rooms[code] = {
+      ...existing,
+      skruSettings: nextSettings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async autoBalanceSkruTeams(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId || existing.status !== 'lobby') return;
+    const settings = normalizeSkruSettings(existing.skruSettings);
+    const assignments = buildAutoBalancedSkruAssignments(
+      existing.players,
+      settings.teamSize,
+    );
+    rooms[code] = {
+      ...existing,
+      skruSettings: {
+        ...settings,
+        gameMode: 'teams',
+        teamAssignments: assignments,
+      },
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async fillSkruTeamBots(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId || existing.status !== 'lobby') return;
+    const filled = buildFilledSkruTeamBotsPatch(existing);
+    rooms[code] = {
+      ...existing,
+      players: filled.players,
+      scores: filled.scores,
+      skruSettings: filled.skruSettings,
+      updatedAt: Date.now(),
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async nextSkruRound(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+    const game = existing.skruGame;
+    if (!game || game.phase !== 'round-reveal') return;
+    const now = Date.now();
+    if (game.roundNumber >= game.totalRounds) {
+      const sorted = [...game.playerOrder].sort(
+        (a, b) =>
+          (game.cumulativeScores[a] ?? 0) - (game.cumulativeScores[b] ?? 0),
+      );
+      let winnerTeamId: SkruTeamId | 'tie' | null = null;
+      if (game.gameMode === 'teams') {
+        const scoreA = game.teamCumulativeScores?.A ?? 0;
+        const scoreB = game.teamCumulativeScores?.B ?? 0;
+        winnerTeamId = scoreA < scoreB ? 'A' : scoreB < scoreA ? 'B' : 'tie';
+      }
+      rooms[code] = {
+        ...existing,
+        skruGame: {
+          ...game,
+          phase: 'finished',
+          winnerId: sorted[0] ?? null,
+          winnerTeamId,
+        },
+        updatedAt: now,
+      };
+      this.writeAllRooms(rooms, code);
+      return;
+    }
+    const nextPatch = createSkruGamePatch(
+      {
+        ...existing,
+        skruSettings: {
+          ...game.settings,
+          teamAssignments:
+            game.gameMode === 'teams'
+              ? game.playerTeams
+              : game.settings.teamAssignments,
+        },
+      },
+      game.roundNumber + 1,
+      game.cumulativeScores,
+      game.roundHistory,
+      now,
+      game.teamCumulativeScores,
+    );
+    rooms[code] = {
+      ...existing,
+      skruGame: nextPatch.skruGame,
+      updatedAt: now,
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
+  async restartSkruGame(code: string, hostId: string): Promise<void> {
+    const rooms = this.readAllRooms();
+    const existingRaw = rooms[code];
+    if (!existingRaw) return;
+    const existing = normalizeRoom(existingRaw);
+    if (existing.hostId !== hostId) return;
+
+    const filled = ensurePlayersForSkru(existing);
+    const now = Date.now();
+    const patch = createSkruGamePatch(
+      filled.roomForSkru,
+      1,
+      undefined,
+      undefined,
+      now,
+    );
+    rooms[code] = {
+      ...existing,
+      status: 'playing',
+      players: filled.players,
+      scores: filled.scores,
+      skruSettings: filled.skruSettings,
+      skruGame: patch.skruGame,
+      updatedAt: now,
+    };
+    this.writeAllRooms(rooms, code);
+  }
+
   // ---------- Lobby & Moderation ----------
 
   async returnToLobby(code: string, hostId: string): Promise<void> {
@@ -17475,6 +18578,8 @@ class LocalRoomService implements RoomService {
       xoGame: null,
       chessGame: null,
       withOrAgainstGame: null,
+      miniGolfGame: null,
+      skruGame: null,
       updatedAt: Date.now(),
     };
     this.writeAllRooms(rooms, code);

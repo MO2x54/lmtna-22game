@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeftRight,
   Ban,
   Bot,
   Check,
@@ -20,6 +21,7 @@ import {
   ScrollText,
   Search,
   ShieldCheck,
+  Shuffle,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -32,7 +34,8 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AVATARS, getAvatarById, isAvatarTakenInRoom } from '../data/avatars';
+import { getAvatarById, getUsedAvatarIds } from '../data/avatars';
+import { AvatarPicker } from './AvatarPicker';
 import {
   BARA_CATEGORIES,
   BARA_DURATION_OPTIONS,
@@ -217,6 +220,23 @@ import {
   normalizeBilliardsSettings,
   resolveBilliardsTeamAssignments,
 } from '../lib/billiardsEngine';
+import {
+  DEFAULT_MINIGOLF_SETTINGS,
+  MINIGOLF_HOLE_COUNTS,
+  MINIGOLF_ROUND_POINTS_OPTIONS,
+  MINIGOLF_TURN_DURATIONS,
+  normalizeMiniGolfSettings,
+} from '../lib/miniGolfEngine';
+import {
+  DEFAULT_SKRU_SETTINGS,
+  SKRU_ROUND_COUNTS,
+  SKRU_TEAM_LABELS,
+  SKRU_TEAM_SIZES,
+  SKRU_TURN_DURATIONS,
+  buildAutoBalancedSkruAssignments,
+  normalizeSkruSettings,
+  resolveSkruTeamRoster,
+} from '../lib/skruEngine';
 import { BUZZER_MIN_PLAYERS } from '../lib/buzzerEngine';
 import { MAZAD_MIN_PLAYERS, MAZAD_PROOF_DURATION_SEC } from '../lib/mazadEngine';
 import { TRIVIA_MIN_PLAYERS } from '../lib/triviaEngine';
@@ -322,6 +342,11 @@ import type {
   XoSettings,
   ChessSettings,
   WithOrAgainstSettings,
+  MiniGolfSettings,
+  SkruGameMode,
+  SkruSettings,
+  SkruTeamId,
+  SkruTeamSize,
 } from '../types/game';
 import { BrandLogo } from './BrandLogo';
 import { GameArtwork } from './GameArtwork';
@@ -365,6 +390,8 @@ const GAME_LOBBY_CATEGORY: Record<GameId, Exclude<LobbyCategoryFilter, 'all'>> =
   spades: 'board',
   uno: 'board',
   billiards: 'board',
+  minigolf: 'board',
+  skru: 'board',
 };
 
 interface LobbyScreenProps {
@@ -405,6 +432,11 @@ interface LobbyScreenProps {
     targetPlayerId: string,
     team: BilliardsTeamId | null,
   ) => void;
+  onUpdateMiniGolfSettings: (settings: MiniGolfSettings) => void;
+  onUpdateSkruSettings: (settings: SkruSettings) => void;
+  onSetSkruPlayerTeam: (targetPlayerId: string, team: SkruTeamId | null) => void;
+  onAutoBalanceSkruTeams: () => void;
+  onFillSkruTeamBots: () => void;
   onAddCustomWyrQuestion: (optionA: string, optionB: string) => Promise<boolean>;
   onStartGame: () => void;
   onKickPlayer: (targetPlayerId: string) => void;
@@ -476,6 +508,11 @@ export function LobbyScreen({
   onUpdateReversedWordsSettings,
   onUpdateBilliardsSettings,
   onSetBilliardsPlayerTeam,
+  onUpdateMiniGolfSettings,
+  onUpdateSkruSettings,
+  onSetSkruPlayerTeam,
+  onAutoBalanceSkruTeams,
+  onFillSkruTeamBots,
   onAddCustomWyrQuestion,
   onStartGame,
   onKickPlayer,
@@ -635,6 +672,12 @@ export function LobbyScreen({
   const billiardsSettings: BilliardsSettings = normalizeBilliardsSettings(
     room.billiardsSettings ?? DEFAULT_BILLIARDS_SETTINGS,
   );
+  const miniGolfSettings: MiniGolfSettings = normalizeMiniGolfSettings(
+    room.miniGolfSettings ?? DEFAULT_MINIGOLF_SETTINGS,
+  );
+  const skruSettings: SkruSettings = normalizeSkruSettings(
+    room.skruSettings ?? DEFAULT_SKRU_SETTINGS,
+  );
   const isBaraSelected = room.selectedGameId === 'bara-elsalfa';
   const isMeenSelected = room.selectedGameId === 'meen-feena';
   const isCodenamesSelected = room.selectedGameId === 'codenames';
@@ -663,6 +706,8 @@ export function LobbyScreen({
   const isReversedWordsSelected = room.selectedGameId === 'reversed-words';
   const isBilliardsSelected = room.selectedGameId === 'billiards';
   const isUnoSelected = room.selectedGameId === 'uno';
+  const isMiniGolfSelected = room.selectedGameId === 'minigolf';
+  const isSkruSelected = room.selectedGameId === 'skru';
   const billiardsTeamResolution = useMemo(
     () =>
       resolveBilliardsTeamAssignments(
@@ -671,6 +716,12 @@ export function LobbyScreen({
       ),
     [players, billiardsSettings.teamAssignments],
   );
+  const skruTeamRoster = useMemo(
+    () => resolveSkruTeamRoster(players, skruSettings),
+    [players, skruSettings],
+  );
+  const isSkruTeamMode = isSkruSelected && skruSettings.gameMode === 'teams';
+  const skruTeamsBlocked = isSkruTeamMode && !skruTeamRoster.canStart;
   const requiredMinPlayers = isBaraSelected
     ? BARA_MIN_PLAYERS
     : isMeenSelected
@@ -1727,49 +1778,15 @@ export function LobbyScreen({
                       <X className="w-4 h-4" />
                     </button>
                   </div>
-                  <div className="grid grid-cols-4 sm:grid-cols-7 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-2">
-                    {AVATARS.map((avatar) => {
-                      const isSelected = avatar.id === currentPlayerAvatarId;
-                      const taken = isAvatarTakenInRoom(
-                        room.players,
-                        avatar.id,
-                        currentPlayerId,
-                      );
-                      return (
-                        <button
-                          key={avatar.id}
-                          type="button"
-                          disabled={taken || isSelected}
-                          title={taken ? `${avatar.label} — مختارة للاعب آخر` : avatar.label}
-                          aria-label={taken ? `${avatar.label} مختارة للاعب آخر` : avatar.label}
-                          onClick={async () => {
-                            if (taken || isSelected) return;
-                            await onUpdatePlayerAvatar(avatar.id);
-                            setAvatarPickerOpen(false);
-                          }}
-                          className={`relative min-h-[54px] py-1 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all ${
-                            isSelected
-                              ? 'bg-[#B83842]/16 border-2 border-[#C9444F] scale-[1.03] cursor-default'
-                              : taken
-                                ? 'bg-[#1B1E26]/60 border border-white/[0.04] opacity-35 grayscale cursor-not-allowed'
-                                : 'bg-[#1B1E26] border border-white/10 hover:border-white/[0.18] cursor-pointer'
-                          }`}
-                        >
-                          <span className="text-xl leading-none" aria-hidden="true">
-                            {avatar.emoji}
-                          </span>
-                          <span className="text-[10px] font-semibold text-slate-300 leading-tight truncate max-w-full">
-                            {avatar.label}
-                          </span>
-                          {taken && (
-                            <span className="absolute top-0.5 left-1 text-[8px] font-bold text-[#E07A82]">
-                              محجوز
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <AvatarPicker
+                    selectedAvatarId={currentPlayerAvatarId}
+                    takenAvatarIds={getUsedAvatarIds(room.players, currentPlayerId)}
+                    disableSelected
+                    onSelect={async (avatarId) => {
+                      await onUpdatePlayerAvatar(avatarId);
+                      setAvatarPickerOpen(false);
+                    }}
+                  />
                 </motion.div>
               )}
             </AnimatePresence>
@@ -1874,7 +1891,21 @@ export function LobbyScreen({
                           }`}
                           aria-hidden="true"
                         >
-                          {avatar.emoji}
+                          {avatar.imageUrl ? (
+                            <img
+                              src={avatar.imageUrl}
+                              alt={avatar.label}
+                              draggable={false}
+                              decoding="async"
+                              className={
+                                avatar.imageFit === 'cover'
+                                  ? 'w-full h-full rounded-xl object-cover select-none pointer-events-none'
+                                  : 'w-[88%] h-[88%] object-contain select-none pointer-events-none'
+                              }
+                            />
+                          ) : (
+                            avatar.emoji
+                          )}
                           {isPermanentBot ? (
                             <span className="absolute -bottom-1 -left-1 w-4 h-4 rounded-md bg-[#121418] border border-[#C9444F]/55 flex items-center justify-center text-[#E07A82]">
                               <Bot className="w-2.5 h-2.5" />
@@ -6087,10 +6118,666 @@ export function LobbyScreen({
                 </p>
               </motion.div>
             )}
+
+            {isMiniGolfSelected && (
+              <motion.div
+                key="minigolf"
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16 }}
+                className="space-y-4"
+              >
+                {/* Holes count */}
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-slate-300 block">
+                    عدد المراحل
+                  </span>
+                  {isHost ? (
+                    <div
+                      role="radiogroup"
+                      aria-label="عدد مراحل ميني جولف"
+                      className="grid grid-cols-5 gap-1.5"
+                    >
+                      {MINIGOLF_HOLE_COUNTS.map((count) => {
+                        const active = miniGolfSettings.holeCount === count;
+                        return (
+                          <button
+                            key={count}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.click();
+                              onUpdateMiniGolfSettings({
+                                ...miniGolfSettings,
+                                holeCount: count,
+                              });
+                            }}
+                            className={`min-h-[40px] px-2 py-2 rounded-xl border text-xs font-bold tabular-nums transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82] ${
+                              active
+                                ? 'bg-[#B83842]/16 border-[#C9444F] text-[#F3D5D8]'
+                                : 'bg-[#16191F] border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            {count}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-emerald-300 font-bold tabular-nums">
+                      {miniGolfSettings.holeCount} مراحل
+                    </p>
+                  )}
+                </div>
+
+                {/* Round points */}
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-slate-300 block">
+                    نقاط الجولة (للمركز الأول في كل حفرة)
+                  </span>
+                  {isHost ? (
+                    <div
+                      role="radiogroup"
+                      aria-label="نقاط جولة ميني جولف"
+                      className="grid grid-cols-4 gap-2"
+                    >
+                      {MINIGOLF_ROUND_POINTS_OPTIONS.map((pts) => {
+                        const active = miniGolfSettings.roundPoints === pts;
+                        return (
+                          <button
+                            key={pts}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.click();
+                              onUpdateMiniGolfSettings({
+                                ...miniGolfSettings,
+                                roundPoints: pts,
+                              });
+                            }}
+                            className={`min-h-[40px] px-2 py-2 rounded-xl border text-xs font-bold tabular-nums transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82] ${
+                              active
+                                ? 'bg-[#B83842]/16 border-[#C9444F] text-[#F3D5D8]'
+                                : 'bg-[#16191F] border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            +{pts}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-emerald-300 font-bold tabular-nums">
+                      +{miniGolfSettings.roundPoints} نقطة للمركز الأول
+                    </p>
+                  )}
+                </div>
+
+                {/* Scoring mode */}
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-slate-300 block">
+                    توزيع نقاط الترتيب
+                  </span>
+                  {isHost ? (
+                    <div
+                      role="radiogroup"
+                      aria-label="توزيع نقاط ميني جولف"
+                      className="grid grid-cols-2 gap-2"
+                    >
+                      {(
+                        [
+                          { id: 'descending', label: 'تنازلي حسب الترتيب' },
+                          { id: 'winner-only', label: 'المركز الأول فقط' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = miniGolfSettings.scoringMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.click();
+                              onUpdateMiniGolfSettings({
+                                ...miniGolfSettings,
+                                scoringMode: opt.id,
+                              });
+                            }}
+                            className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82] ${
+                              active
+                                ? 'bg-[#B83842]/16 border-[#C9444F] text-[#F3D5D8]'
+                                : 'bg-[#16191F] border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-emerald-300 font-bold">
+                      {miniGolfSettings.scoringMode === 'winner-only'
+                        ? 'المركز الأول فقط'
+                        : 'تنازلي حسب الترتيب'}
+                    </p>
+                  )}
+                </div>
+
+                {/* Turn timer */}
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-slate-300 block">
+                    مؤقت الدور لكل ضربة
+                  </span>
+                  {isHost ? (
+                    <div
+                      role="radiogroup"
+                      aria-label="مؤقت دور ميني جولف"
+                      className="grid grid-cols-4 gap-2"
+                    >
+                      {MINIGOLF_TURN_DURATIONS.map((sec) => {
+                        const active = miniGolfSettings.turnDurationSec === sec;
+                        const label = sec === 0 ? 'مفتوح' : `${sec} ث`;
+                        return (
+                          <button
+                            key={sec}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.click();
+                              onUpdateMiniGolfSettings({
+                                ...miniGolfSettings,
+                                turnDurationSec: sec,
+                              });
+                            }}
+                            className={`min-h-[40px] px-2 py-2 rounded-xl border text-xs font-bold tabular-nums transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82] ${
+                              active
+                                ? 'bg-[#B83842]/16 border-[#C9444F] text-[#F3D5D8]'
+                                : 'bg-[#16191F] border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-emerald-300 font-bold tabular-nums">
+                      {miniGolfSettings.turnDurationSec === 0
+                        ? 'مفتوح بدون وقت'
+                        : `${miniGolfSettings.turnDurationSec} ثانية لكل ضربة`}
+                    </p>
+                  )}
+                </div>
+
+                <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
+                  مفتوحة لأي عدد من اللاعبين — تُختار المراحل عشوائياً بدون تكرار في كل مباراة.
+                </p>
+              </motion.div>
+            )}
+
+            {isSkruSelected && (
+              <motion.div
+                key="skru-settings"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                className="space-y-4 pt-3.5 border-t border-white/[0.08]"
+              >
+                {/* Mode Toggle: Classic / Thief / Teammates */}
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-slate-300 block">
+                    وضع اللعب
+                  </span>
+                  {isHost ? (
+                    <div
+                      role="radiogroup"
+                      aria-label="وضع لعب سكرو"
+                      className="grid grid-cols-3 gap-2"
+                    >
+                      {(
+                        [
+                          { id: 'classic', label: 'كلاسيك' },
+                          { id: 'thief', label: 'مود الحرامي' },
+                          { id: 'teams', label: 'صاحب صاحبه' },
+                        ] as { id: SkruGameMode; label: string }[]
+                      ).map((opt) => {
+                        const active = skruSettings.gameMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.click();
+                              if (opt.id === 'teams') {
+                                const nextTeamSize: SkruTeamSize =
+                                  players.length > 4 ? 3 : skruSettings.teamSize;
+                                const hasAssignments =
+                                  Object.keys(skruSettings.teamAssignments ?? {}).length > 0;
+                                onUpdateSkruSettings({
+                                  ...skruSettings,
+                                  gameMode: 'teams',
+                                  teamSize: nextTeamSize,
+                                  teamAssignments: hasAssignments
+                                    ? skruSettings.teamAssignments
+                                    : buildAutoBalancedSkruAssignments(
+                                        players,
+                                        nextTeamSize,
+                                      ),
+                                });
+                              } else {
+                                onUpdateSkruSettings({
+                                  ...skruSettings,
+                                  gameMode: opt.id,
+                                });
+                              }
+                            }}
+                            className={`min-h-[40px] px-2 py-2 rounded-xl border text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82] ${
+                              active
+                                ? 'bg-[#B83842]/16 border-[#C9444F] text-[#F3D5D8]'
+                                : 'bg-[#16191F] border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-emerald-300 font-bold">
+                      {skruSettings.gameMode === 'teams'
+                        ? `مود صاحب صاحبه (${skruSettings.teamSize} ضد ${skruSettings.teamSize})`
+                        : skruSettings.gameMode === 'thief'
+                          ? 'مود الحرامي'
+                          : 'كلاسيك (الكل ضد الكل)'}
+                    </p>
+                  )}
+                </div>
+
+                {/* Team Size + Interactive Team Selection (Only in Team Mode) */}
+                {skruSettings.gameMode === 'teams' && (
+                  <div className="space-y-3 rounded-2xl bg-[#16191F]/90 border border-white/[0.08] p-3">
+                    {/* Team Size Selector (2v2 vs 3v3) */}
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-bold text-slate-300 block">
+                        حجم التيم
+                      </span>
+                      {isHost ? (
+                        <div
+                          role="radiogroup"
+                          aria-label="حجم التيم في سكرو"
+                          className="grid grid-cols-2 gap-2"
+                        >
+                          {SKRU_TEAM_SIZES.map((size) => {
+                            const active = skruSettings.teamSize === size;
+                            return (
+                              <button
+                                key={size}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                onClick={() => {
+                                  sound.click();
+                                  const nextAssignments =
+                                    size < skruSettings.teamSize
+                                      ? buildAutoBalancedSkruAssignments(players, size)
+                                      : skruSettings.teamAssignments;
+                                  onUpdateSkruSettings({
+                                    ...skruSettings,
+                                    teamSize: size,
+                                    teamAssignments: nextAssignments,
+                                  });
+                                }}
+                                className={`min-h-[36px] px-2.5 py-1.5 rounded-xl border text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                                  active
+                                    ? 'bg-sky-500/18 border-sky-400/70 text-sky-100'
+                                    : 'bg-[#12151B] border-white/[0.08] text-slate-300 hover:border-white/20'
+                                }`}
+                              >
+                                {size === 2 ? '٢ ضد ٢ (٤ لاعبين)' : '٣ ضد ٣ (٦ لاعبين)'}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-xs font-bold text-sky-200 tabular-nums">
+                          {skruSettings.teamSize === 2
+                            ? '٢ ضد ٢ (٤ لاعبين)'
+                            : '٣ ضد ٣ (٦ لاعبين)'}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Interactive Team A (Blue) & Team B (Red) Cards */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {(
+                        [
+                          {
+                            id: 'A' as SkruTeamId,
+                            members: skruTeamRoster.teamA,
+                            emptySlots: skruTeamRoster.emptySlotsA,
+                            otherTeam: 'B' as SkruTeamId,
+                            otherHasRoom: skruTeamRoster.emptySlotsB > 0,
+                            cardClass: 'bg-sky-500/[0.08] border-sky-400/35',
+                            badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-400/40',
+                            titleClass: 'text-sky-200',
+                            joinBtnClass:
+                              'bg-sky-500/20 hover:bg-sky-500/30 border-sky-400/45 text-sky-100',
+                            slotHoverClass: 'hover:border-sky-400/50 hover:bg-sky-500/10',
+                          },
+                          {
+                            id: 'B' as SkruTeamId,
+                            members: skruTeamRoster.teamB,
+                            emptySlots: skruTeamRoster.emptySlotsB,
+                            otherTeam: 'A' as SkruTeamId,
+                            otherHasRoom: skruTeamRoster.emptySlotsA > 0,
+                            cardClass: 'bg-rose-500/[0.08] border-rose-400/35',
+                            badgeClass: 'bg-rose-500/20 text-rose-200 border-rose-400/40',
+                            titleClass: 'text-rose-200',
+                            joinBtnClass:
+                              'bg-rose-500/20 hover:bg-rose-500/30 border-rose-400/45 text-rose-100',
+                            slotHoverClass: 'hover:border-rose-400/50 hover:bg-rose-500/10',
+                          },
+                        ]
+                      ).map((teamCfg) => {
+                        const myCurrentTeam =
+                          skruSettings.teamAssignments?.[currentPlayerId] ?? null;
+                        const canSelfJoin =
+                          myCurrentTeam !== teamCfg.id && teamCfg.emptySlots > 0;
+                        return (
+                          <div
+                            key={teamCfg.id}
+                            className={`rounded-xl border p-2.5 space-y-2 ${teamCfg.cardClass}`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span
+                                className={`text-xs font-extrabold ${teamCfg.titleClass}`}
+                              >
+                                {SKRU_TEAM_LABELS[teamCfg.id]}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded-md border text-[10px] font-black tabular-nums ${teamCfg.badgeClass}`}
+                              >
+                                {teamCfg.members.length}/{skruSettings.teamSize}
+                              </span>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              {teamCfg.members.map((member) => {
+                                const av = getAvatarById(member.avatarId);
+                                const isMe = member.id === currentPlayerId;
+                                const canSwitch =
+                                  (isMe || isHost) && teamCfg.otherHasRoom;
+                                return (
+                                  <div
+                                    key={member.id}
+                                    className="flex items-center justify-between gap-1.5 rounded-lg bg-[#12151B]/85 border border-white/[0.07] px-2 py-1.5"
+                                  >
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span
+                                        className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] shrink-0 ${av.bgClass}`}
+                                      >
+                                        {av.emoji}
+                                      </span>
+                                      <span className="text-[11px] font-bold text-white truncate">
+                                        {member.name}
+                                        {isMe ? ' (أنت)' : ''}
+                                      </span>
+                                      {member.isBot && (
+                                        <Bot className="w-3 h-3 text-slate-400 shrink-0" />
+                                      )}
+                                    </div>
+                                    {canSwitch && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onSetSkruPlayerTeam(
+                                            member.id,
+                                            teamCfg.otherTeam,
+                                          )
+                                        }
+                                        title={`نقل إلى ${SKRU_TEAM_LABELS[teamCfg.otherTeam]}`}
+                                        className="w-6 h-6 rounded-md bg-white/[0.06] hover:bg-white/[0.14] text-slate-300 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                                      >
+                                        <ArrowLeftRight className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+
+                              {Array.from({ length: teamCfg.emptySlots }).map(
+                                (_, slotIdx) => (
+                                  <button
+                                    key={`${teamCfg.id}-empty-${slotIdx}`}
+                                    type="button"
+                                    disabled={!canSelfJoin}
+                                    onClick={() => {
+                                      if (canSelfJoin) {
+                                        onSetSkruPlayerTeam(
+                                          currentPlayerId,
+                                          teamCfg.id,
+                                        );
+                                      }
+                                    }}
+                                    className={`w-full min-h-[30px] rounded-lg border border-dashed border-white/15 px-2 py-1 text-[11px] font-semibold text-slate-400 flex items-center justify-center gap-1 transition-colors ${
+                                      canSelfJoin
+                                        ? `cursor-pointer ${teamCfg.slotHoverClass} hover:text-white`
+                                        : 'cursor-default opacity-75'
+                                    }`}
+                                  >
+                                    {canSelfJoin && slotIdx === 0 ? (
+                                      <>
+                                        <Plus className="w-3 h-3" />
+                                        <span>انضم هنا</span>
+                                      </>
+                                    ) : (
+                                      <span>خانة فارغة</span>
+                                    )}
+                                  </button>
+                                ),
+                              )}
+                            </div>
+
+                            {canSelfJoin && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSetSkruPlayerTeam(currentPlayerId, teamCfg.id)
+                                }
+                                className={`w-full min-h-[30px] rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${teamCfg.joinBtnClass}`}
+                              >
+                                {myCurrentTeam ? 'انتقل لهذا التيم' : 'اختر هذا التيم'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Unassigned Players Strip */}
+                    {skruTeamRoster.unassigned.length > 0 && (
+                      <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 p-2 space-y-1.5">
+                        <span className="text-[11px] font-bold text-amber-200 block">
+                          لاعبون بدون تيم ({skruTeamRoster.unassigned.length})
+                        </span>
+                        <div className="space-y-1">
+                          {skruTeamRoster.unassigned.map((u) => {
+                            const canAssign = isHost || u.id === currentPlayerId;
+                            return (
+                              <div
+                                key={u.id}
+                                className="flex items-center justify-between gap-2 text-[11px]"
+                              >
+                                <span className="text-white font-semibold truncate">
+                                  {u.name}
+                                  {u.id === currentPlayerId ? ' (أنت)' : ''}
+                                </span>
+                                {canAssign && (
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      disabled={skruTeamRoster.emptySlotsA === 0}
+                                      onClick={() => onSetSkruPlayerTeam(u.id, 'A')}
+                                      className="px-2 py-0.5 rounded-md bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-100 font-bold disabled:opacity-40 cursor-pointer"
+                                    >
+                                      أزرق
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={skruTeamRoster.emptySlotsB === 0}
+                                      onClick={() => onSetSkruPlayerTeam(u.id, 'B')}
+                                      className="px-2 py-0.5 rounded-md bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-100 font-bold disabled:opacity-40 cursor-pointer"
+                                    >
+                                      أحمر
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Host Quick Actions: Auto-Balance & Fill Bots */}
+                    {isHost && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={onAutoBalanceSkruTeams}
+                          className="flex-1 min-h-[34px] px-2.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-[11px] font-bold text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Shuffle className="w-3.5 h-3.5 text-sky-300" />
+                          <span>توزيع تلقائي</span>
+                        </button>
+                        {skruTeamRoster.totalEmptySlots > 0 &&
+                          players.length < skruTeamRoster.requiredPlayers && (
+                            <button
+                              type="button"
+                              onClick={onFillSkruTeamBots}
+                              className="flex-1 min-h-[34px] px-2.5 py-1.5 rounded-xl bg-[#B83842]/18 hover:bg-[#B83842]/30 border border-[#C9444F]/45 text-[11px] font-bold text-[#F3D5D8] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <Bot className="w-3.5 h-3.5" />
+                              <span>
+                                إكمال ببوتات (+
+                                {skruTeamRoster.requiredPlayers - players.length})
+                              </span>
+                            </button>
+                          )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-slate-300 block">
+                    عدد الجولات
+                  </span>
+                  {isHost ? (
+                    <div
+                      role="radiogroup"
+                      aria-label="عدد جولات سكرو"
+                      className="grid grid-cols-3 gap-2"
+                    >
+                      {SKRU_ROUND_COUNTS.map((count) => {
+                        const active = skruSettings.totalRounds === count;
+                        return (
+                          <button
+                            key={count}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.click();
+                              onUpdateSkruSettings({
+                                ...skruSettings,
+                                totalRounds: count,
+                              });
+                            }}
+                            className={`min-h-[40px] px-2 py-2 rounded-xl border text-xs font-bold tabular-nums transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82] ${
+                              active
+                                ? 'bg-[#B83842]/16 border-[#C9444F] text-[#F3D5D8]'
+                                : 'bg-[#16191F] border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            {count} جولات
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-emerald-300 font-bold tabular-nums">
+                      {skruSettings.totalRounds} جولات
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-slate-300 block">
+                    مؤقت الدور
+                  </span>
+                  {isHost ? (
+                    <div
+                      role="radiogroup"
+                      aria-label="مؤقت دور سكرو"
+                      className="grid grid-cols-4 gap-2"
+                    >
+                      {SKRU_TURN_DURATIONS.map((sec) => {
+                        const active = skruSettings.turnDurationSec === sec;
+                        const label = sec === 0 ? 'مفتوح' : `${sec} ث`;
+                        return (
+                          <button
+                            key={sec}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              sound.click();
+                              onUpdateSkruSettings({
+                                ...skruSettings,
+                                turnDurationSec: sec,
+                              });
+                            }}
+                            className={`min-h-[40px] px-2 py-2 rounded-xl border text-xs font-bold tabular-nums transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82] ${
+                              active
+                                ? 'bg-[#B83842]/16 border-[#C9444F] text-[#F3D5D8]'
+                                : 'bg-[#16191F] border-white/[0.08] text-slate-200 hover:border-white/25'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-emerald-300 font-bold tabular-nums">
+                      {skruSettings.turnDurationSec === 0
+                        ? 'مفتوح بدون وقت'
+                        : `${skruSettings.turnDurationSec} ثانية لكل دور`}
+                    </p>
+                  )}
+                </div>
+
+                <p className="text-xs text-slate-400 pt-2 border-t border-white/[0.06]">
+                  {skruSettings.gameMode === 'teams'
+                    ? 'مود صاحب صاحبه (٢×٢ أو ٣×٣): يشمل كروت بينج وبونج لتخطّي الخصم وتمرير الدور لصاحبك — أقل تيم يأخذ ٠ (بدون مضاعفة ×٢).'
+                    : skruSettings.gameMode === 'thief'
+                      ? 'مود الحرامي (٢–٦ لاعبين): يشمل كرت الحرامي لسرقة سكور منادي سكرو إلا لو خَمّنه أو كشف كل ورقه — بدون مضاعفة ×٢.'
+                      : 'كلاسيك (٢–٦ لاعبين): صاحب أقل مجموع يأخذ ٠، وتتضاعف نقاط منادي سكرو (×٢) لو لم يكن الأقل!'}
+                </p>
+              </motion.div>
+            )}
           </AnimatePresence>
 
             {/* General Room Toggle (Timer) — hidden for games with their own dedicated clock/turn timer */}
-            {!isChessSelected && !isConnect4Selected && !isXoSelected && (
+            {!isChessSelected && !isConnect4Selected && !isXoSelected && !isMiniGolfSelected && !isSkruSelected && (
               <div className="pt-3.5 border-t border-white/[0.08] space-y-2.5">
                 <p className="text-xs font-bold text-slate-300">خيارات الغرفة والمؤقت</p>
 
@@ -6141,7 +6828,10 @@ export function LobbyScreen({
 
           {/* Bottom Launch Bar: Alerts + Primary Start Game CTA */}
           <div className="px-4 py-3.5 sm:px-5 sm:py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-white/[0.08] bg-[#16191F] flex flex-col gap-3 shrink-0">
-            {(error || exceedsMaxPlayers || (isHost && needsMorePlayers)) && (
+            {(error ||
+              exceedsMaxPlayers ||
+              (isHost && needsMorePlayers) ||
+              skruTeamsBlocked) && (
               <div
                 role="alert"
                 className="rounded-2xl bg-amber-400/10 border border-amber-400/30 p-3 space-y-2 text-xs text-amber-100 min-w-0 overflow-hidden"
@@ -6150,18 +6840,71 @@ export function LobbyScreen({
                   <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <span className="leading-relaxed min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
                     {error ??
-                      (exceedsMaxPlayers
-                        ? buildExceedsMaxPlayersMessage({
-                            gameId: room.selectedGameId,
-                            currentCount: readyPlayersCount,
-                            maxPlayers: maxPlayersForSelectedGame,
-                            billiardsSettings,
-                          })
-                        : offlineHumanCount > 0
-                          ? `تحتاج لعبة ${selectedGame.title} إلى ${requiredMinPlayers} لاعبين متصلين على الأقل (المتصلون حالياً ${readyPlayersCount}، و${offlineHumanCount} غير متصل).`
-                          : `تحتاج لعبة ${selectedGame.title} إلى ${requiredMinPlayers} لاعبين على الأقل (يوجد حالياً ${players.length}).`)}
+                      (skruTeamsBlocked
+                        ? skruTeamRoster.blockReason
+                        : exceedsMaxPlayers
+                          ? buildExceedsMaxPlayersMessage({
+                              gameId: room.selectedGameId,
+                              currentCount: readyPlayersCount,
+                              maxPlayers: maxPlayersForSelectedGame,
+                              billiardsSettings,
+                            })
+                          : offlineHumanCount > 0
+                            ? `تحتاج لعبة ${selectedGame.title} إلى ${requiredMinPlayers} لاعبين متصلين على الأقل (المتصلون حالياً ${readyPlayersCount}، و${offlineHumanCount} غير متصل).`
+                            : `تحتاج لعبة ${selectedGame.title} إلى ${requiredMinPlayers} لاعبين على الأقل (يوجد حالياً ${players.length}).`)}
                   </span>
                 </div>
+
+                {isHost && skruTeamsBlocked && (
+                  <div className="flex flex-wrap gap-2">
+                    {skruTeamRoster.teamSize === 2 &&
+                      players.length > 4 &&
+                      players.length <= 6 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            sound.click();
+                            onUpdateSkruSettings({
+                              ...skruSettings,
+                              teamSize: 3,
+                              teamAssignments: buildAutoBalancedSkruAssignments(
+                                players,
+                                3,
+                              ),
+                            });
+                          }}
+                          className="w-full min-h-[36px] px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-100 font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Users className="w-3.5 h-3.5" />
+                          <span>التبديل إلى ٣ ضد ٣ وتوزيع اللاعبين</span>
+                        </button>
+                      )}
+                    {players.length <= skruTeamRoster.requiredPlayers &&
+                      (skruTeamRoster.unassigned.length > 0 ||
+                        skruTeamRoster.teamA.length !== skruTeamRoster.teamB.length ||
+                        skruTeamRoster.teamA.length > skruTeamRoster.teamSize ||
+                        skruTeamRoster.teamB.length > skruTeamRoster.teamSize) && (
+                        <button
+                          type="button"
+                          onClick={onAutoBalanceSkruTeams}
+                          className="flex-1 min-h-[36px] px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Shuffle className="w-3.5 h-3.5 text-sky-300" />
+                          <span>توزيع تلقائي</span>
+                        </button>
+                      )}
+                    {players.length < skruTeamRoster.requiredPlayers && (
+                      <button
+                        type="button"
+                        onClick={onFillSkruTeamBots}
+                        className="flex-1 min-h-[36px] px-3 rounded-xl bg-[#B83842]/16 hover:bg-[#B83842]/30 border border-[#C9444F]/45 text-[#F3D5D8] font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Bot className="w-3.5 h-3.5" />
+                        <span>إكمال الخانات ببوتات</span>
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {isHost && needsMorePlayers && (
                   <button
@@ -6196,6 +6939,7 @@ export function LobbyScreen({
               offlineHumanCount > 0 &&
               !needsMorePlayers &&
               !exceedsMaxPlayers &&
+              !skruTeamsBlocked &&
               !error && (
                 <div className="rounded-2xl bg-rose-500/10 border border-rose-400/25 px-3 py-2 flex items-start gap-2 text-[11px] text-rose-200 leading-relaxed">
                   <WifiOff className="w-3.5 h-3.5 text-rose-300 shrink-0 mt-0.5" />
@@ -6209,7 +6953,7 @@ export function LobbyScreen({
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.97 }}
-                disabled={needsMorePlayers || exceedsMaxPlayers}
+                disabled={needsMorePlayers || exceedsMaxPlayers || skruTeamsBlocked}
                 onClick={onStartGame}
                 className="w-full min-h-[46px] px-6 rounded-2xl bg-[#B83842] hover:bg-[#C9444F] active:bg-[#9F2E37] disabled:bg-[#222630] disabled:text-zinc-400 text-white font-display font-extrabold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-sm shadow-black/30 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82]"
               >
@@ -6251,18 +6995,20 @@ export function LobbyScreen({
                 </p>
                 <p
                   className={`text-[11px] truncate leading-tight mt-0.5 tabular-nums ${
-                    needsMorePlayers || exceedsMaxPlayers
+                    needsMorePlayers || exceedsMaxPlayers || skruTeamsBlocked
                       ? 'text-amber-300 font-semibold'
                       : 'text-slate-400'
                   }`}
                 >
-                  {exceedsMaxPlayers
-                    ? `العدد زائد (${readyPlayersCount}/${maxPlayersForSelectedGame})`
-                    : needsMorePlayers
-                      ? `ينقص ${Math.max(1, requiredMinPlayers - readyPlayersCount)} للبدء`
-                      : isHost
-                        ? 'اضغط لضبط الإعدادات'
-                        : 'بانتظار صاحب الغرفة'}
+                  {skruTeamsBlocked
+                    ? `التيمات (${skruTeamRoster.teamA.length} ضد ${skruTeamRoster.teamB.length}) — اضغط للضبط`
+                    : exceedsMaxPlayers
+                      ? `العدد زائد (${readyPlayersCount}/${maxPlayersForSelectedGame})`
+                      : needsMorePlayers
+                        ? `ينقص ${Math.max(1, requiredMinPlayers - readyPlayersCount)} للبدء`
+                        : isHost
+                          ? 'اضغط لضبط الإعدادات'
+                          : 'بانتظار صاحب الغرفة'}
                 </p>
               </div>
             </button>
@@ -6286,6 +7032,11 @@ export function LobbyScreen({
                   whileTap={{ scale: 0.96 }}
                   disabled={needsMorePlayers && isAddingBot}
                   onClick={() => {
+                    if (skruTeamsBlocked) {
+                      sound.click();
+                      setMobileSettingsOpen(true);
+                      return;
+                    }
                     if (exceedsMaxPlayers) {
                       sound.click();
                       setMobileSettingsOpen(true);
@@ -6315,12 +7066,17 @@ export function LobbyScreen({
                     onStartGame();
                   }}
                   className={`min-h-[42px] px-2.5 min-[380px]:px-3.5 rounded-xl font-display font-extrabold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
-                    exceedsMaxPlayers || needsMorePlayers
+                    exceedsMaxPlayers || needsMorePlayers || skruTeamsBlocked
                       ? 'bg-amber-500/20 border border-amber-400/45 text-amber-200 hover:bg-amber-500/30'
                       : 'bg-[#B83842] hover:bg-[#C9444F] text-white shadow-sm shadow-black/25'
                   }`}
                 >
-                  {exceedsMaxPlayers ? (
+                  {skruTeamsBlocked ? (
+                    <>
+                      <Users className="w-4 h-4 shrink-0" />
+                      <span>ضبط التيمات</span>
+                    </>
+                  ) : exceedsMaxPlayers ? (
                     <>
                       <AlertCircle className="w-4 h-4 shrink-0" />
                       <span>العدد زائد</span>

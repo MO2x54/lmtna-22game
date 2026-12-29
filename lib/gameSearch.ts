@@ -29,6 +29,8 @@ const GAME_SEARCH_KEYWORDS: Record<GameId, string> = {
   xo: 'إكس أو اكس او xo tic tac toe تيك تاك تو شبكة ذكاء سريع',
   chess: 'شطرنج الشطرنج chess ملك وزير رخ فيل حصان جندي كش مات لوحة ذكاء استراتيجية',
   'with-or-against': 'مع ام ضد مع أم ضد مواقف اسئلة جريئة تصويت نقاش صراحة with or against',
+  minigolf: 'ميني جولف ميني غولف جولف غولف حفرة حفر كرة مضمار تصويب رياح plato mini golf minigolf',
+  skru: 'سكرو سكوور سكارو skru screw ورق اوراق بطاقات كروت حرامي عين زايغة هات وخد خد بس ذاكرة',
 };
 
 export function normalizeArabicSearch(text: string): string {

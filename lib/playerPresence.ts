@@ -1,4 +1,5 @@
 import type { Player, PlayerDeviceType } from '../types/game';
+import { getServerNow, setServerTimeOffsetMs } from './serverTime';
 
 export const AWAY_GRACE_PERIOD_MS = 60_000;
 export const DESKTOP_HOST_DISCONNECT_TIMEOUT_MS = 10_000;
@@ -15,16 +16,12 @@ export const PRESENCE_GRACE_PERIOD_MS = AWAY_GRACE_PERIOD_MS;
 
 export type PlayerPresenceState = 'online' | 'away' | 'offline';
 
-let syncedServerTimeOffsetMs = 0;
-
 export function setSyncedServerTimeOffset(offsetMs: number): void {
-  if (typeof offsetMs === 'number' && Number.isFinite(offsetMs)) {
-    syncedServerTimeOffsetMs = offsetMs;
-  }
+  setServerTimeOffsetMs(offsetMs);
 }
 
 export function getSyncedServerNow(): number {
-  return Date.now() + syncedServerTimeOffsetMs;
+  return getServerNow();
 }
 
 export function detectClientDeviceType(): PlayerDeviceType {

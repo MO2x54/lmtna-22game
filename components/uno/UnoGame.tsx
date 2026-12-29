@@ -26,6 +26,8 @@ import {
   canPlayUnoCard,
   getActiveUnoTurnOrder,
   getActiveUnoTurnPlayerId,
+  isValidUnoTurnDeadline,
+  resolveClampedUnoTimer,
   sortUnoHand,
 } from '../../lib/unoEngine';
 import { getSyncedServerNow } from '../../services/roomService';
@@ -541,6 +543,8 @@ const OpponentSeatCard = memo(function OpponentSeatCard({
 interface UnoTurnDockProps {
   isParticipant: boolean;
   isMyTurn: boolean;
+  isHost: boolean;
+  isActivePlayerBotOrOffline: boolean;
   myAvatarId: string;
   activeTurnPlayer?: Player;
   myHandLength: number;
@@ -550,24 +554,31 @@ interface UnoTurnDockProps {
   pendingDrawType: 'draw2' | 'wild4' | null;
   hasPendingDrawnCard: boolean;
   hasTurnTimer: boolean;
+  turnTimerKey: string;
   turnEndsAt: number | null;
+  turnExpiresAt: number | null;
   turnDurationSec: number;
+  turnDurationMs: number;
+  fallbackExpiresAt: number | null;
   canPressUno: boolean;
   isUnoArmed: boolean;
   isActionBusy: boolean;
   onPressUno: () => void;
   onPassAfterDraw: () => void;
   onDrawFromPile: () => void;
+  onDisplayTimeout: () => void;
 }
 
 /**
  * Isolated bottom turn/timer/action dock.
- * Owns its own 250ms countdown tick and GPU-composited scaleX progress bar so timer updates
- * never re-render the UNO table, cards, direction ring, or overlays.
+ * Owns its own 250ms synced countdown tick, hard-clamped displaySec / [0, 100]% progress bar,
+ * and safe auto-skip trigger when displaySec === 0 so timer updates never re-render the UNO table.
  */
 const UnoTurnDock = memo(function UnoTurnDock({
   isParticipant,
   isMyTurn,
+  isHost,
+  isActivePlayerBotOrOffline,
   myAvatarId,
   activeTurnPlayer,
   myHandLength,
@@ -577,38 +588,76 @@ const UnoTurnDock = memo(function UnoTurnDock({
   pendingDrawType,
   hasPendingDrawnCard,
   hasTurnTimer,
+  turnTimerKey,
   turnEndsAt,
+  turnExpiresAt,
   turnDurationSec,
+  turnDurationMs,
+  fallbackExpiresAt,
   canPressUno,
   isUnoArmed,
   isActionBusy,
   onPressUno,
   onPassAfterDraw,
   onDrawFromPile,
+  onDisplayTimeout,
 }: UnoTurnDockProps) {
   const [nowMs, setNowMs] = useState(() => getSyncedServerNow());
+  const timeoutFiredKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!hasTurnTimer || !turnEndsAt) return;
+    if (!hasTurnTimer) return;
     setNowMs(getSyncedServerNow());
     const id = window.setInterval(() => {
       setNowMs(getSyncedServerNow());
     }, 250);
     return () => window.clearInterval(id);
-  }, [hasTurnTimer, turnEndsAt]);
+  }, [hasTurnTimer, turnTimerKey, turnExpiresAt, turnEndsAt]);
 
-  const remainingMs =
-    hasTurnTimer && turnEndsAt ? Math.max(0, turnEndsAt - nowMs) : null;
-  const remainingSec =
-    remainingMs !== null ? Math.max(0, Math.ceil(remainingMs / 1000)) : null;
-  const progressRatio =
-    hasTurnTimer && turnDurationSec > 0 && remainingMs !== null
-      ? Math.max(0, Math.min(1, remainingMs / (turnDurationSec * 1000)))
-      : 0;
+  const timerState = hasTurnTimer
+    ? resolveClampedUnoTimer({
+        turnExpiresAt,
+        turnEndsAt,
+        roomTurnDurationSec: turnDurationSec,
+        turnDurationMs,
+        syncedNow: nowMs,
+        fallbackExpiresAt,
+      })
+    : null;
 
-  const isTimerUrgent = remainingSec !== null && remainingSec <= 5;
+  const displaySec = timerState ? timerState.displaySec : null;
+  const progressPct = timerState
+    ? Math.min(100, Math.max(0, timerState.progressPct))
+    : 0;
+
+  // Safe Auto-Skip: trigger ONLY when displaySec === 0 for the active turn, guarded so only
+  // the active player (or host as fallback for bots/away/disconnected players) dispatches once.
+  useEffect(() => {
+    if (!hasTurnTimer || displaySec !== 0) return;
+    if (!isMyTurn && !isHost) return;
+    if (timeoutFiredKeyRef.current === turnTimerKey) return;
+
+    const graceMs = isMyTurn ? 120 : isActivePlayerBotOrOffline ? 220 : 750;
+    const timerId = window.setTimeout(() => {
+      if (timeoutFiredKeyRef.current === turnTimerKey) return;
+      timeoutFiredKeyRef.current = turnTimerKey;
+      onDisplayTimeout();
+    }, graceMs);
+
+    return () => window.clearTimeout(timerId);
+  }, [
+    hasTurnTimer,
+    displaySec,
+    isMyTurn,
+    isHost,
+    isActivePlayerBotOrOffline,
+    turnTimerKey,
+    onDisplayTimeout,
+  ]);
+
+  const isTimerUrgent = displaySec !== null && displaySec <= 5;
   const isTimerWarn =
-    remainingSec !== null && remainingSec > 5 && remainingSec <= 9;
+    displaySec !== null && displaySec > 5 && displaySec <= 9;
 
   const displayAvatar = getAvatarById(
     isMyTurn
@@ -667,7 +716,7 @@ const UnoTurnDock = memo(function UnoTurnDock({
                 </span>
               )}
 
-              {remainingSec !== null && (
+              {displaySec !== null && (
                 <span
                   className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] sm:text-[11px] font-bold leading-none ${
                     isTimerUrgent
@@ -679,7 +728,7 @@ const UnoTurnDock = memo(function UnoTurnDock({
                 >
                   <Clock className="w-3 h-3 shrink-0" />
                   <span className="font-mono font-extrabold tabular-nums">
-                    {remainingSec}
+                    {displaySec}
                   </span>
                   <span>ث</span>
                 </span>
@@ -690,7 +739,7 @@ const UnoTurnDock = memo(function UnoTurnDock({
           {hasTurnTimer ? (
             <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
               <div
-                className={`w-full h-full rounded-full origin-right will-change-transform transition-transform duration-200 ease-linear ${
+                className={`h-full rounded-full transition-[width] duration-200 ease-linear ${
                   isTimerUrgent
                     ? 'bg-red-500'
                     : isTimerWarn
@@ -701,7 +750,7 @@ const UnoTurnDock = memo(function UnoTurnDock({
                           : 'bg-emerald-400'
                         : 'bg-sky-400/70'
                 }`}
-                style={{ transform: `scaleX(${progressRatio})` }}
+                style={{ width: `${progressPct.toFixed(2)}%` }}
               />
             </div>
           ) : (
@@ -813,7 +862,11 @@ export function UnoGame({
   const seenActionIdsRef = useRef<Set<string>>(new Set());
   const seenPlayKeysRef = useRef<Set<string>>(new Set());
   const seenRoundSessionKeyRef = useRef<string | null>(null);
-  const timeoutFiredKeyRef = useRef<string | null>(null);
+  const turnFallbackRef = useRef<{
+    key: string;
+    fallbackExpiresAt: number;
+    wasCorruptedAtStart: boolean;
+  } | null>(null);
   const autoForcedDrawKeyRef = useRef<string | null>(null);
   const flightTimersRef = useRef<number[]>([]);
   const overlayTimerRef = useRef<number | null>(null);
@@ -977,36 +1030,72 @@ export function UnoGame({
     [opponents, currentPlayerId],
   );
 
-  // Single scheduled timeout trigger (zero root 200ms re-render storm!)
+  // Resolve room turn duration and validate Firebase deadline against RTDB server-synced clock.
+  // If a fresh turn arrives with a missing, NaN, <=0, past, or far-future (> now + duration + 5s)
+  // timestamp, fall back to a clean local countdown deadline for this turn so UI never glitches.
+  const roomTurnDurationSec =
+    typeof game.turnDurationSec === 'number' &&
+    Number.isFinite(game.turnDurationSec) &&
+    game.turnDurationSec > 0
+      ? Math.round(game.turnDurationSec)
+      : game.turnDurationSec === 0
+        ? 0
+        : typeof room.unoSettings?.turnDurationSec === 'number' &&
+            room.unoSettings.turnDurationSec > 0
+          ? room.unoSettings.turnDurationSec
+          : 0;
+
   const hasTurnTimer =
     game.phase === 'playing' &&
-    typeof game.turnEndsAt === 'number' &&
-    game.turnEndsAt > 0;
+    room.timerEnabled !== false &&
+    roomTurnDurationSec > 0;
 
-  useEffect(() => {
-    if (!hasTurnTimer || !game.turnEndsAt) return;
-    const key = `${game.roundNumber}:${game.turnCount}:${game.turnEndsAt}`;
-    if (timeoutFiredKeyRef.current === key) return;
+  const resolvedTurnDurationMs =
+    typeof game.turnDurationMs === 'number' &&
+    Number.isFinite(game.turnDurationMs) &&
+    game.turnDurationMs > 0
+      ? Math.min((roomTurnDurationSec || 30) * 1000, game.turnDurationMs)
+      : (roomTurnDurationSec || 30) * 1000;
 
-    const graceMs = isMyTurn ? 150 : isHost ? 700 : 1600;
-    const delayMs = Math.max(0, game.turnEndsAt + graceMs - getSyncedServerNow());
+  const turnTimerKey = `${game.startedAt ?? 0}:${game.roundNumber}:${game.turnCount}:${activeTurnPlayerId}:${game.pendingDrawnCardId ?? ''}`;
+  const rawTurnDeadline =
+    typeof game.turnExpiresAt === 'number'
+      ? game.turnExpiresAt
+      : game.turnEndsAt ?? null;
 
-    const timerId = window.setTimeout(() => {
-      if (timeoutFiredKeyRef.current === key) return;
-      timeoutFiredKeyRef.current = key;
-      void onTimeoutTurn();
-    }, delayMs);
+  if (hasTurnTimer) {
+    const syncedNow = getSyncedServerNow();
+    if (!turnFallbackRef.current || turnFallbackRef.current.key !== turnTimerKey) {
+      const isFreshTurnTransition =
+        turnFallbackRef.current !== null ||
+        (typeof game.turnStartedAt === 'number' &&
+          Number.isFinite(game.turnStartedAt) &&
+          Math.abs(syncedNow - game.turnStartedAt) <= 4000);
+      const validOnFreshTurn = isValidUnoTurnDeadline(
+        rawTurnDeadline,
+        syncedNow,
+        resolvedTurnDurationMs,
+        isFreshTurnTransition,
+      );
+      turnFallbackRef.current = {
+        key: turnTimerKey,
+        fallbackExpiresAt: syncedNow + resolvedTurnDurationMs,
+        wasCorruptedAtStart: !validOnFreshTurn,
+      };
+    }
+  } else if (turnFallbackRef.current) {
+    turnFallbackRef.current = null;
+  }
 
-    return () => window.clearTimeout(timerId);
-  }, [
-    hasTurnTimer,
-    game.turnEndsAt,
-    game.roundNumber,
-    game.turnCount,
-    isMyTurn,
-    isHost,
-    onTimeoutTurn,
-  ]);
+  const effectiveTurnExpiresAt =
+    hasTurnTimer && turnFallbackRef.current?.wasCorruptedAtStart
+      ? turnFallbackRef.current.fallbackExpiresAt
+      : rawTurnDeadline;
+  const fallbackTurnExpiresAt = turnFallbackRef.current?.fallbackExpiresAt ?? null;
+
+  const handleDisplayTimeout = useCallback(() => {
+    void onTimeoutTurn();
+  }, [onTimeoutTurn]);
 
   // Safety fallback: if a room ever lands on a player with pendingDrawCount > 0 and NO defense card, auto-draw without requiring a click
   useEffect(() => {
@@ -2461,6 +2550,11 @@ export function UnoGame({
           <UnoTurnDock
             isParticipant={isParticipant}
             isMyTurn={isMyTurn}
+            isHost={isHost}
+            isActivePlayerBotOrOffline={Boolean(
+              activeTurnPlayer?.isBot ||
+                (activeTurnPlayer && isPlayerOffline(activeTurnPlayer)),
+            )}
             myAvatarId={playerMap[currentPlayerId]?.avatarId ?? 'fox'}
             activeTurnPlayer={activeTurnPlayer}
             myHandLength={myHand.length}
@@ -2470,14 +2564,19 @@ export function UnoGame({
             pendingDrawType={pendingDrawType}
             hasPendingDrawnCard={Boolean(pendingDrawnCard)}
             hasTurnTimer={hasTurnTimer}
-            turnEndsAt={game.turnEndsAt ?? null}
-            turnDurationSec={game.turnDurationSec ?? 20}
+            turnTimerKey={turnTimerKey}
+            turnEndsAt={effectiveTurnExpiresAt}
+            turnExpiresAt={effectiveTurnExpiresAt}
+            turnDurationSec={roomTurnDurationSec || 30}
+            turnDurationMs={resolvedTurnDurationMs}
+            fallbackExpiresAt={fallbackTurnExpiresAt}
             canPressUno={canPressUno}
             isUnoArmed={isUnoArmed}
             isActionBusy={isActionBusy}
             onPressUno={handlePressUno}
             onPassAfterDraw={handlePassAfterDraw}
             onDrawFromPile={handleDrawFromPile}
+            onDisplayTimeout={handleDisplayTimeout}
           />
         </div>
       </section>

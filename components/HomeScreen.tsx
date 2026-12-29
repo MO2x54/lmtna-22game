@@ -10,13 +10,14 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AVATARS, getAvatarById } from '../data/avatars';
+import { getAvatarById } from '../data/avatars';
 import { GAMES } from '../data/games';
 import { filterGamesByQuery } from '../lib/gameSearch';
 import { pickRandomArabicPlayerName } from '../lib/playerName';
 import { sound } from '../lib/sound';
 import { normalizeRoomCode } from '../services/roomService';
 import type { PlayerProfile } from '../types/game';
+import { AvatarPicker } from './AvatarPicker';
 import { BrandLogo } from './BrandLogo';
 import { GameArtwork } from './GameArtwork';
 
@@ -201,44 +202,21 @@ export function HomeScreen({
               )}
             </div>
 
-            {/* Avatar Grid */}
+            {/* Avatar Picker (Default + Marvel categories) */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between text-sm">
                 <span className="font-semibold text-[#D6DBE4]">اختار شخصيتك</span>
-                <span className="text-[#8B93A2] text-xs">{selectedAvatar.label}</span>
+                <span
+                  dir={selectedAvatar.category === 'marvel' ? 'ltr' : undefined}
+                  className="text-[#8B93A2] text-xs font-semibold"
+                >
+                  {selectedAvatar.label}
+                </span>
               </div>
-              <div
-                className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-6 xl:grid-cols-7 gap-2"
-                role="radiogroup"
-                aria-label="اختيار الأفاتار"
-              >
-                {AVATARS.map((avatar) => {
-                  const isSelected = avatar.id === profile.avatarId;
-                  return (
-                    <motion.button
-                      key={avatar.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      aria-label={avatar.label}
-                      whileTap={{ scale: 0.92 }}
-                      onClick={() => onAvatarChange(avatar.id)}
-                      className={`min-h-[58px] py-1.5 px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E07A82] ${
-                        isSelected
-                          ? 'bg-[#B83842]/16 border-2 border-[#C9444F] scale-[1.02]'
-                          : 'bg-[#16191F] border border-white/[0.07] hover:border-white/[0.16] hover:bg-[#222630]'
-                      }`}
-                    >
-                      <span className="text-2xl leading-none" aria-hidden="true">
-                        {avatar.emoji}
-                      </span>
-                      <span className="text-[10px] font-semibold text-[#B4BAC6] leading-tight truncate max-w-full px-0.5">
-                        {avatar.label}
-                      </span>
-                    </motion.button>
-                  );
-                })}
-              </div>
+              <AvatarPicker
+                selectedAvatarId={profile.avatarId}
+                onSelect={(avatarId) => onAvatarChange(avatarId)}
+              />
             </div>
 
             {/* Error Banner */}
